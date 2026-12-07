@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   flexRender,
@@ -6,10 +6,11 @@ import {
   useReactTable,
   type ColumnDef,
 } from '@tanstack/react-table';
-import { Plus, Search } from 'lucide-react';
+import { Plus, RefreshCw, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { InstanceDetailSheet } from '@/components/InstanceDetailSheet';
 import { StatusBadge } from '@/components/StatusBadge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -33,12 +34,27 @@ import { api, type DirectoryUser, type InstanceSummary } from '@/lib/api';
 
 const PAGE_SIZE = 10;
 
+const EMPTY_SCOPE_MESSAGES: Record<string, string> = {
+  todo: '暂无待你审批的任务',
+  done: '暂无已处理的审批记录',
+  initiated: '你还没有发起过审批',
+  all: '暂无符合条件的审批记录',
+};
+
 export function WorkbenchPage() {
   const [scope, setScope] = useState<'todo' | 'done' | 'initiated' | 'all'>('todo');
   const [statusFilter, setStatusFilter] = useState<string>('');
-  const [search, setSearch] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   const usersQuery = useQuery({ queryKey: ['users'], queryFn: api.listUsers });
   const templatesQuery = useQuery({
@@ -46,13 +62,18 @@ export function WorkbenchPage() {
     queryFn: api.listTemplates,
   });
 
+  const todoCountQuery = useQuery({
+    queryKey: ['instances', 'todo-count'],
+    queryFn: () => api.listInstances({ scope: 'todo', limit: 1, offset: 0 }),
+  });
+
   const listQuery = useQuery({
-    queryKey: ['instances', scope, statusFilter, search, page],
+    queryKey: ['instances', scope, statusFilter, debouncedSearch, page],
     queryFn: () =>
       api.listInstances({
         scope,
         status: statusFilter || undefined,
-        search: search || undefined,
+        search: debouncedSearch || undefined,
         limit: PAGE_SIZE,
         offset: page * PAGE_SIZE,
       }),
@@ -72,6 +93,7 @@ export function WorkbenchPage() {
   );
 
   const filteredRows = listQuery.data?.items ?? [];
+  const todoCount = todoCountQuery.data?.total ?? 0;
 
   const columns = useMemo<ColumnDef<InstanceSummary>[]>(
     () => [
@@ -125,6 +147,7 @@ export function WorkbenchPage() {
   });
 
   const total = listQuery.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <div className="space-y-5">
@@ -147,7 +170,17 @@ export function WorkbenchPage() {
           }}
         >
           <TabsList>
-            <TabsTrigger value="todo">待我审批</TabsTrigger>
+            <TabsTrigger value="todo" className="gap-1.5">
+              <span>待我审批</span>
+              {todoCount > 0 && (
+                <Badge
+                  variant="secondary"
+                  className="h-4 min-w-4 px-1 text-[10px]"
+                >
+                  {todoCount}
+                </Badge>
+              )}
+            </TabsTrigger>
             <TabsTrigger value="done">我已审批</TabsTrigger>
             <TabsTrigger value="initiated">我发起的</TabsTrigger>
             <TabsTrigger value="all">全部可见</TabsTrigger>
@@ -155,17 +188,31 @@ export function WorkbenchPage() {
         </Tabs>
 
         <div className="flex items-center gap-2">
-          <div className="relative w-56">
+          <div className="relative w-60">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
               placeholder="搜索标题或单号…"
-              value={search}
+              value={searchInput}
               onChange={(e) => {
-                setSearch(e.target.value);
+                setSearchInput(e.target.value);
                 setPage(0);
               }}
-              className="pl-8"
+              className="pl-8 pr-8"
             />
+            {searchInput && (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                onClick={() => {
+                  setSearchInput('');
+                  setDebouncedSearch('');
+                  setPage(0);
+                }}
+                className="absolute right-2 top-2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
           <Select
             value={statusFilter || 'all'}
@@ -188,57 +235,81 @@ export function WorkbenchPage() {
         </div>
       </div>
 
-      <Table>
-        <TableHeader>
-          {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow key={headerGroup.id}>
-              {headerGroup.headers.map((header) => (
-                <TableHead key={header.id}>
-                  {flexRender(
-                    header.column.columnDef.header,
-                    header.getContext(),
-                  )}
-                </TableHead>
-              ))}
-            </TableRow>
-          ))}
-        </TableHeader>
-        <TableBody>
-          {listQuery.isLoading ? (
-            Array.from({ length: 3 }).map((_, idx) => (
-              <TableRow key={idx}>
-                <TableCell colSpan={columns.length}>
-                  <Skeleton className="h-5 w-full" />
-                </TableCell>
-              </TableRow>
-            ))
-          ) : table.getRowModel().rows.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={columns.length} className="text-center text-muted-foreground">
-                暂无审批记录
-              </TableCell>
-            </TableRow>
-          ) : (
-            table.getRowModel().rows.map((row) => (
-              <TableRow
-                key={row.id}
-                data-testid={`instance-row-${row.original.id}`}
-                className="cursor-pointer"
-                onClick={() => setSelectedId(row.original.id)}
-              >
-                {row.getVisibleCells().map((cell) => (
-                  <TableCell key={cell.id}>
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </TableCell>
+      {listQuery.isError ? (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-8 text-center">
+          <p className="text-sm text-destructive">
+            加载审批列表失败：{listQuery.error.message}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void listQuery.refetch()}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            重新加载
+          </Button>
+        </div>
+      ) : (
+        <Table>
+          <TableHeader>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <TableRow key={headerGroup.id}>
+                {headerGroup.headers.map((header) => (
+                  <TableHead key={header.id}>
+                    {flexRender(
+                      header.column.columnDef.header,
+                      header.getContext(),
+                    )}
+                  </TableHead>
                 ))}
               </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {listQuery.isLoading ? (
+              Array.from({ length: 3 }).map((_, idx) => (
+                <TableRow key={idx}>
+                  <TableCell colSpan={columns.length}>
+                    <Skeleton className="h-5 w-full" />
+                  </TableCell>
+                </TableRow>
+              ))
+            ) : table.getRowModel().rows.length === 0 ? (
+              <TableRow>
+                <TableCell
+                  colSpan={columns.length}
+                  className="py-10 text-center text-muted-foreground"
+                >
+                  {EMPTY_SCOPE_MESSAGES[scope] ?? '暂无审批记录'}
+                </TableCell>
+              </TableRow>
+            ) : (
+              table.getRowModel().rows.map((row) => (
+                <TableRow
+                  key={row.id}
+                  data-testid={`instance-row-${row.original.id}`}
+                  className="cursor-pointer"
+                  onClick={() => setSelectedId(row.original.id)}
+                >
+                  {row.getVisibleCells().map((cell) => (
+                    <TableCell key={cell.id}>
+                      {flexRender(
+                        cell.column.columnDef.cell,
+                        cell.getContext(),
+                      )}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      )}
 
       <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>共 {total} 条记录</span>
+        <span>
+          第 {page + 1} / {totalPages} 页 · 共 {total} 条记录
+        </span>
         <div className="flex items-center gap-2">
           <Button
             variant="outline"

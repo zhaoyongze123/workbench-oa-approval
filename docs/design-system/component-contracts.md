@@ -13,6 +13,8 @@ Pages (`src/pages/*`) and feature components (`src/components/*`) MUST compose t
 | Slide-over detail | `Sheet`, `SheetContent`, `SheetHeader`, `SheetTitle` | Custom fixed overlay divs |
 | Tabs | `Tabs`, `TabsList`, `TabsTrigger`, `TabsContent` | Custom tab state bars without ARIA roles |
 | Text inputs | `Input`, `Textarea` | Unstyled `<input>` / `<textarea>` |
+| Date picker | `DatePicker`, `Calendar`, `Popover`, `RjsfDateWidget` | Native `<input type="date">` in RJSF forms |
+| Confirm modal | `ConfirmDialog` | `window.confirm()` / `window.alert()` |
 
 ## 2. Domain Composite Components
 - `AppShell` (`frontend/src/components/AppShell.tsx`): Collapsible sidebar navigation, sticky top bar with breadcrumb/role switcher, responsive mobile drawer.

@@ -20,6 +20,7 @@ export async function seedDefaultTemplates(
           enum: ['年假', '病假', '事假', '调休'],
         },
         days: { type: 'number', title: '请假天数', minimum: 0.5 },
+        startDate: { type: 'string', title: '开始日期', format: 'date' },
         reason: { type: 'string', title: '请假事由', minLength: 1 },
       },
     },

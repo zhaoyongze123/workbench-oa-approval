@@ -16,9 +16,11 @@ import {
   Trash2,
   UserCheck,
 } from 'lucide-react';
+import { RjsfDateWidget } from '@/components/RjsfDateWidget';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -46,6 +48,8 @@ import { cn } from '@/lib/utils';
 export function TemplatesPage() {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<AdminTemplate | null>(null);
+  const [pendingSwitchTpl, setPendingSwitchTpl] =
+    useState<AdminTemplate | null>(null);
   const [activeTab, setActiveTab] = useState<'basic' | 'form' | 'flow' | 'versions'>('form');
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
@@ -195,6 +199,24 @@ export function TemplatesPage() {
     loadTemplate(active);
   }
 
+  const isDirty = Boolean(
+    editing
+      ? editing.name !== name ||
+          editing.description !== description ||
+          JSON.stringify(editing.formSchema) !== JSON.stringify(previewSchema) ||
+          JSON.stringify(editing.flowConfig.stages) !== JSON.stringify(stages)
+      : code.trim().length > 0,
+  );
+
+  const handleSelectTemplate = (tpl: AdminTemplate) => {
+    if (tpl.id === editing?.id) return;
+    if (isDirty) {
+      setPendingSwitchTpl(tpl);
+      return;
+    }
+    loadTemplate(tpl);
+  };
+
   const activeField = fields[selectedFieldIdx] ?? null;
   const activeStage = stages[selectedStageIdx] ?? null;
   const parsedCondition = parseSimpleFeel(activeStage?.conditionFeel);
@@ -244,6 +266,11 @@ export function TemplatesPage() {
           >
             <Save className="h-4 w-4" />
             保存草稿
+            {isDirty && (
+              <Badge variant="secondary" className="ml-1 h-4 px-1 text-[10px]">
+                未保存
+              </Badge>
+            )}
           </Button>
           <Button
             size="sm"
@@ -271,7 +298,7 @@ export function TemplatesPage() {
               <button
                 key={tpl.id}
                 type="button"
-                onClick={() => loadTemplate(tpl)}
+                onClick={() => handleSelectTemplate(tpl)}
                 className={cn(
                   'w-full rounded-lg border px-3 py-2.5 text-left transition-colors cursor-pointer',
                   isSelected
@@ -445,7 +472,11 @@ export function TemplatesPage() {
                     />
                   ) : (
                     <div className="rounded-lg border bg-muted/20 p-4">
-                      <Form schema={previewSchema} validator={validator}>
+                      <Form
+                        schema={previewSchema}
+                        validator={validator}
+                        widgets={{ date: RjsfDateWidget, DateWidget: RjsfDateWidget }}
+                      >
                         <span />
                       </Form>
                     </div>
@@ -1076,6 +1107,19 @@ export function TemplatesPage() {
           </Tabs>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingSwitchTpl)}
+        onOpenChange={(open) => !open && setPendingSwitchTpl(null)}
+        title="放弃未保存的模板修改"
+        description="当前模板存在未保存的修改，切换模板将丢失这些更改，确认继续吗？"
+        confirmLabel="放弃并切换"
+        variant="destructive"
+        onConfirm={() => {
+          if (pendingSwitchTpl) loadTemplate(pendingSwitchTpl);
+          setPendingSwitchTpl(null);
+        }}
+      />
     </div>
   );
 }
