@@ -860,6 +860,11 @@ export class ApprovalService {
             rule.fieldPermissions,
           );
         }
+        return {
+          ...detail,
+          fieldPermissions: rule?.fieldPermissions,
+          actionPermissions: rule?.actionPermissions,
+        };
       }
     }
     return detail;

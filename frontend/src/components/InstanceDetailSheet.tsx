@@ -8,8 +8,10 @@ import {
   X,
 } from 'lucide-react';
 import { StatusBadge } from '@/components/StatusBadge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -45,6 +47,7 @@ export function InstanceDetailSheet({
 }: InstanceDetailSheetProps) {
   const queryClient = useQueryClient();
   const [decisionComment, setDecisionComment] = useState('');
+  const [editedFields, setEditedFields] = useState<Record<string, unknown>>({});
   const [commentText, setCommentText] = useState('');
   const [transferTarget, setTransferTarget] = useState('');
   const [showTransfer, setShowTransfer] = useState(false);
@@ -109,14 +112,17 @@ export function InstanceDetailSheet({
           t.assigneeId === meQuery.data?.user.localUserId,
       );
       if (!pendingTask) throw new Error('未找到当前用户的待办任务');
+      const hasPatch = Object.keys(editedFields).length > 0;
       return api.decideTask(instanceId!, {
         taskId: pendingTask.id,
         decision,
         comment: decisionComment.trim() || undefined,
+        formDataPatch: hasPatch ? editedFields : undefined,
       });
     },
     onSuccess: async () => {
       setDecisionComment('');
+      setEditedFields({});
       setConfirmAction(null);
       setActionError(null);
       await invalidateAll();
@@ -234,16 +240,61 @@ export function InstanceDetailSheet({
                   申请表单内容
                 </h4>
                 <div className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/20 p-4 text-sm">
-                  {Object.entries(detail.instance.formData).map(([k, v]) => (
-                    <div key={k} className="space-y-0.5">
-                      <div className="text-xs text-muted-foreground">
-                        {fieldLabelMap.get(k) ?? k}
-                      </div>
-                      <div className="font-medium break-words">
-                        {formatFieldValue(v)}
-                      </div>
-                    </div>
-                  ))}
+                  {Array.from(
+                    new Set([
+                      ...Object.keys(detail.instance.formData),
+                      ...Object.entries(detail.fieldPermissions ?? {})
+                        .filter(([, perm]) => perm === 'editable')
+                        .map(([key]) => key),
+                    ]),
+                  )
+                    .filter((k) => detail.fieldPermissions?.[k] !== 'hidden')
+                    .map((k) => {
+                      const v = detail.instance.formData[k];
+                      const isEditable =
+                        Boolean(myPendingTask) &&
+                        detail.fieldPermissions?.[k] === 'editable';
+                      const currentVal =
+                        k in editedFields ? editedFields[k] : v;
+                      return (
+                        <div key={k} className="space-y-1">
+                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <span>{fieldLabelMap.get(k) ?? k}</span>
+                            {isEditable && (
+                              <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                                可编辑
+                              </Badge>
+                            )}
+                          </div>
+                          {isEditable ? (
+                            <Input
+                              data-testid={`editable-field-${k}`}
+                              className="h-8 text-xs"
+                              value={
+                                currentVal === null || currentVal === undefined
+                                  ? ''
+                                  : String(currentVal)
+                              }
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const nextVal =
+                                  typeof v === 'number' && raw !== ''
+                                    ? Number(raw)
+                                    : raw;
+                                setEditedFields((prev) => ({
+                                  ...prev,
+                                  [k]: Number.isNaN(nextVal) ? raw : nextVal,
+                                }));
+                              }}
+                            />
+                          ) : (
+                            <div className="font-medium break-words">
+                              {formatFieldValue(v)}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                 </div>
               </section>
 
@@ -277,9 +328,14 @@ export function InstanceDetailSheet({
                             {name.slice(0, 1)}
                           </div>
                           <div className="space-y-0.5 min-w-0">
-                            <div className="font-medium">
-                              {name}
-                              <span className="ml-2 text-xs font-normal text-muted-foreground">
+                            <div className="flex items-center gap-1.5 font-medium">
+                              <span>{name}</span>
+                              {t.taskType === 'handling' && (
+                                <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+                                  办理
+                                </Badge>
+                              )}
+                              <span className="text-xs font-normal text-muted-foreground">
                                 {t.stageId}
                               </span>
                             </div>
@@ -328,22 +384,24 @@ export function InstanceDetailSheet({
                     </div>
                   ))}
                 </div>
-                <div className="flex gap-2">
-                  <Textarea
-                    placeholder="发表评论…"
-                    value={commentText}
-                    onChange={(e) => setCommentText(e.target.value)}
-                  />
-                  <Button
-                    variant="secondary"
-                    className="shrink-0 self-end"
-                    disabled={!commentText.trim() || commentMutation.isPending}
-                    onClick={() => commentMutation.mutate()}
-                  >
-                    <MessageSquare className="h-4 w-4" />
-                    发送
-                  </Button>
-                </div>
+                {detail.actionPermissions?.comment !== false && (
+                  <div className="flex gap-2">
+                    <Textarea
+                      placeholder="发表评论…"
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                    />
+                    <Button
+                      variant="secondary"
+                      className="shrink-0 self-end"
+                      disabled={!commentText.trim() || commentMutation.isPending}
+                      onClick={() => commentMutation.mutate()}
+                    >
+                      <MessageSquare className="h-4 w-4" />
+                      发送
+                    </Button>
+                  </div>
+                )}
               </section>
             </div>
 
@@ -395,30 +453,38 @@ export function InstanceDetailSheet({
                   <div className="flex flex-wrap gap-2">
                     {myPendingTask && (
                       <>
-                        <Button
-                          data-testid="approve-btn"
-                          disabled={decideMutation.isPending}
-                          onClick={() => decideMutation.mutate('approved')}
-                        >
-                          <Check className="h-4 w-4" />
-                          同意
-                        </Button>
-                        <Button
-                          data-testid="reject-btn"
-                          variant="destructive"
-                          disabled={decideMutation.isPending}
-                          onClick={handleRejectClick}
-                        >
-                          <X className="h-4 w-4" />
-                          驳回
-                        </Button>
-                        <Button
-                          variant="outline"
-                          onClick={() => setShowTransfer((v) => !v)}
-                        >
-                          <ArrowRightLeft className="h-4 w-4" />
-                          转交
-                        </Button>
+                        {detail.actionPermissions?.approve !== false && (
+                          <Button
+                            data-testid="approve-btn"
+                            disabled={decideMutation.isPending}
+                            onClick={() => decideMutation.mutate('approved')}
+                          >
+                            <Check className="h-4 w-4" />
+                            {myPendingTask.taskType === 'handling'
+                              ? '完成办理'
+                              : '同意'}
+                          </Button>
+                        )}
+                        {detail.actionPermissions?.reject !== false && (
+                          <Button
+                            data-testid="reject-btn"
+                            variant="destructive"
+                            disabled={decideMutation.isPending}
+                            onClick={handleRejectClick}
+                          >
+                            <X className="h-4 w-4" />
+                            驳回
+                          </Button>
+                        )}
+                        {detail.actionPermissions?.transfer !== false && (
+                          <Button
+                            variant="outline"
+                            onClick={() => setShowTransfer((v) => !v)}
+                          >
+                            <ArrowRightLeft className="h-4 w-4" />
+                            转交
+                          </Button>
+                        )}
                       </>
                     )}
                   </div>

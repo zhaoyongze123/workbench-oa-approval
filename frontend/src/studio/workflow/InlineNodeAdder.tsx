@@ -25,18 +25,18 @@ export function InlineNodeAdder({ from }: { from: FlowNodeEntity }) {
       ctx.operation.addFromNode(from, {
         id,
         type: 'condition_split',
-        data: { name: '条件分支' },
+        data: { title: '条件分支' },
         blocks: [
           {
             id: `${id}_b1`,
             type: 'condition_branch',
-            data: { name: '条件 1', priority: 1 },
+            data: { title: '条件 1', conditionFeel: 'form.amount >= 5000' },
             blocks: [],
           },
           {
             id: `${id}_b2`,
             type: 'condition_branch',
-            data: { name: '默认分支', isDefault: true, priority: 99 },
+            data: { title: '默认分支' },
             blocks: [],
           },
         ],
@@ -45,24 +45,24 @@ export function InlineNodeAdder({ from }: { from: FlowNodeEntity }) {
       ctx.operation.addFromNode(from, {
         id,
         type: 'parallel_split',
-        data: { name: '并行分支' },
+        data: { title: '并行分支' },
         blocks: [
           {
             id: `${id}_p1`,
             type: 'parallel_branch',
-            data: { name: '并行分支 1' },
+            data: { title: '并行分支 1' },
             blocks: [],
           },
           {
             id: `${id}_p2`,
             type: 'parallel_branch',
-            data: { name: '并行分支 2' },
+            data: { title: '并行分支 2' },
             blocks: [],
           },
         ],
       });
     } else {
-      const defaultName =
+      const defaultTitle =
         kind === 'cc'
           ? '抄送人'
           : kind === 'handling'
@@ -72,7 +72,7 @@ export function InlineNodeAdder({ from }: { from: FlowNodeEntity }) {
         id,
         type: kind,
         data: {
-          name: defaultName,
+          title: defaultTitle,
           assigneeType: 'manager',
           mode: 'any',
           emptyApproverPolicy: 'admin',

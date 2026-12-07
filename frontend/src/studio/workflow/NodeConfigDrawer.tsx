@@ -1,8 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
@@ -17,8 +15,8 @@ import {
   api,
   type ApproverAssigneeTypeV2,
   type FieldPermissionLevel,
-  type FlowConditionRuleV2,
-  type FlowNodeV2,
+  type FlowActionPermissionsV2,
+  type FlowNodeDataV2,
 } from '@/lib/api';
 import type { CanvasNodeData, OaCanvasNodeKind } from './flowgram-adapter';
 
@@ -54,6 +52,10 @@ export function NodeConfigDrawer({
     queryFn: api.listUsers,
     staleTime: 60_000,
   });
+
+  const [condField, setCondField] = useState('');
+  const [condOp, setCondOp] = useState('>=');
+  const [condValue, setCondValue] = useState('');
 
   const users = useMemo(() => usersQuery.data?.users ?? [], [usersQuery.data]);
   const formFields = useMemo(() => {
@@ -93,16 +95,11 @@ export function NodeConfigDrawer({
     onUpdateField('assigneeIds', next);
   };
 
-  const conditionGroup = data.conditionGroup ?? {
-    logic: 'and' as const,
-    rules: [],
-  };
-
-  const updateRule = (idx: number, patch: Partial<FlowConditionRuleV2>) => {
-    const nextRules = conditionGroup.rules.map((r, i) =>
-      i === idx ? { ...r, ...patch } : r,
-    );
-    onUpdateField('conditionGroup', { ...conditionGroup, rules: nextRules });
+  const defaultActions: FlowActionPermissionsV2 = {
+    approve: data.actionPermissions?.approve ?? true,
+    reject: data.actionPermissions?.reject ?? true,
+    transfer: data.actionPermissions?.transfer ?? true,
+    comment: data.actionPermissions?.comment ?? true,
   };
 
   return (
@@ -118,8 +115,8 @@ export function NodeConfigDrawer({
         <div className="space-y-1.5">
           <label className="font-medium text-foreground">节点名称</label>
           <Input
-            value={data.name ?? ''}
-            onChange={(e) => onUpdateField('name', e.target.value)}
+            value={data.title ?? ''}
+            onChange={(e) => onUpdateField('title', e.target.value)}
             placeholder="请输入节点名称"
           />
         </div>
@@ -253,7 +250,7 @@ export function NodeConfigDrawer({
               <Select
                 value={data.mode ?? 'any'}
                 onValueChange={(val) =>
-                  onUpdateField('mode', val as FlowNodeV2['mode'])
+                  onUpdateField('mode', val as FlowNodeDataV2['mode'])
                 }
               >
                 <SelectTrigger>
@@ -277,7 +274,7 @@ export function NodeConfigDrawer({
                   onValueChange={(val) =>
                     onUpdateField(
                       'emptyApproverPolicy',
-                      val as FlowNodeV2['emptyApproverPolicy'],
+                      val as FlowNodeDataV2['emptyApproverPolicy'],
                     )
                   }
                 >
@@ -301,7 +298,7 @@ export function NodeConfigDrawer({
                   onValueChange={(val) =>
                     onUpdateField(
                       'duplicatePolicy',
-                      val as FlowNodeV2['duplicatePolicy'],
+                      val as FlowNodeDataV2['duplicatePolicy'],
                     )
                   }
                 >
@@ -323,11 +320,11 @@ export function NodeConfigDrawer({
                 <div className="flex items-center gap-2">
                   <Checkbox
                     id="perm-transfer"
-                    checked={data.actionPermissions?.allowTransfer !== false}
+                    checked={defaultActions.transfer}
                     onCheckedChange={(checked) =>
                       onUpdateField('actionPermissions', {
-                        ...data.actionPermissions,
-                        allowTransfer: Boolean(checked),
+                        ...defaultActions,
+                        transfer: Boolean(checked),
                       })
                     }
                   />
@@ -338,11 +335,11 @@ export function NodeConfigDrawer({
                 <div className="flex items-center gap-2">
                   <Checkbox
                     id="perm-comment"
-                    checked={data.actionPermissions?.allowComment !== false}
+                    checked={defaultActions.comment}
                     onCheckedChange={(checked) =>
                       onUpdateField('actionPermissions', {
-                        ...data.actionPermissions,
-                        allowComment: Boolean(checked),
+                        ...defaultActions,
+                        comment: Boolean(checked),
                       })
                     }
                   />
@@ -402,143 +399,84 @@ export function NodeConfigDrawer({
         {nodeKind === 'condition_branch' && (
           <>
             <Separator />
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="branch-default"
-                checked={Boolean(data.isDefault)}
-                onCheckedChange={(checked) =>
-                  onUpdateField('isDefault', Boolean(checked))
-                }
-              />
-              <label htmlFor="branch-default" className="cursor-pointer font-medium">
-                设为默认分支（兜底路径）
-              </label>
-            </div>
-
-            {!data.isDefault && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium">条件规则组合</span>
-                  <Select
-                    value={conditionGroup.logic}
-                    onValueChange={(val) =>
-                      onUpdateField('conditionGroup', {
-                        ...conditionGroup,
-                        logic: val as 'and' | 'or',
-                      })
+            <div className="space-y-2">
+              <div className="font-medium text-foreground">分支条件表达式</div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <Select
+                  value={condField || formFields[0]?.key || ''}
+                  onValueChange={(val) => {
+                    setCondField(val);
+                    if (condValue !== '') {
+                      onUpdateField(
+                        'conditionFeel',
+                        `form.${val} ${condOp} ${condValue}`,
+                      );
                     }
-                  >
-                    <SelectTrigger className="h-7 w-28 text-[11px]">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="and">满足全部 (AND)</SelectItem>
-                      <SelectItem value="or">满足任一 (OR)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {conditionGroup.rules.map((rule, idx) => (
-                  <div
-                    key={idx}
-                    className="space-y-1.5 rounded-md border bg-muted/20 p-2"
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <Select
-                        value={rule.field || formFields[0]?.key || ''}
-                        onValueChange={(val) => updateRule(idx, { field: val })}
-                      >
-                        <SelectTrigger className="h-7 text-[11px]">
-                          <SelectValue placeholder="选择字段" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {formFields.map((f) => (
-                            <SelectItem key={f.key} value={f.key}>
-                              {f.title}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                        onClick={() =>
-                          onUpdateField('conditionGroup', {
-                            ...conditionGroup,
-                            rules: conditionGroup.rules.filter(
-                              (_, i) => i !== idx,
-                            ),
-                          })
-                        }
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <Select
-                        value={rule.op}
-                        onValueChange={(val) =>
-                          updateRule(idx, {
-                            op: val as FlowConditionRuleV2['op'],
-                          })
-                        }
-                      >
-                        <SelectTrigger className="h-7 text-[11px]">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="eq">等于</SelectItem>
-                          <SelectItem value="neq">不等于</SelectItem>
-                          <SelectItem value="gt">大于</SelectItem>
-                          <SelectItem value="gte">大于等于</SelectItem>
-                          <SelectItem value="lt">小于</SelectItem>
-                          <SelectItem value="lte">小于等于</SelectItem>
-                          <SelectItem value="contains">包含</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <Input
-                        className="h-7 text-[11px]"
-                        value={String(rule.value ?? '')}
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          const asNum = Number(raw);
-                          updateRule(idx, {
-                            value:
-                              raw !== '' && !Number.isNaN(asNum) ? asNum : raw,
-                          });
-                        }}
-                        placeholder="值"
-                      />
-                    </div>
-                  </div>
-                ))}
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 w-full gap-1 text-xs"
-                  onClick={() =>
-                    onUpdateField('conditionGroup', {
-                      ...conditionGroup,
-                      rules: [
-                        ...conditionGroup.rules,
-                        {
-                          field: formFields[0]?.key ?? 'amount',
-                          op: 'gte',
-                          value: 0,
-                        },
-                      ],
-                    })
-                  }
+                  }}
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  添加条件
-                </Button>
+                  <SelectTrigger className="h-7 text-[11px]">
+                    <SelectValue placeholder="字段" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {formFields.map((f) => (
+                      <SelectItem key={f.key} value={f.key}>
+                        {f.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={condOp}
+                  onValueChange={(val) => {
+                    setCondOp(val);
+                    const f = condField || formFields[0]?.key;
+                    if (f && condValue !== '') {
+                      onUpdateField('conditionFeel', `form.${f} ${val} ${condValue}`);
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-7 text-[11px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="=">等于 (=)</SelectItem>
+                    <SelectItem value="!=">不等于 (!=)</SelectItem>
+                    <SelectItem value=">">大于 (&gt;)</SelectItem>
+                    <SelectItem value=">=">大于等于 (&gt;=)</SelectItem>
+                    <SelectItem value="<">小于 (&lt;)</SelectItem>
+                    <SelectItem value="<=">小于等于 (&lt;=)</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Input
+                  className="h-7 text-[11px]"
+                  value={condValue}
+                  placeholder="对比值"
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setCondValue(nextVal);
+                    const f = condField || formFields[0]?.key;
+                    if (f && nextVal !== '') {
+                      const rhs = Number.isNaN(Number(nextVal))
+                        ? `"${nextVal}"`
+                        : nextVal;
+                      onUpdateField('conditionFeel', `form.${f} ${condOp} ${rhs}`);
+                    }
+                  }}
+                />
               </div>
-            )}
+              <div className="space-y-1">
+                <label className="text-[11px] text-muted-foreground">
+                  FEEL 条件（留空则为默认分支）
+                </label>
+                <Input
+                  value={data.conditionFeel ?? ''}
+                  onChange={(e) =>
+                    onUpdateField('conditionFeel', e.target.value || undefined)
+                  }
+                  placeholder="例如：form.amount >= 5000"
+                />
+              </div>
+            </div>
           </>
         )}
       </div>
