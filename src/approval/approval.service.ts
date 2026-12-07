@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -57,8 +57,31 @@ export interface TransferTaskInput {
 export interface ListInstancesQuery {
   scope?: 'all' | 'initiated' | 'todo' | 'done';
   status?: 'pending' | 'approved' | 'rejected' | 'withdrawn';
+  search?: string;
   limit?: number;
   offset?: number;
+}
+
+function canonicalStringify(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalStringify).join(',')}]`;
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
+      a.localeCompare(b),
+    );
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalStringify(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function computeIdempotencyHash(
+  templateId: string,
+  formData: Record<string, unknown>,
+): string {
+  return createHash('sha256')
+    .update(canonicalStringify({ templateId, formData }))
+    .digest('hex');
 }
 
 @Injectable()
@@ -97,7 +120,11 @@ export class ApprovalService {
   }
 
   async createInstance(requesterId: string, input: CreateInstanceInput) {
-    // 幂等检查：相同发起人 + idempotencyKey 直接返回已有实例
+    const payloadHash = input.idempotencyKey
+      ? computeIdempotencyHash(input.templateId, input.formData)
+      : null;
+
+    // 幂等检查：相同发起人 + idempotencyKey 必须匹配相同的请求载荷
     if (input.idempotencyKey) {
       const existing = this.dbCtx.db
         .select()
@@ -110,6 +137,9 @@ export class ApprovalService {
         )
         .get();
       if (existing) {
+        if (existing.idempotencyPayloadHash !== payloadHash) {
+          throw new ConflictException('幂等键已用于不同的审批请求内容');
+        }
         return this.getInstance(requesterId, existing.id);
       }
     }
@@ -141,7 +171,10 @@ export class ApprovalService {
       // 并发幂等竞态兜底
       if (input.idempotencyKey) {
         const dup = this.dbCtx.db
-          .select({ id: approvalInstances.id })
+          .select({
+            id: approvalInstances.id,
+            hash: approvalInstances.idempotencyPayloadHash,
+          })
           .from(approvalInstances)
           .where(
             and(
@@ -150,7 +183,12 @@ export class ApprovalService {
             ),
           )
           .get();
-        if (dup) return dup.id;
+        if (dup) {
+          if (dup.hash !== payloadHash) {
+            throw new ConflictException('幂等键已用于不同的审批请求内容');
+          }
+          return dup.id;
+        }
       }
 
       this.dbCtx.db
@@ -161,6 +199,7 @@ export class ApprovalService {
           templateVersionId: version.id,
           requesterId,
           idempotencyKey: input.idempotencyKey ?? null,
+          idempotencyPayloadHash: payloadHash,
           status: step.status === 'waiting' ? 'pending' : 'approved',
           currentStageId: step.waitingStageId,
           formDataJson: JSON.stringify(input.formData),
@@ -614,6 +653,11 @@ export class ApprovalService {
         .set({
           status: 'withdrawn',
           currentStageId: null,
+          bpmnStateJson: JSON.stringify({
+            terminated: true,
+            reason: 'withdrawn',
+            terminatedAt: now,
+          }),
           lockVersion: instance.lockVersion + 1,
           updatedAt: now,
         })

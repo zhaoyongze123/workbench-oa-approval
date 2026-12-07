@@ -18,6 +18,7 @@ import {
   BrowserIdentityGuard,
   type MemberRequest,
 } from './browser-identity.guard.js';
+import { UserService } from './user.service.js';
 
 const saveTemplateSchema = z.object({
   code: z.string().min(1).max(60),
@@ -62,11 +63,27 @@ export class WebApprovalController {
   constructor(
     private readonly approvals: ApprovalService,
     private readonly templates: TemplateService,
+    private readonly users: UserService,
   ) {}
+
+  @Get('me')
+  me(@Req() req: MemberRequest) {
+    return { user: req.member };
+  }
+
+  @Get('users')
+  listUsers() {
+    return { users: this.users.listUsers() };
+  }
 
   @Get('templates')
   listTemplates() {
-    return { templates: this.templates.listTemplates() };
+    return { templates: this.templates.listPublishedTemplates() };
+  }
+
+  @Get('admin/templates')
+  listAdminTemplates(@Req() req: MemberRequest) {
+    return { templates: this.templates.listAllTemplatesForAdmin(req.member.role) };
   }
 
   @Post('templates')

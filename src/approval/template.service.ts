@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import AjvModule from 'ajv';
 import addFormatsModule from 'ajv-formats';
-import { desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
 import {
   approvalTemplates,
@@ -21,7 +22,7 @@ import {
   type FlowDefinition,
 } from '../workflow/flow-compiler.js';
 import { ApprovalAccessPolicy } from './approval.policy.js';
-import { toTemplateDto } from './dto.js';
+import { toPublishedTemplateDto, toTemplateDto } from './dto.js';
 
 export const DB_CONTEXT = Symbol('DB_CONTEXT');
 
@@ -90,16 +91,26 @@ export class TemplateService {
       .get();
 
     const draftFormSchema = JSON.stringify(input.formSchema);
-    const draftFlowConfig = JSON.stringify(parsedFlow);
+    const draftFlowConfig = JSON.stringify({
+      ...parsedFlow,
+      draftName: input.name,
+      draftDescription: input.description ?? existing?.description ?? '',
+    });
 
     if (existing) {
       this.dbCtx.db
         .update(approvalTemplates)
         .set({
-          name: input.name,
-          description: input.description ?? existing.description,
+          // 已发布模板保留原展示名称与描述，直到 publishTemplate 才正式生效（草稿隔离）
+          ...(existing.status === 'draft'
+            ? {
+                name: input.name,
+                description: input.description ?? existing.description,
+              }
+            : {}),
           draftFormSchemaJson: draftFormSchema,
           draftFlowConfigJson: draftFlowConfig,
+          lockVersion: existing.lockVersion + 1,
           updatedAt: now,
         })
         .where(eq(approvalTemplates.id, existing.id))
@@ -127,7 +138,11 @@ export class TemplateService {
     return this.getTemplateById(id);
   }
 
-  async publishTemplate(actorRole: string, templateId: string) {
+  async publishTemplate(
+    actorRole: string,
+    templateId: string,
+    expectedLockVersion?: number,
+  ) {
     this.policy.assertCanManageTemplate(actorRole);
 
     const tpl = this.dbCtx.db
@@ -138,6 +153,7 @@ export class TemplateService {
     if (!tpl) {
       throw new NotFoundException('审批模板不存在');
     }
+    const targetLockVersion = expectedLockVersion ?? tpl.lockVersion;
 
     const formSchema = JSON.parse(tpl.draftFormSchemaJson) as Record<
       string,
@@ -145,9 +161,11 @@ export class TemplateService {
     >;
     this.validateFormSchema(formSchema);
 
-    const parsedFlow = FlowDefinitionSchema.parse(
-      JSON.parse(tpl.draftFlowConfigJson),
-    );
+    const rawDraftFlow = JSON.parse(tpl.draftFlowConfigJson) as FlowDefinition & {
+      draftName?: string;
+      draftDescription?: string;
+    };
+    const parsedFlow = FlowDefinitionSchema.parse(rawDraftFlow);
 
     // 校验所有引用的审批人必须存在于 users 表
     const allAssigneeIds = Array.from(
@@ -181,6 +199,28 @@ export class TemplateService {
       const versionId = randomUUID();
       const now = new Date().toISOString();
 
+      const casRes = this.dbCtx.db
+        .update(approvalTemplates)
+        .set({
+          name: rawDraftFlow.draftName ?? latest.name,
+          description: rawDraftFlow.draftDescription ?? latest.description,
+          status: 'published',
+          latestVersionNo: nextVersionNo,
+          lockVersion: targetLockVersion + 1,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(approvalTemplates.id, latest.id),
+            eq(approvalTemplates.lockVersion, targetLockVersion),
+          ),
+        )
+        .run();
+
+      if (casRes.changes !== 1) {
+        throw new ConflictException('模板已被其他管理员修改或并发发布，请刷新后重试');
+      }
+
       this.dbCtx.db
         .insert(approvalTemplateVersions)
         .values({
@@ -192,16 +232,6 @@ export class TemplateService {
           bpmnXml,
           publishedAt: now,
         })
-        .run();
-
-      this.dbCtx.db
-        .update(approvalTemplates)
-        .set({
-          status: 'published',
-          latestVersionNo: nextVersionNo,
-          updatedAt: now,
-        })
-        .where(eq(approvalTemplates.id, latest.id))
         .run();
 
       return this.dbCtx.db
@@ -253,6 +283,34 @@ export class TemplateService {
   }
 
   listTemplates() {
+    return this.listPublishedTemplates();
+  }
+
+  /** 发起人与 Agent 仅能看到已发布模板及其已发布版本快照，彻底隔离未发布草稿 */
+  listPublishedTemplates() {
+    const publishedRows = this.dbCtx.db
+      .select()
+      .from(approvalTemplates)
+      .where(eq(approvalTemplates.status, 'published'))
+      .all();
+
+    return publishedRows.flatMap((tpl) => {
+      const version = this.dbCtx.db
+        .select()
+        .from(approvalTemplateVersions)
+        .where(
+          and(
+            eq(approvalTemplateVersions.templateId, tpl.id),
+            eq(approvalTemplateVersions.versionNo, tpl.latestVersionNo),
+          ),
+        )
+        .get();
+      return version ? [toPublishedTemplateDto(tpl, version)] : [];
+    });
+  }
+
+  listAllTemplatesForAdmin(actorRole: string) {
+    this.policy.assertCanManageTemplate(actorRole);
     return this.dbCtx.db
       .select()
       .from(approvalTemplates)

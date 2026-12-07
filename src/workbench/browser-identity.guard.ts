@@ -17,10 +17,15 @@ export interface AuthenticatedMember {
   workbenchUserId: string;
   role: string;
   displayName: string;
+  devAuthEnabled: boolean;
 }
 
 export interface MemberRequest extends Request {
   member: AuthenticatedMember;
+}
+
+export function isDevAuthEnabled(): boolean {
+  return process.env.OA_DEV_AUTH === 'true';
 }
 
 @Injectable()
@@ -33,6 +38,28 @@ export class BrowserIdentityGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<MemberRequest>();
+    const hasGatewayHeader =
+      request.headers['x-workbench-user-assertion'] !== undefined;
+
+    if (!hasGatewayHeader && isDevAuthEnabled()) {
+      const requestedId = String(
+        request.headers['x-dev-user-id'] ?? 'u_req',
+      ).trim();
+      const localUser =
+        this.users.getById(requestedId) ?? this.users.getById('u_req');
+      if (!localUser) {
+        throw new UnauthorizedException('开发模式用户不存在，请开启 OA_SEED_DEMO=true');
+      }
+      request.member = {
+        localUserId: localUser.id,
+        workbenchUserId: localUser.workbenchUserId,
+        role: localUser.role,
+        displayName: localUser.displayName,
+        devAuthEnabled: true,
+      };
+      return true;
+    }
+
     try {
       const browserUser = await this.sdk.getBrowserUser(
         request.headers,
@@ -47,6 +74,7 @@ export class BrowserIdentityGuard implements CanActivate {
         workbenchUserId: localUser.workbenchUserId,
         role: localUser.role,
         displayName: localUser.displayName,
+        devAuthEnabled: isDevAuthEnabled(),
       };
       return true;
     } catch (error) {

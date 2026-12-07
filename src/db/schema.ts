@@ -27,6 +27,7 @@ export const approvalTemplates = sqliteTable('approval_templates', {
   draftFormSchemaJson: text('draft_form_schema_json').notNull(),
   draftFlowConfigJson: text('draft_flow_config_json').notNull(),
   latestVersionNo: integer('latest_version_no').notNull().default(0),
+  lockVersion: integer('lock_version').notNull().default(0),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
@@ -63,6 +64,7 @@ export const approvalInstances = sqliteTable(
       .notNull()
       .references(() => users.id),
     idempotencyKey: text('idempotency_key'),
+    idempotencyPayloadHash: text('idempotency_payload_hash'),
     status: text('status').notNull(), // pending | approved | rejected | withdrawn
     currentStageId: text('current_stage_id'),
     formDataJson: text('form_data_json').notNull(),

@@ -15,6 +15,7 @@ export class UserService {
     workbenchUserId: string;
     displayName: string;
     email?: string;
+    department?: string;
     role?: string;
     managerId?: string | null;
     syncVersion?: number;
@@ -32,6 +33,7 @@ export class UserService {
         .set({
           displayName: input.displayName,
           email: input.email ?? existing.email,
+          department: input.department ?? existing.department,
           role: input.role ?? existing.role,
           managerId:
             input.managerId !== undefined ? input.managerId : existing.managerId,
@@ -50,6 +52,7 @@ export class UserService {
         workbenchUserId: input.workbenchUserId,
         displayName: input.displayName,
         email: input.email ?? '',
+        department: input.department ?? '',
         role: input.role ?? 'member',
         managerId: input.managerId ?? null,
         syncVersion: input.syncVersion ?? 0,
@@ -148,5 +151,19 @@ export class UserService {
 
   getById(id: string) {
     return this.dbCtx.db.select().from(users).where(eq(users.id, id)).get();
+  }
+
+  listUsers() {
+    return this.dbCtx.db
+      .select({
+        id: users.id,
+        workbenchUserId: users.workbenchUserId,
+        displayName: users.displayName,
+        email: users.email,
+        department: users.department,
+        role: users.role,
+      })
+      .from(users)
+      .all();
   }
 }

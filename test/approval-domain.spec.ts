@@ -9,6 +9,7 @@ import { TemplateService } from '../src/approval/template.service.js';
 import { createDatabase } from '../src/db/database.js';
 import { seedDefaultTemplates } from '../src/seed/seed-templates.js';
 import { UserService } from '../src/workbench/user.service.js';
+import { BpmnWorkflowAdapter } from '../src/workflow/bpmn-workflow.adapter.js';
 
 const FORM_SCHEMA = {
   type: 'object',
@@ -315,5 +316,92 @@ describe('Approval Domain Hardening & Disk SQLite Persistence', () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('Milestone 2 fixes: template publish CAS 409, draft isolation, withdraw BPMN termination & idempotency payload mismatch 409', async () => {
+    const dbCtx = createDatabase(':memory:');
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        AppModule.register({
+          workbench: { url: 'http://127.0.0.1:9999', audience: 'oa', allowInsecureLocalhost: true },
+          applicationId: '101',
+          dbContext: dbCtx,
+        }),
+      ],
+    }).compile();
+
+    const { admin, reqUser, a1, a2 } = createTestUsers(moduleRef.get(UserService));
+    const templates = moduleRef.get(TemplateService);
+    const approvals = moduleRef.get(ApprovalService);
+    const bpmn = moduleRef.get(BpmnWorkflowAdapter);
+
+    // 1) Concurrent template publish CAS protection
+    const tpl = templates.saveDraft(admin.role, {
+      code: 'cas_pub',
+      name: '并发发布测试',
+      formSchema: FORM_SCHEMA,
+      flowDefinition: {
+        stages: [{ id: 's1', name: '一审', mode: 'any', assigneeIds: [a1.id] }],
+      },
+    });
+    const staleLockVersion = tpl.lockVersion;
+    const v1 = await templates.publishTemplate(admin.role, tpl.id, staleLockVersion);
+    expect(v1.versionNo).toBe(1);
+    await expect(
+      templates.publishTemplate(admin.role, tpl.id, staleLockVersion),
+    ).rejects.toThrow(/并发发布/);
+
+    // 2) Draft isolation: edit draft without publishing -> requesters still see v1
+    templates.saveDraft(admin.role, {
+      code: 'cas_pub',
+      name: '未发布草稿名称',
+      formSchema: {
+        type: 'object',
+        required: ['title', 'amount', 'newSecretField'],
+        properties: {
+          title: { type: 'string' },
+          amount: { type: 'number' },
+          newSecretField: { type: 'string' },
+        },
+      },
+      flowDefinition: {
+        stages: [{ id: 's1', name: '一审', mode: 'any', assigneeIds: [a2.id] }],
+      },
+    });
+
+    const publishedForUser = templates.listPublishedTemplates();
+    expect(publishedForUser).toHaveLength(1);
+    expect(publishedForUser[0].versionNo).toBe(1);
+    expect(
+      (publishedForUser[0].formSchema.properties as Record<string, unknown>)
+        .newSecretField,
+    ).toBeUndefined();
+
+    // 3) Idempotency payload mismatch -> 409 Conflict
+    const inst1 = await approvals.createInstance(reqUser.id, {
+      templateId: tpl.id,
+      formData: { title: '报销1', amount: 100 },
+      idempotencyKey: 'k-check-1',
+    });
+    await expect(
+      approvals.createInstance(reqUser.id, {
+        templateId: tpl.id,
+        formData: { title: '报销2-不同载荷', amount: 999 },
+        idempotencyKey: 'k-check-1',
+      }),
+    ).rejects.toThrow(/不同的审批请求内容/);
+
+    // 4) Withdraw terminates BPMN snapshot so stale snapshot cannot be signaled
+    approvals.withdrawInstance(reqUser.id, inst1.instance.id);
+    const rawRow = dbCtx.sqlite
+      .prepare('SELECT bpmn_state_json FROM approval_instances WHERE id = ?')
+      .get(inst1.instance.id) as { bpmn_state_json: string };
+    expect(JSON.parse(rawRow.bpmn_state_json).terminated).toBe(true);
+    await expect(
+      bpmn.signalStage(rawRow.bpmn_state_json, 's1', { approved: true }),
+    ).rejects.toThrow(/terminated BPMN snapshot/);
+
+    await moduleRef.close();
+    dbCtx.sqlite.close();
   });
 });

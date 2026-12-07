@@ -180,10 +180,15 @@ export class BpmnWorkflowAdapter {
     variables: Record<string, unknown>,
     timeoutMs = 5000,
   ): Promise<WorkflowStepResult> {
-    const parsedState = JSON.parse(stateJson);
+    const parsedState = JSON.parse(stateJson) as Record<string, unknown>;
+    if (parsedState?.terminated === true) {
+      throw new Error(
+        `Cannot signal terminated BPMN snapshot (reason=${String(parsedState.reason ?? 'unknown')})`,
+      );
+    }
     const engine = new Engine({
       expressions: createFeelExpressions(),
-    }).recover(parsedState);
+    }).recover(parsedState as never);
 
     return this.runUntilWaitOrEnd(
       engine,

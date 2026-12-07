@@ -13,6 +13,7 @@ import {
   APPLICATION_ID,
   BrowserIdentityGuard,
 } from './workbench/browser-identity.guard.js';
+import { HealthController } from './workbench/health.controller.js';
 import { UserService } from './workbench/user.service.js';
 import { UserSyncController } from './workbench/user-sync.controller.js';
 import { WebApprovalController } from './workbench/web-approval.controller.js';
@@ -41,6 +42,7 @@ export class AppModule {
         }),
       ],
       controllers: [
+        HealthController,
         WebApprovalController,
         ApprovalActionsController,
         UserSyncController,
