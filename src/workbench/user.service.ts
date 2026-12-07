@@ -1,0 +1,152 @@
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import type { UserSyncRequest } from '@basilos-ai/workbench-sdk';
+import { eq } from 'drizzle-orm';
+import type { DatabaseContext } from '../db/database.js';
+import { users } from '../db/schema.js';
+import { DB_CONTEXT } from '../approval/template.service.js';
+
+@Injectable()
+export class UserService {
+  constructor(@Inject(DB_CONTEXT) private readonly dbCtx: DatabaseContext) {}
+
+  upsertLocalUser(input: {
+    id: string;
+    workbenchUserId: string;
+    displayName: string;
+    email?: string;
+    role?: string;
+    managerId?: string | null;
+    syncVersion?: number;
+  }) {
+    const now = new Date().toISOString();
+    const existing = this.dbCtx.db
+      .select()
+      .from(users)
+      .where(eq(users.workbenchUserId, input.workbenchUserId))
+      .get();
+
+    if (existing) {
+      this.dbCtx.db
+        .update(users)
+        .set({
+          displayName: input.displayName,
+          email: input.email ?? existing.email,
+          role: input.role ?? existing.role,
+          managerId:
+            input.managerId !== undefined ? input.managerId : existing.managerId,
+          syncVersion: input.syncVersion ?? existing.syncVersion,
+          updatedAt: now,
+        })
+        .where(eq(users.id, existing.id))
+        .run();
+      return this.getById(existing.id)!;
+    }
+
+    this.dbCtx.db
+      .insert(users)
+      .values({
+        id: input.id,
+        workbenchUserId: input.workbenchUserId,
+        displayName: input.displayName,
+        email: input.email ?? '',
+        role: input.role ?? 'member',
+        managerId: input.managerId ?? null,
+        syncVersion: input.syncVersion ?? 0,
+        updatedAt: now,
+      })
+      .run();
+    return this.getById(input.id)!;
+  }
+
+  async applyWorkbenchUpdate(
+    workbenchUserId: string,
+    update: UserSyncRequest,
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    const incomingVersion = Number(update.version ?? 0);
+    const displayName =
+      String(update.profile?.displayName ?? '').trim() || workbenchUserId;
+    const email = String(update.profile?.email ?? '');
+
+    const tx = this.dbCtx.sqlite.transaction(() => {
+      const existing = this.dbCtx.db
+        .select()
+        .from(users)
+        .where(eq(users.workbenchUserId, workbenchUserId))
+        .get();
+
+      if (existing) {
+        if (incomingVersion <= existing.syncVersion) {
+          // 忽略旧版本或重复投递
+          return;
+        }
+        this.dbCtx.db
+          .update(users)
+          .set({
+            displayName,
+            email,
+            syncVersion: incomingVersion,
+            updatedAt: now,
+          })
+          .where(eq(users.id, existing.id))
+          .run();
+        return;
+      }
+
+      this.dbCtx.db
+        .insert(users)
+        .values({
+          id: randomUUID(),
+          workbenchUserId,
+          displayName,
+          email,
+          role: 'member',
+          managerId: null,
+          syncVersion: incomingVersion,
+          updatedAt: now,
+        })
+        .run();
+    });
+
+    tx();
+  }
+
+  ensureByWorkbenchId(workbenchUserId: string, displayName?: string) {
+    const existing = this.dbCtx.db
+      .select()
+      .from(users)
+      .where(eq(users.workbenchUserId, workbenchUserId))
+      .get();
+    if (existing) return existing;
+
+    const now = new Date().toISOString();
+    const id = randomUUID();
+    this.dbCtx.db
+      .insert(users)
+      .values({
+        id,
+        workbenchUserId,
+        displayName: displayName || workbenchUserId,
+        email: '',
+        role: 'member',
+        managerId: null,
+        syncVersion: 0,
+        updatedAt: now,
+      })
+      .run();
+    return this.getById(id)!;
+  }
+
+  getByWorkbenchId(workbenchUserId: string) {
+    return this.dbCtx.db
+      .select()
+      .from(users)
+      .where(eq(users.workbenchUserId, workbenchUserId))
+      .get();
+  }
+
+  getById(id: string) {
+    return this.dbCtx.db.select().from(users).where(eq(users.id, id)).get();
+  }
+}
