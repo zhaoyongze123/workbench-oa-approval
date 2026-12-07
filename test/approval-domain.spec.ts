@@ -1,0 +1,319 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Test } from '@nestjs/testing';
+import { describe, expect, it } from 'vitest';
+import { AppModule } from '../src/app.module.js';
+import { ApprovalService } from '../src/approval/approval.service.js';
+import { TemplateService } from '../src/approval/template.service.js';
+import { createDatabase } from '../src/db/database.js';
+import { seedDefaultTemplates } from '../src/seed/seed-templates.js';
+import { UserService } from '../src/workbench/user.service.js';
+
+const FORM_SCHEMA = {
+  type: 'object',
+  required: ['title', 'amount'],
+  properties: {
+    title: { type: 'string', minLength: 1 },
+    amount: { type: 'number', minimum: 0 },
+  },
+};
+
+function createTestUsers(users: UserService) {
+  const admin = users.upsertLocalUser({
+    id: 'u_admin',
+    workbenchUserId: '1000',
+    displayName: 'Admin',
+    role: 'admin',
+  });
+  const reqUser = users.upsertLocalUser({
+    id: 'u_req',
+    workbenchUserId: '1001',
+    displayName: '申请人',
+  });
+  const a1 = users.upsertLocalUser({
+    id: 'u_a1',
+    workbenchUserId: '1002',
+    displayName: '审批人A',
+  });
+  const a2 = users.upsertLocalUser({
+    id: 'u_a2',
+    workbenchUserId: '1003',
+    displayName: '审批人B',
+  });
+  const c1 = users.upsertLocalUser({
+    id: 'u_c1',
+    workbenchUserId: '1004',
+    displayName: '被转交人C',
+  });
+  const d1 = users.upsertLocalUser({
+    id: 'u_d1',
+    workbenchUserId: '1005',
+    displayName: '被转交人D',
+  });
+  return { admin, reqUser, a1, a2, c1, d1 };
+}
+
+describe('Approval Domain Hardening & Disk SQLite Persistence', () => {
+  it('P0-1 regression: countersign + chained transfer completes without getting stuck', async () => {
+    const dbCtx = createDatabase(':memory:');
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        AppModule.register({
+          workbench: { url: 'http://127.0.0.1:9999', audience: 'oa', allowInsecureLocalhost: true },
+          applicationId: '101',
+          dbContext: dbCtx,
+        }),
+      ],
+    }).compile();
+
+    const { admin, reqUser, a1, a2, c1, d1 } = createTestUsers(
+      moduleRef.get(UserService),
+    );
+    const templates = moduleRef.get(TemplateService);
+    const approvals = moduleRef.get(ApprovalService);
+
+    const tpl = templates.saveDraft(admin.role, {
+      code: 'countersign_transfer',
+      name: '会签转交测试',
+      formSchema: FORM_SCHEMA,
+      flowDefinition: {
+        stages: [
+          {
+            id: 'stage_all',
+            name: '双人会签',
+            mode: 'all',
+            assigneeIds: [a1.id, a2.id],
+          },
+        ],
+      },
+    });
+    await templates.publishTemplate(admin.role, tpl.id);
+
+    const created = await approvals.createInstance(reqUser.id, {
+      templateId: tpl.id,
+      formData: { title: '合同用印', amount: 1000 },
+    });
+
+    const tA1 = created.tasks.find((t) => t.assigneeId === a1.id)!;
+    const tA2 = created.tasks.find((t) => t.assigneeId === a2.id)!;
+
+    // A1 -> C1 -> D1 (chained transfer)
+    const tx1 = approvals.transferTask(a1.id, {
+      instanceId: created.instance.id,
+      taskId: tA1.id,
+      targetUserId: c1.id,
+    });
+    const tx2 = approvals.transferTask(c1.id, {
+      instanceId: created.instance.id,
+      taskId: tx1.newTaskId,
+      targetUserId: d1.id,
+    });
+
+    // B (a2) approves first -> stays pending waiting for D1
+    const afterB = await approvals.decideTask(a2.id, {
+      instanceId: created.instance.id,
+      taskId: tA2.id,
+      decision: 'approved',
+    });
+    expect(afterB.instance.status).toBe('pending');
+
+    // D1 approves -> countersign completes!
+    const afterD1 = await approvals.decideTask(d1.id, {
+      instanceId: created.instance.id,
+      taskId: tx2.newTaskId,
+      decision: 'approved',
+    });
+    expect(afterD1.instance.status).toBe('approved');
+    expect(afterD1.instance.currentStageId).toBeNull();
+    // Ensure bpmnStateJson is never leaked in DTO
+    expect('bpmnStateJson' in afterD1.instance).toBe(false);
+
+    await moduleRef.close();
+    dbCtx.sqlite.close();
+  });
+
+  it('P0-2 & P1-6: rejection reaches BPMN end_rejected, idempotency, pagination, withdraw, comment & template validation', async () => {
+    const dbCtx = createDatabase(':memory:');
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        AppModule.register({
+          workbench: { url: 'http://127.0.0.1:9999', audience: 'oa', allowInsecureLocalhost: true },
+          applicationId: '101',
+          dbContext: dbCtx,
+        }),
+      ],
+    }).compile();
+
+    const { admin, reqUser, a1, a2 } = createTestUsers(moduleRef.get(UserService));
+    const templates = moduleRef.get(TemplateService);
+    const approvals = moduleRef.get(ApprovalService);
+
+    // Template validation: missing assignee rejected at publish
+    const badTpl = templates.saveDraft(admin.role, {
+      code: 'bad_assignee',
+      name: '无效审批人',
+      formSchema: FORM_SCHEMA,
+      flowDefinition: {
+        stages: [{ id: 's1', name: 'S1', mode: 'any', assigneeIds: ['non_existent'] }],
+      },
+    });
+    await expect(templates.publishTemplate(admin.role, badTpl.id)).rejects.toThrow(
+      /审批人不存在/,
+    );
+
+    const seeded = await seedDefaultTemplates(templates, admin.role, a1.id, a2.id);
+
+    // Idempotent creation
+    const first = await approvals.createInstance(reqUser.id, {
+      templateId: seeded.expense.id,
+      formData: { title: '报销A', amount: 8000, category: '差旅费' },
+      idempotencyKey: 'idem-001',
+    });
+    const second = await approvals.createInstance(reqUser.id, {
+      templateId: seeded.expense.id,
+      formData: { title: '报销A', amount: 8000, category: '差旅费' },
+      idempotencyKey: 'idem-001',
+    });
+    expect(second.instance.id).toBe(first.instance.id);
+
+    // Add comment & mark notification read
+    const commented = approvals.addComment(reqUser.id, first.instance.id, '加急处理');
+    expect(commented.comments).toHaveLength(1);
+    expect(commented.comments[0].content).toBe('加急处理');
+
+    const a1Notifs = approvals.listNotifications(a1.id, true);
+    expect(a1Notifs).toHaveLength(1);
+    approvals.markNotificationRead(a1.id, a1Notifs[0].id);
+    expect(approvals.listNotifications(a1.id, true)).toHaveLength(0);
+
+    // Reject at stage 1 -> instance rejected & DB BPMN state is ended (no waiting tasks)
+    const rejected = await approvals.decideTask(a1.id, {
+      instanceId: first.instance.id,
+      taskId: first.tasks[0].id,
+      decision: 'rejected',
+      comment: '发票缺失',
+    });
+    expect(rejected.instance.status).toBe('rejected');
+    expect(rejected.instance.currentStageId).toBeNull();
+
+    // Create second & withdraw
+    const toWithdraw = await approvals.createInstance(reqUser.id, {
+      templateId: seeded.general.id,
+      formData: { subject: '测试撤回', details: '误提交' },
+    });
+    const withdrawn = approvals.withdrawInstance(reqUser.id, toWithdraw.instance.id);
+    expect(withdrawn.instance.status).toBe('withdrawn');
+
+    // Pagination & scope filter
+    const page1 = approvals.listInstances(reqUser.id, {
+      scope: 'initiated',
+      limit: 1,
+      offset: 0,
+    });
+    expect(page1.total).toBe(2);
+    expect(page1.items).toHaveLength(1);
+    expect('bpmnStateJson' in page1.items[0]).toBe(false);
+
+    await moduleRef.close();
+    dbCtx.sqlite.close();
+  });
+
+  it('Real disk SQLite persistence: process restart recovery & multi-connection CAS concurrency', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-disk-'));
+    const dbFile = path.join(tmpDir, 'oa.sqlite');
+
+    try {
+      // Boot 1: create & pause instance on disk SQLite
+      const db1 = createDatabase(dbFile);
+      const mod1 = await Test.createTestingModule({
+        imports: [
+          AppModule.register({
+            workbench: { url: 'http://127.0.0.1:9999', audience: 'oa', allowInsecureLocalhost: true },
+            applicationId: '101',
+            dbContext: db1,
+          }),
+        ],
+      }).compile();
+
+      const { admin, reqUser, a1, a2 } = createTestUsers(mod1.get(UserService));
+      const templates1 = mod1.get(TemplateService);
+      const approvals1 = mod1.get(ApprovalService);
+
+      const tpl = templates1.saveDraft(admin.role, {
+        code: 'disk_tpl',
+        name: '磁盘持久化测试',
+        formSchema: FORM_SCHEMA,
+        flowDefinition: {
+          stages: [
+            { id: 'stage_1', name: '一审', mode: 'any', assigneeIds: [a1.id, a2.id] },
+          ],
+        },
+      });
+      await templates1.publishTemplate(admin.role, tpl.id);
+
+      const created = await approvals1.createInstance(reqUser.id, {
+        templateId: tpl.id,
+        formData: { title: '磁盘测试', amount: 100 },
+      });
+      const t1 = created.tasks.find((t) => t.assigneeId === a1.id)!;
+      const t2 = created.tasks.find((t) => t.assigneeId === a2.id)!;
+
+      // Shut down Boot 1 completely
+      await mod1.close();
+      db1.sqlite.close();
+
+      // Boot 2 & Boot 3: two separate disk SQLite connections racing to approve the same instance
+      const db2 = createDatabase(dbFile);
+      const db3 = createDatabase(dbFile);
+      const mod2 = await Test.createTestingModule({
+        imports: [
+          AppModule.register({
+            workbench: { url: 'http://127.0.0.1:9999', audience: 'oa', allowInsecureLocalhost: true },
+            applicationId: '101',
+            dbContext: db2,
+          }),
+        ],
+      }).compile();
+      const mod3 = await Test.createTestingModule({
+        imports: [
+          AppModule.register({
+            workbench: { url: 'http://127.0.0.1:9999', audience: 'oa', allowInsecureLocalhost: true },
+            applicationId: '101',
+            dbContext: db3,
+          }),
+        ],
+      }).compile();
+
+      const appSvc2 = mod2.get(ApprovalService);
+      const appSvc3 = mod3.get(ApprovalService);
+
+      const race = await Promise.allSettled([
+        appSvc2.decideTask(a1.id, {
+          instanceId: created.instance.id,
+          taskId: t1.id,
+          decision: 'approved',
+        }),
+        appSvc3.decideTask(a2.id, {
+          instanceId: created.instance.id,
+          taskId: t2.id,
+          decision: 'approved',
+        }),
+      ]);
+
+      expect(race.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(race.filter((r) => r.status === 'rejected')).toHaveLength(1);
+
+      const verified = appSvc2.getInstance(reqUser.id, created.instance.id);
+      expect(verified.instance.status).toBe('approved');
+      expect(verified.instance.lockVersion).toBe(1);
+
+      await mod2.close();
+      await mod3.close();
+      db2.sqlite.close();
+      db3.sqlite.close();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

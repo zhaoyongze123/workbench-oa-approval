@@ -8,6 +8,11 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src test",
+    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\"",
+    "db:generate": "drizzle-kit generate",
+    "app:zip": "node scripts/build-app-zip.mjs --output /tmp/OA_Approval_app_v1.0.0.zip",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -21,20 +26,28 @@
     "ajv-formats": "^3.0.1",
     "better-sqlite3": "^11.10.0",
     "bpmn-engine": "^26.0.6",
+    "bpmn-moddle": "^10.4.0",
     "drizzle-orm": "^0.44.0",
+    "jszip": "^3.10.2",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
+    "yaml": "^2.9.1",
     "zod": "^3.25.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@nestjs/testing": "^11.2.10",
     "@swc/core": "^1.11.0",
     "@types/better-sqlite3": "^7.6.13",
     "@types/express": "^5.0.1",
     "@types/node": "^22.15.0",
     "@types/supertest": "^6.0.3",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.2",
     "supertest": "^7.1.0",
     "typescript": "5.9.3",
+    "typescript-eslint": "^8.74.0",
     "unplugin-swc": "^1.5.0",
     "vitest": "^3.2.0"
   }

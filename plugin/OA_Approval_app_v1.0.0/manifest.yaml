@@ -1,0 +1,171 @@
+schemaVersion: 2
+kind: app
+variables:
+  base: https://oa.workbench.aos.work
+actions:
+  - key: oa.template.list
+    name: 查询审批模板列表
+    description: 列出当前用户可用的审批模板及表单 JSON Schema，发起审批前应先读取模板与必填字段。
+    method: GET
+    url: '{{base}}/api/actions/approvals/templates'
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+
+  - key: oa.approval.list
+    name: 查询审批单与待办任务
+    description: 按范围（all/initiated/todo/done）与状态分页查询当前用户可见的审批单及待办任务。
+    method: GET
+    url: '{{base}}/api/actions/approvals'
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      scope:
+        type: string
+        default: all
+        enum:
+          - all
+          - initiated
+          - todo
+          - done
+      status:
+        type: string
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    query:
+      scope: '{{input.scope}}'
+      status: '{{input.status}}'
+      limit: '{{input.limit}}'
+      offset: '{{input.offset}}'
+
+  - key: oa.approval.get
+    name: 读取审批单详情
+    description: 查看指定审批单的表单数据、任务列表、评论与操作审计记录。
+    method: GET
+    url: '{{base}}/api/actions/approvals/{{input.id}}'
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      id:
+        type: string
+        required: true
+
+  - key: oa.approval.create
+    name: 发起审批单
+    description: 根据已发布模板的表单 Schema 发起新的审批单，支持传入幂等键防止重试重复提交。
+    method: POST
+    url: '{{base}}/api/actions/approvals'
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:write
+    input:
+      templateId:
+        type: string
+        required: true
+      formData:
+        type: object
+        required: true
+      idempotencyKey:
+        type: string
+    body:
+      templateId: '{{input.templateId}}'
+      formData: '{{input.formData}}'
+      idempotencyKey: '{{input.idempotencyKey}}'
+
+  - key: oa.approval.decide
+    name: 审批同意或驳回
+    description: 对当前用户的待办审批任务执行同意或驳回操作，支持填写审批意见。
+    method: POST
+    url: '{{base}}/api/actions/approvals/{{input.id}}/decide'
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:write
+    input:
+      id:
+        type: string
+        required: true
+      taskId:
+        type: string
+        required: true
+      decision:
+        type: string
+        required: true
+        enum:
+          - approved
+          - rejected
+      comment:
+        type: string
+    body:
+      taskId: '{{input.taskId}}'
+      decision: '{{input.decision}}'
+      comment: '{{input.comment}}'
+
+  - key: oa.approval.transfer
+    name: 转交审批任务
+    description: 将当前用户的待办审批任务转交给指定成员处理。
+    method: POST
+    url: '{{base}}/api/actions/approvals/{{input.id}}/transfer'
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:write
+    input:
+      id:
+        type: string
+        required: true
+      taskId:
+        type: string
+        required: true
+      targetUserId:
+        type: string
+        required: true
+      comment:
+        type: string
+    body:
+      taskId: '{{input.taskId}}'
+      targetUserId: '{{input.targetUserId}}'
+      comment: '{{input.comment}}'
+
+  - key: oa.approval.withdraw
+    name: 撤回审批单
+    description: 发起人撤回仍处于审批中的审批单。
+    method: POST
+    url: '{{base}}/api/actions/approvals/{{input.id}}/withdraw'
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:write
+    input:
+      id:
+        type: string
+        required: true
+
+  - key: oa.approval.comment
+    name: 添加审批评论
+    description: 在有权限查看的审批单下发表评论。
+    method: POST
+    url: '{{base}}/api/actions/approvals/{{input.id}}/comments'
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:write
+    input:
+      id:
+        type: string
+        required: true
+      content:
+        type: string
+        required: true
+    body:
+      content: '{{input.content}}'

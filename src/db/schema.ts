@@ -1,10 +1,17 @@
-import { integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+  index,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   workbenchUserId: text('workbench_user_id').notNull().unique(),
   displayName: text('display_name').notNull(),
   email: text('email').notNull().default(''),
+  department: text('department').notNull().default(''),
   role: text('role').notNull().default('member'),
   managerId: text('manager_id'),
   syncVersion: integer('sync_version').notNull().default(0),
@@ -15,6 +22,7 @@ export const approvalTemplates = sqliteTable('approval_templates', {
   id: text('id').primaryKey(),
   code: text('code').notNull().unique(),
   name: text('name').notNull(),
+  description: text('description').notNull().default(''),
   status: text('status').notNull().default('draft'),
   draftFormSchemaJson: text('draft_form_schema_json').notNull(),
   draftFlowConfigJson: text('draft_flow_config_json').notNull(),
@@ -41,68 +49,120 @@ export const approvalTemplateVersions = sqliteTable(
   ],
 );
 
-export const approvalInstances = sqliteTable('approval_instances', {
-  id: text('id').primaryKey(),
-  templateId: text('template_id')
-    .notNull()
-    .references(() => approvalTemplates.id),
-  templateVersionId: text('template_version_id')
-    .notNull()
-    .references(() => approvalTemplateVersions.id),
-  requesterId: text('requester_id')
-    .notNull()
-    .references(() => users.id),
-  status: text('status').notNull(), // pending | approved | rejected | withdrawn
-  currentStageId: text('current_stage_id'),
-  formDataJson: text('form_data_json').notNull(),
-  bpmnStateJson: text('bpmn_state_json').notNull(),
-  lockVersion: integer('lock_version').notNull().default(0),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-});
+export const approvalInstances = sqliteTable(
+  'approval_instances',
+  {
+    id: text('id').primaryKey(),
+    templateId: text('template_id')
+      .notNull()
+      .references(() => approvalTemplates.id),
+    templateVersionId: text('template_version_id')
+      .notNull()
+      .references(() => approvalTemplateVersions.id),
+    requesterId: text('requester_id')
+      .notNull()
+      .references(() => users.id),
+    idempotencyKey: text('idempotency_key'),
+    status: text('status').notNull(), // pending | approved | rejected | withdrawn
+    currentStageId: text('current_stage_id'),
+    formDataJson: text('form_data_json').notNull(),
+    bpmnStateJson: text('bpmn_state_json').notNull(),
+    lockVersion: integer('lock_version').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_instances_requester_status_created').on(
+      table.requesterId,
+      table.status,
+      table.createdAt,
+    ),
+    uniqueIndex('uq_instances_requester_idempotency').on(
+      table.requesterId,
+      table.idempotencyKey,
+    ),
+  ],
+);
 
-export const approvalTasks = sqliteTable('approval_tasks', {
-  id: text('id').primaryKey(),
-  instanceId: text('instance_id')
-    .notNull()
-    .references(() => approvalInstances.id),
-  stageId: text('stage_id').notNull(),
-  assigneeId: text('assignee_id')
-    .notNull()
-    .references(() => users.id),
-  status: text('status').notNull(), // pending | approved | rejected | canceled | transferred
-  decision: text('decision'),
-  comment: text('comment'),
-  transferredFrom: text('transferred_from'),
-  createdAt: text('created_at').notNull(),
-  handledAt: text('handled_at'),
-});
+export const approvalTasks = sqliteTable(
+  'approval_tasks',
+  {
+    id: text('id').primaryKey(),
+    instanceId: text('instance_id')
+      .notNull()
+      .references(() => approvalInstances.id),
+    stageId: text('stage_id').notNull(),
+    assigneeId: text('assignee_id')
+      .notNull()
+      .references(() => users.id),
+    status: text('status').notNull(), // pending | approved | rejected | canceled | transferred
+    decision: text('decision'),
+    comment: text('comment'),
+    transferredFrom: text('transferred_from'),
+    createdAt: text('created_at').notNull(),
+    handledAt: text('handled_at'),
+  },
+  (table) => [
+    index('idx_tasks_assignee_status').on(table.assigneeId, table.status),
+    index('idx_tasks_instance_stage').on(table.instanceId, table.stageId),
+  ],
+);
 
-export const notifications = sqliteTable('notifications', {
-  id: text('id').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id),
-  instanceId: text('instance_id')
-    .notNull()
-    .references(() => approvalInstances.id),
-  type: text('type').notNull(),
-  title: text('title').notNull(),
-  content: text('content').notNull(),
-  isRead: integer('is_read').notNull().default(0),
-  createdAt: text('created_at').notNull(),
-});
+export const approvalComments = sqliteTable(
+  'approval_comments',
+  {
+    id: text('id').primaryKey(),
+    instanceId: text('instance_id')
+      .notNull()
+      .references(() => approvalInstances.id),
+    authorId: text('author_id')
+      .notNull()
+      .references(() => users.id),
+    content: text('content').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('idx_comments_instance').on(table.instanceId, table.createdAt)],
+);
 
-export const auditLogs = sqliteTable('audit_logs', {
-  id: text('id').primaryKey(),
-  instanceId: text('instance_id')
-    .notNull()
-    .references(() => approvalInstances.id),
-  actorId: text('actor_id')
-    .notNull()
-    .references(() => users.id),
-  channel: text('channel').notNull(), // web | gateway
-  action: text('action').notNull(),
-  payloadJson: text('payload_json').notNull(),
-  createdAt: text('created_at').notNull(),
-});
+export const notifications = sqliteTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    instanceId: text('instance_id')
+      .notNull()
+      .references(() => approvalInstances.id),
+    type: text('type').notNull(),
+    title: text('title').notNull(),
+    content: text('content').notNull(),
+    isRead: integer('is_read').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_notifications_user_read_created').on(
+      table.userId,
+      table.isRead,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const auditLogs = sqliteTable(
+  'audit_logs',
+  {
+    id: text('id').primaryKey(),
+    instanceId: text('instance_id')
+      .notNull()
+      .references(() => approvalInstances.id),
+    actorId: text('actor_id')
+      .notNull()
+      .references(() => users.id),
+    channel: text('channel').notNull(), // web | gateway
+    action: text('action').notNull(),
+    payloadJson: text('payload_json').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('idx_audit_instance_created').on(table.instanceId, table.createdAt)],
+);

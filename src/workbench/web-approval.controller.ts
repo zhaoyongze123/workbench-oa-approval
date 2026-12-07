@@ -2,34 +2,58 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   Param,
+  Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import { z } from 'zod';
 import { ApprovalService } from '../approval/approval.service.js';
 import { TemplateService } from '../approval/template.service.js';
+import { FlowDefinitionSchema } from '../workflow/flow-compiler.js';
 import {
   BrowserIdentityGuard,
   type MemberRequest,
 } from './browser-identity.guard.js';
 
+const saveTemplateSchema = z.object({
+  code: z.string().min(1).max(60),
+  name: z.string().min(1).max(100),
+  description: z.string().max(300).optional(),
+  formSchema: z.record(z.unknown()),
+  flowDefinition: FlowDefinitionSchema,
+});
+
+const listQuerySchema = z.object({
+  scope: z.enum(['all', 'initiated', 'todo', 'done']).optional(),
+  status: z.enum(['pending', 'approved', 'rejected', 'withdrawn']).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+});
+
 const createInstanceSchema = z.object({
   templateId: z.string().min(1),
   formData: z.record(z.unknown()),
+  idempotencyKey: z.string().min(1).max(128).optional(),
 });
 
 const decideTaskSchema = z.object({
   taskId: z.string().min(1),
   decision: z.enum(['approved', 'rejected']),
-  comment: z.string().optional(),
+  comment: z.string().max(1000).optional(),
 });
 
 const transferTaskSchema = z.object({
   taskId: z.string().min(1),
   targetUserId: z.string().min(1),
-  comment: z.string().optional(),
+  comment: z.string().max(1000).optional(),
+});
+
+const commentSchema = z.object({
+  content: z.string().trim().min(1).max(2000),
 });
 
 @Controller('api')
@@ -45,19 +69,33 @@ export class WebApprovalController {
     return { templates: this.templates.listTemplates() };
   }
 
+  @Post('templates')
+  saveTemplate(@Req() req: MemberRequest, @Body() body: unknown) {
+    const parsed = saveTemplateSchema.parse(body);
+    return this.templates.saveDraft(req.member.role, parsed);
+  }
+
+  @Post('templates/:id/publish')
+  publishTemplate(@Req() req: MemberRequest, @Param('id') id: string) {
+    return this.templates.publishTemplate(req.member.role, id);
+  }
+
   @Get('approvals')
-  listMyInstances(@Req() req: MemberRequest) {
-    return {
-      instances: this.approvals.listMyInstances(req.member.localUserId),
-      todoTasks: this.approvals.listMyTodoTasks(req.member.localUserId),
-    };
+  listInstances(@Req() req: MemberRequest, @Query() query: unknown) {
+    const parsed = listQuerySchema.parse(query);
+    return this.approvals.listInstances(req.member.localUserId, parsed);
   }
 
   @Post('approvals')
-  createInstance(@Req() req: MemberRequest, @Body() body: unknown) {
+  createInstance(
+    @Req() req: MemberRequest,
+    @Body() body: unknown,
+    @Headers('idempotency-key') headerKey?: string,
+  ) {
     const parsed = createInstanceSchema.parse(body);
     return this.approvals.createInstance(req.member.localUserId, {
       ...parsed,
+      idempotencyKey: parsed.idempotencyKey ?? headerKey,
       channel: 'web',
     });
   }
@@ -95,10 +133,46 @@ export class WebApprovalController {
     });
   }
 
+  @Post('approvals/:id/withdraw')
+  withdrawInstance(@Req() req: MemberRequest, @Param('id') id: string) {
+    return this.approvals.withdrawInstance(req.member.localUserId, id, 'web');
+  }
+
+  @Post('approvals/:id/comments')
+  addComment(
+    @Req() req: MemberRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = commentSchema.parse(body);
+    return this.approvals.addComment(
+      req.member.localUserId,
+      id,
+      parsed.content,
+      'web',
+    );
+  }
+
   @Get('notifications')
-  listNotifications(@Req() req: MemberRequest) {
+  listNotifications(
+    @Req() req: MemberRequest,
+    @Query('unreadOnly') unreadOnly?: string,
+  ) {
     return {
-      notifications: this.approvals.listNotifications(req.member.localUserId),
+      notifications: this.approvals.listNotifications(
+        req.member.localUserId,
+        unreadOnly === 'true',
+      ),
     };
+  }
+
+  @Patch('notifications/:id/read')
+  markNotificationRead(@Req() req: MemberRequest, @Param('id') id: string) {
+    return this.approvals.markNotificationRead(req.member.localUserId, id);
+  }
+
+  @Post('notifications/read-all')
+  markAllNotificationsRead(@Req() req: MemberRequest) {
+    return this.approvals.markAllNotificationsRead(req.member.localUserId);
   }
 }

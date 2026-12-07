@@ -1,9 +1,11 @@
 import { Module, type DynamicModule } from '@nestjs/common';
+import { APP_FILTER } from '@nestjs/core';
 import type { WorkbenchOptions } from '@basilos-ai/workbench-sdk';
 import { WorkbenchModule } from '@basilos-ai/workbench-sdk/nestjs';
 import { ApprovalAccessPolicy } from './approval/approval.policy.js';
 import { ApprovalService } from './approval/approval.service.js';
 import { DB_CONTEXT, TemplateService } from './approval/template.service.js';
+import { ZodExceptionFilter } from './common/zod-exception.filter.js';
 import { createDatabase, type DatabaseContext } from './db/database.js';
 import { BpmnWorkflowAdapter } from './workflow/bpmn-workflow.adapter.js';
 import { ApprovalActionsController } from './workbench/action-approval.controller.js';
@@ -29,7 +31,14 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [
-        WorkbenchModule.forRoot({ ...config.workbench, contractOnly: true }),
+        WorkbenchModule.forRoot({
+          ...config.workbench,
+          contractOnly: true,
+          scopeNames: {
+            'oa:read': '读取审批模板、审批单与待办任务',
+            'oa:write': '发起、审批、转交、撤回与评论审批单',
+          },
+        }),
       ],
       controllers: [
         WebApprovalController,
@@ -37,6 +46,7 @@ export class AppModule {
         UserSyncController,
       ],
       providers: [
+        { provide: APP_FILTER, useClass: ZodExceptionFilter },
         { provide: DB_CONTEXT, useValue: dbCtx },
         { provide: APPLICATION_ID, useValue: config.applicationId },
         BpmnWorkflowAdapter,

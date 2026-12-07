@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { Injectable } from '@nestjs/common';
-import { evaluate as evaluateFeel } from '@bpmn-io/feelin';
+import { evaluate as evaluateFeel, parseExpression } from '@bpmn-io/feelin';
+import { BpmnModdle } from 'bpmn-moddle';
 import { Engine } from 'bpmn-engine';
 
 export interface WorkflowStepResult {
@@ -9,11 +10,16 @@ export interface WorkflowStepResult {
   stateJson: string;
 }
 
-const FORBIDDEN_BPMN_PATTERNS = [
-  /<\s*(?:[a-zA-Z0-9_-]+:)?scriptTask\b/i,
-  /\bscriptFormat\s*=/i,
-  /\bjavascript\b/i,
-];
+const ALLOWED_BPMN_TYPES = new Set([
+  'bpmn:Definitions',
+  'bpmn:Process',
+  'bpmn:StartEvent',
+  'bpmn:EndEvent',
+  'bpmn:UserTask',
+  'bpmn:ExclusiveGateway',
+  'bpmn:SequenceFlow',
+  'bpmn:FormalExpression',
+]);
 
 const FORBIDDEN_EXPR_PATTERNS = [
   /\bprocess\b/,
@@ -26,22 +32,13 @@ const FORBIDDEN_EXPR_PATTERNS = [
   /\bconstructor\b/,
 ];
 
-export function assertSafeBpmnXml(bpmnXml: string): void {
-  for (const pattern of FORBIDDEN_BPMN_PATTERNS) {
-    if (pattern.test(bpmnXml)) {
-      throw new Error(
-        `Unsafe BPMN definition rejected: matched ${pattern.source}`,
-      );
-    }
-  }
+function stripFeelPrefix(rawExpression: string): string {
+  const trimmed = rawExpression.trim();
+  return trimmed.startsWith('=') ? trimmed.slice(1).trim() : trimmed;
 }
 
-export function evaluateSafeFeel(
-  rawExpression: string,
-  context: Record<string, unknown>,
-): unknown {
-  const trimmed = rawExpression.trim();
-  const expr = trimmed.startsWith('=') ? trimmed.slice(1).trim() : trimmed;
+export function validateFeelSyntax(rawExpression: string): string {
+  const expr = stripFeelPrefix(rawExpression);
   if (!expr) {
     throw new Error('Empty FEEL expression is not allowed');
   }
@@ -50,6 +47,26 @@ export function evaluateSafeFeel(
       throw new Error(`Unsafe expression rejected: ${expr}`);
     }
   }
+  const tree = parseExpression(expr, {}, undefined);
+  let hasError = false;
+  tree.iterate({
+    enter(node: { type: { isError: boolean } }) {
+      if (node.type.isError) {
+        hasError = true;
+      }
+    },
+  });
+  if (hasError) {
+    throw new Error(`Invalid FEEL syntax: ${expr}`);
+  }
+  return expr;
+}
+
+export function evaluateSafeFeel(
+  rawExpression: string,
+  context: Record<string, unknown>,
+): unknown {
+  const expr = validateFeelSyntax(rawExpression);
   const result = evaluateFeel(expr, context);
   if (result.warnings && result.warnings.length > 0) {
     throw new Error(
@@ -57,6 +74,61 @@ export function evaluateSafeFeel(
     );
   }
   return result.value;
+}
+
+export async function assertSafeBpmnXml(bpmnXml: string): Promise<void> {
+  const moddle = new BpmnModdle();
+  let rootElement: Record<string, unknown>;
+  try {
+    const parsed = await moddle.fromXML(bpmnXml);
+    rootElement = parsed.rootElement as unknown as Record<string, unknown>;
+  } catch (err) {
+    throw new Error(
+      `Invalid BPMN XML: ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
+    );
+  }
+
+  const visited = new Set<unknown>();
+  const inspectNode = (node: unknown): void => {
+    if (!node || typeof node !== 'object' || visited.has(node)) return;
+    visited.add(node);
+
+    if (Array.isArray(node)) {
+      for (const item of node) inspectNode(item);
+      return;
+    }
+
+    const record = node as Record<string, unknown>;
+    const typeName = record.$type;
+    if (typeof typeName === 'string') {
+      if (!ALLOWED_BPMN_TYPES.has(typeName)) {
+        throw new Error(`Disallowed BPMN element type: ${typeName}`);
+      }
+      if (typeof record.scriptFormat === 'string' && record.scriptFormat.length > 0) {
+        throw new Error(`Disallowed scriptFormat attribute on ${typeName}`);
+      }
+      if (
+        typeName === 'bpmn:FormalExpression' &&
+        typeof record.language === 'string' &&
+        record.language.toLowerCase() !== 'feel'
+      ) {
+        throw new Error(`Disallowed expression language: ${record.language}`);
+      }
+      if (typeName === 'bpmn:FormalExpression' && typeof record.body === 'string') {
+        validateFeelSyntax(record.body);
+      }
+    }
+
+    for (const [key, val] of Object.entries(record)) {
+      if (key === '$parent') continue;
+      if (val && typeof val === 'object') {
+        inspectNode(val);
+      }
+    }
+  };
+
+  inspectNode(rootElement);
 }
 
 function createFeelExpressions() {
@@ -81,8 +153,9 @@ export class BpmnWorkflowAdapter {
   async startProcess(
     bpmnXml: string,
     variables: Record<string, unknown>,
+    timeoutMs = 5000,
   ): Promise<WorkflowStepResult> {
-    assertSafeBpmnXml(bpmnXml);
+    await assertSafeBpmnXml(bpmnXml);
 
     const engine = new Engine({
       name: 'oa-approval',
@@ -91,51 +164,67 @@ export class BpmnWorkflowAdapter {
       variables,
     });
 
-    return this.runUntilWaitOrEnd(engine, async (listener, arm) => {
-      arm(true);
-      await engine.execute({ variables, listener });
-    });
+    return this.runUntilWaitOrEnd(
+      engine,
+      async (listener, arm) => {
+        arm(true);
+        await engine.execute({ variables, listener });
+      },
+      timeoutMs,
+    );
   }
 
   async signalStage(
     stateJson: string,
     stageId: string,
     variables: Record<string, unknown>,
+    timeoutMs = 5000,
   ): Promise<WorkflowStepResult> {
     const parsedState = JSON.parse(stateJson);
     const engine = new Engine({
       expressions: createFeelExpressions(),
     }).recover(parsedState);
 
-    return this.runUntilWaitOrEnd(engine, async (listener, arm) => {
-      // resume() 会重新触发当前处于等待状态的节点 wait 事件，需先关闭监听，待 signal 前再开启
-      arm(false);
-      const resumed = await engine.resume({ listener });
-      resumed.environment.assignVariables(variables);
-      for (const def of resumed.definitions ?? []) {
-        def.environment?.assignVariables?.(variables);
-        for (const proc of def.getProcesses?.() ?? []) {
-          proc.environment?.assignVariables?.(variables);
+    return this.runUntilWaitOrEnd(
+      engine,
+      async (listener, arm) => {
+        arm(false);
+        const resumed = await engine.resume({ listener });
+        resumed.environment.assignVariables(variables);
+        for (const def of resumed.definitions ?? []) {
+          def.environment?.assignVariables?.(variables);
+          for (const proc of def.getProcesses?.() ?? []) {
+            proc.environment?.assignVariables?.(variables);
+          }
         }
-      }
-      const waiting = resumed.getPostponed().find((api) => api.id === stageId);
-      if (!waiting) {
-        throw new Error(`No waiting BPMN UserTask found for stageId=${stageId}`);
-      }
-      arm(true);
-      waiting.signal(variables);
-    });
+        const waiting = resumed.getPostponed().find((api) => api.id === stageId);
+        if (!waiting) {
+          throw new Error(`No waiting BPMN UserTask found for stageId=${stageId}`);
+        }
+        arm(true);
+        waiting.signal(variables);
+      },
+      timeoutMs,
+    );
   }
 
   private async runUntilWaitOrEnd(
     engine: Engine,
     trigger: (listener: EventEmitter, arm: (v: boolean) => void) => Promise<void>,
+    timeoutMs: number,
   ): Promise<WorkflowStepResult> {
     const listener = new EventEmitter();
 
     return new Promise<WorkflowStepResult>((resolve, reject) => {
       let settled = false;
       let armed = true;
+
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        void engine.stop();
+        reject(new Error(`BPMN execution timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
 
       const arm = (v: boolean) => {
         armed = v;
@@ -144,12 +233,14 @@ export class BpmnWorkflowAdapter {
       const finish = (result: WorkflowStepResult) => {
         if (settled) return;
         settled = true;
+        clearTimeout(timer);
         resolve(result);
       };
 
       const fail = (err: unknown) => {
         if (settled) return;
         settled = true;
+        clearTimeout(timer);
         reject(err instanceof Error ? err : new Error(String(err)));
       };
 
@@ -159,11 +250,10 @@ export class BpmnWorkflowAdapter {
           try {
             await engine.stop();
             const state = await engine.getState();
-            const stateJson = JSON.stringify(state);
             finish({
               status: 'waiting',
               waitingStageId: elementApi.id,
-              stateJson,
+              stateJson: JSON.stringify(state),
             });
           } catch (err) {
             fail(err);
@@ -174,11 +264,10 @@ export class BpmnWorkflowAdapter {
       engine.once('end', async () => {
         try {
           const state = await engine.getState();
-          const stateJson = JSON.stringify(state);
           finish({
             status: 'completed',
             waitingStageId: null,
-            stateJson,
+            stateJson: JSON.stringify(state),
           });
         } catch (err) {
           fail(err);
