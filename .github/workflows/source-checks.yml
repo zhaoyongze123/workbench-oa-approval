@@ -1,0 +1,63 @@
+name: Source Checks
+
+on:
+  workflow_call:
+
+jobs:
+  backend-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run lint:arch
+      - run: npm run lint:deadcode
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - run: node scripts/export-contract.mjs --output /tmp/oa-contract.json
+      - run: node scripts/build-app-zip.mjs --output /tmp/OA_Approval_app_v1.0.0.zip
+
+  frontend-and-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Frontend lint, design gate, typecheck & build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint:code
+          npm run lint:design
+          npm run typecheck
+          npm run build
+      - name: Install Playwright & run E2E
+        run: |
+          npx playwright install chromium
+          npx playwright test
+
+  security-and-guardrails:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secret scan (Gitleaks)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/repo" zricethezav/gitleaks:v8.30.1 \
+            detect --source="/repo" --redact --exit-code 1
+      - name: OA custom guardrails & rule self-test (Semgrep)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/src" semgrep/semgrep:1.187.0 \
+            semgrep --test --config /src/.semgrep/oa-guardrails.yml /src/.semgrep/oa-guardrails.test.ts
+          docker run --rm -v "${{ github.workspace }}:/src" semgrep/semgrep:1.187.0 \
+            semgrep --config /src/.semgrep/oa-guardrails.yml --error /src/src /src/frontend/src

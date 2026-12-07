@@ -18,6 +18,7 @@ import {
   BrowserIdentityGuard,
   type MemberRequest,
 } from './browser-identity.guard.js';
+import { UserService } from './user.service.js';
 
 const saveTemplateSchema = z.object({
   code: z.string().min(1).max(60),
@@ -30,6 +31,7 @@ const saveTemplateSchema = z.object({
 const listQuerySchema = z.object({
   scope: z.enum(['all', 'initiated', 'todo', 'done']).optional(),
   status: z.enum(['pending', 'approved', 'rejected', 'withdrawn']).optional(),
+  search: z.string().max(120).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   offset: z.coerce.number().int().min(0).optional(),
 });
@@ -62,11 +64,34 @@ export class WebApprovalController {
   constructor(
     private readonly approvals: ApprovalService,
     private readonly templates: TemplateService,
+    private readonly users: UserService,
   ) {}
+
+  @Get('me')
+  me(@Req() req: MemberRequest) {
+    return { user: req.member };
+  }
+
+  @Get('users')
+  listUsers() {
+    return { users: this.users.listUsers() };
+  }
 
   @Get('templates')
   listTemplates() {
-    return { templates: this.templates.listTemplates() };
+    return { templates: this.templates.listPublishedTemplates() };
+  }
+
+  @Get('admin/templates')
+  listAdminTemplates(@Req() req: MemberRequest) {
+    return { templates: this.templates.listAllTemplatesForAdmin(req.member.role) };
+  }
+
+  @Get('admin/templates/:id/versions')
+  listTemplateVersions(@Req() req: MemberRequest, @Param('id') id: string) {
+    return {
+      versions: this.templates.listTemplateVersions(req.member.role, id),
+    };
   }
 
   @Post('templates')

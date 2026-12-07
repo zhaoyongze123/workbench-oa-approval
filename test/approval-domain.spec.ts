@@ -9,6 +9,8 @@ import { TemplateService } from '../src/approval/template.service.js';
 import { createDatabase } from '../src/db/database.js';
 import { seedDefaultTemplates } from '../src/seed/seed-templates.js';
 import { UserService } from '../src/workbench/user.service.js';
+import { BpmnWorkflowAdapter } from '../src/workflow/bpmn-workflow.adapter.js';
+import { isDevAuthEnabled } from '../src/workbench/browser-identity.guard.js';
 
 const FORM_SCHEMA = {
   type: 'object',
@@ -315,5 +317,222 @@ describe('Approval Domain Hardening & Disk SQLite Persistence', () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('Milestone 2 fixes: template publish CAS 409, draft isolation, withdraw BPMN termination & idempotency payload mismatch 409', async () => {
+    const dbCtx = createDatabase(':memory:');
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        AppModule.register({
+          workbench: { url: 'http://127.0.0.1:9999', audience: 'oa', allowInsecureLocalhost: true },
+          applicationId: '101',
+          dbContext: dbCtx,
+        }),
+      ],
+    }).compile();
+
+    const { admin, reqUser, a1, a2 } = createTestUsers(moduleRef.get(UserService));
+    const templates = moduleRef.get(TemplateService);
+    const approvals = moduleRef.get(ApprovalService);
+    const bpmn = moduleRef.get(BpmnWorkflowAdapter);
+
+    // 1) Concurrent template publish CAS protection
+    const tpl = templates.saveDraft(admin.role, {
+      code: 'cas_pub',
+      name: '并发发布测试',
+      formSchema: FORM_SCHEMA,
+      flowDefinition: {
+        stages: [{ id: 's1', name: '一审', mode: 'any', assigneeIds: [a1.id] }],
+      },
+    });
+    const staleLockVersion = tpl.lockVersion;
+    const v1 = await templates.publishTemplate(admin.role, tpl.id, staleLockVersion);
+    expect(v1.versionNo).toBe(1);
+    await expect(
+      templates.publishTemplate(admin.role, tpl.id, staleLockVersion),
+    ).rejects.toThrow(/并发发布/);
+
+    // 2) Draft isolation: edit draft without publishing -> requesters still see v1
+    templates.saveDraft(admin.role, {
+      code: 'cas_pub',
+      name: '未发布草稿名称',
+      formSchema: {
+        type: 'object',
+        required: ['title', 'amount', 'newSecretField'],
+        properties: {
+          title: { type: 'string' },
+          amount: { type: 'number' },
+          newSecretField: { type: 'string' },
+        },
+      },
+      flowDefinition: {
+        stages: [{ id: 's1', name: '一审', mode: 'any', assigneeIds: [a2.id] }],
+      },
+    });
+
+    const publishedForUser = templates.listPublishedTemplates();
+    expect(publishedForUser).toHaveLength(1);
+    expect(publishedForUser[0].versionNo).toBe(1);
+    expect(
+      (publishedForUser[0].formSchema.properties as Record<string, unknown>)
+        .newSecretField,
+    ).toBeUndefined();
+
+    // 3) Idempotency payload mismatch -> 409 Conflict
+    const inst1 = await approvals.createInstance(reqUser.id, {
+      templateId: tpl.id,
+      formData: { title: '报销1', amount: 100 },
+      idempotencyKey: 'k-check-1',
+    });
+    await expect(
+      approvals.createInstance(reqUser.id, {
+        templateId: tpl.id,
+        formData: { title: '报销2-不同载荷', amount: 999 },
+        idempotencyKey: 'k-check-1',
+      }),
+    ).rejects.toThrow(/不同的审批请求内容/);
+
+    // 4) Withdraw terminates BPMN snapshot so stale snapshot cannot be signaled
+    approvals.withdrawInstance(reqUser.id, inst1.instance.id);
+    const rawRow = dbCtx.sqlite
+      .prepare('SELECT bpmn_state_json FROM approval_instances WHERE id = ?')
+      .get(inst1.instance.id) as { bpmn_state_json: string };
+    expect(JSON.parse(rawRow.bpmn_state_json).terminated).toBe(true);
+    await expect(
+      bpmn.signalStage(rawRow.bpmn_state_json, 's1', { approved: true }),
+    ).rejects.toThrow(/terminated BPMN snapshot/);
+
+    await moduleRef.close();
+    dbCtx.sqlite.close();
+  });
+
+  it('Production guard, bootstrap admin, manager/role approver rules & server-side search', async () => {
+    // 1) NODE_ENV=production forces dev auth off even if OA_DEV_AUTH=true
+    const origEnv = process.env.NODE_ENV;
+    const origDev = process.env.OA_DEV_AUTH;
+    const origAdmins = process.env.OA_BOOTSTRAP_ADMIN_WORKBENCH_IDS;
+    try {
+      process.env.NODE_ENV = 'production';
+      process.env.OA_DEV_AUTH = 'true';
+      expect(isDevAuthEnabled()).toBe(false);
+    } finally {
+      process.env.NODE_ENV = origEnv;
+      process.env.OA_DEV_AUTH = origDev;
+    }
+
+    const dbCtx = createDatabase(':memory:');
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        AppModule.register({
+          workbench: { url: 'http://127.0.0.1:9999', audience: 'oa', allowInsecureLocalhost: true },
+          applicationId: '101',
+          dbContext: dbCtx,
+        }),
+      ],
+    }).compile();
+
+    const users = moduleRef.get(UserService);
+    const templates = moduleRef.get(TemplateService);
+    const approvals = moduleRef.get(ApprovalService);
+
+    try {
+      process.env.OA_BOOTSTRAP_ADMIN_WORKBENCH_IDS = '9001';
+      const bootstrapAdmin = users.ensureByWorkbenchId('9001', 'SuperAdmin');
+      expect(bootstrapAdmin.role).toBe('admin');
+    } finally {
+      process.env.OA_BOOTSTRAP_ADMIN_WORKBENCH_IDS = origAdmins;
+    }
+
+    const mgr = users.upsertLocalUser({
+      id: 'u_mgr',
+      workbenchUserId: '1002',
+      displayName: '直属主管',
+      role: 'finance_reviewer',
+    });
+    const fin2 = users.upsertLocalUser({
+      id: 'u_fin2',
+      workbenchUserId: '1003',
+      displayName: '财务2',
+      role: 'finance_reviewer',
+    });
+    const empWithMgr = users.upsertLocalUser({
+      id: 'u_emp_mgr',
+      workbenchUserId: '1004',
+      displayName: '有主管员工',
+      managerId: mgr.id,
+    });
+    const empNoMgr = users.upsertLocalUser({
+      id: 'u_emp_nomgr',
+      workbenchUserId: '1005',
+      displayName: '无主管员工',
+    });
+
+    const mgrAndRoleTpl = templates.saveDraft('admin', {
+      code: 'mgr_role_tpl',
+      name: '主管+角色会签',
+      formSchema: FORM_SCHEMA,
+      flowDefinition: {
+        stages: [
+          {
+            id: 'stage_mgr',
+            name: '直属主管',
+            mode: 'any',
+            assigneeType: 'manager',
+            assigneeIds: [],
+          },
+          {
+            id: 'stage_role',
+            name: '财务会签',
+            mode: 'all',
+            assigneeType: 'role',
+            assigneeIds: [],
+            assigneeRole: 'finance_reviewer',
+          },
+        ],
+      },
+    });
+    await templates.publishTemplate('admin', mgrAndRoleTpl.id);
+
+    // Missing manager -> rejected with clear error
+    await expect(
+      approvals.createInstance(empNoMgr.id, {
+        templateId: mgrAndRoleTpl.id,
+        formData: { title: '无主管测试', amount: 100 },
+      }),
+    ).rejects.toThrow(/未配置直属主管/);
+
+    // With manager -> routes to mgr -> advances to 2-member role countersign (mgr + fin2)
+    const inst = await approvals.createInstance(empWithMgr.id, {
+      templateId: mgrAndRoleTpl.id,
+      formData: { title: '服务器采购-关键词XYZ', amount: 2000 },
+    });
+    expect(inst.tasks).toHaveLength(1);
+    expect(inst.tasks[0].assigneeId).toBe(mgr.id);
+
+    const afterMgr = await approvals.decideTask(mgr.id, {
+      instanceId: inst.instance.id,
+      taskId: inst.tasks[0].id,
+      decision: 'approved',
+    });
+    const roleTasks = afterMgr.tasks.filter((t) => t.stageId === 'stage_role');
+    expect(roleTasks).toHaveLength(2);
+    expect(roleTasks.map((t) => t.assigneeId).sort()).toEqual([fin2.id, mgr.id].sort());
+
+    // Server-side search across DB
+    await approvals.createInstance(empWithMgr.id, {
+      templateId: mgrAndRoleTpl.id,
+      formData: { title: '其他单据', amount: 100 },
+    });
+    const searched = approvals.listInstances(empWithMgr.id, {
+      scope: 'initiated',
+      search: '关键词XYZ',
+      limit: 10,
+      offset: 0,
+    });
+    expect(searched.total).toBe(1);
+    expect(searched.items[0].id).toBe(inst.instance.id);
+
+    await moduleRef.close();
+    dbCtx.sqlite.close();
   });
 });

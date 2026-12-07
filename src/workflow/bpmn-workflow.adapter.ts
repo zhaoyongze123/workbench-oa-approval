@@ -139,10 +139,16 @@ function createFeelExpressions() {
           scope?.environment as { variables?: Record<string, unknown> } | undefined
         )?.variables;
         const content = scope?.content as Record<string, unknown> | undefined;
-        return evaluateSafeFeel(expression, {
+        const value = evaluateSafeFeel(expression, {
           ...envVars,
           ...content,
         });
+        if (typeof value !== 'boolean') {
+          throw new Error(
+            `FEEL condition "${expression}" must evaluate to a boolean, got ${typeof value}`,
+          );
+        }
+        return value;
       };
     },
   };
@@ -180,10 +186,15 @@ export class BpmnWorkflowAdapter {
     variables: Record<string, unknown>,
     timeoutMs = 5000,
   ): Promise<WorkflowStepResult> {
-    const parsedState = JSON.parse(stateJson);
+    const parsedState = JSON.parse(stateJson) as Record<string, unknown>;
+    if (parsedState?.terminated === true) {
+      throw new Error(
+        `Cannot signal terminated BPMN snapshot (reason=${String(parsedState.reason ?? 'unknown')})`,
+      );
+    }
     const engine = new Engine({
       expressions: createFeelExpressions(),
-    }).recover(parsedState);
+    }).recover(parsedState as never);
 
     return this.runUntilWaitOrEnd(
       engine,
@@ -244,34 +255,38 @@ export class BpmnWorkflowAdapter {
         reject(err instanceof Error ? err : new Error(String(err)));
       };
 
-      listener.on('activity.wait', async (elementApi) => {
+      listener.on('activity.wait', (elementApi) => {
         if (!armed) return;
         if (elementApi.type === 'bpmn:UserTask') {
+          void (async () => {
+            try {
+              await engine.stop();
+              const state = await engine.getState();
+              finish({
+                status: 'waiting',
+                waitingStageId: elementApi.id,
+                stateJson: JSON.stringify(state),
+              });
+            } catch (err) {
+              fail(err);
+            }
+          })();
+        }
+      });
+
+      engine.once('end', () => {
+        void (async () => {
           try {
-            await engine.stop();
             const state = await engine.getState();
             finish({
-              status: 'waiting',
-              waitingStageId: elementApi.id,
+              status: 'completed',
+              waitingStageId: null,
               stateJson: JSON.stringify(state),
             });
           } catch (err) {
             fail(err);
           }
-        }
-      });
-
-      engine.once('end', async () => {
-        try {
-          const state = await engine.getState();
-          finish({
-            status: 'completed',
-            waitingStageId: null,
-            stateJson: JSON.stringify(state),
-          });
-        } catch (err) {
-          fail(err);
-        }
+        })();
       });
 
       engine.once('error', fail);

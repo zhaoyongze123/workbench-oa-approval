@@ -1,0 +1,22 @@
+services:
+  oa-approval:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "3108"
+      HOST: "0.0.0.0"
+      OA_DB_PATH: "/app/data/oa-approval.sqlite"
+    ports:
+      - "${OA_BIND_ADDRESS:-127.0.0.1}:${OA_HTTP_PORT:-3108}:3108"
+    volumes:
+      - oa_data:/app/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  oa_data:

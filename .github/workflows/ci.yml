@@ -2,36 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/**', 'chore/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'feat/**']
 
 jobs:
-  backend:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: node scripts/build-app-zip.mjs --output /tmp/OA_Approval_app_v1.0.0.zip
-
-  frontend-poc:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend-poc
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend-poc/package-lock.json
-      - run: npm ci
-      - run: npm run build
+  source-checks:
+    uses: ./.github/workflows/source-checks.yml

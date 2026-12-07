@@ -1,0 +1,232 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  Bell,
+  CheckSquare,
+  FilePlus2,
+  Inbox,
+  Moon,
+  PanelLeft,
+  Settings2,
+  Sun,
+} from 'lucide-react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Separator } from '@/components/ui/separator';
+import { api, getDevUserId, setDevUserId } from '@/lib/api';
+import { cn } from '@/lib/utils';
+
+const ROUTE_TITLES: Record<string, string> = {
+  '/': '审批工作台',
+  '/new': '发起审批',
+  '/notifications': '站内信',
+  '/templates': '模板管理',
+};
+
+export function AppShell() {
+  const location = useLocation();
+  const [collapsed, setCollapsed] = useState(false);
+  const [isDark, setIsDark] = useState(() =>
+    document.documentElement.classList.contains('dark'),
+  );
+
+  const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const usersQuery = useQuery({
+    queryKey: ['users'],
+    queryFn: api.listUsers,
+    enabled: Boolean(meQuery.data?.user.devAuthEnabled),
+  });
+  const unreadQuery = useQuery({
+    queryKey: ['notifications', 'unread'],
+    queryFn: () => api.listNotifications(true),
+    refetchInterval: 15000,
+  });
+
+  const currentUser = meQuery.data?.user;
+  const unreadCount = unreadQuery.data?.notifications.length ?? 0;
+  const pageTitle = ROUTE_TITLES[location.pathname] ?? 'OA 审批';
+
+  const navItems = [
+    { to: '/', label: '审批工作台', icon: Inbox, end: true },
+    { to: '/new', label: '发起审批', icon: FilePlus2 },
+    {
+      to: '/notifications',
+      label: '站内信',
+      icon: Bell,
+      badge: unreadCount > 0 ? unreadCount : undefined,
+    },
+    ...(currentUser?.role === 'admin'
+      ? [{ to: '/templates', label: '模板管理', icon: Settings2 }]
+      : []),
+  ];
+
+  const handleSwitchDevUser = (userId: string) => {
+    setDevUserId(userId);
+    window.location.assign('/');
+  };
+
+  const toggleTheme = () => {
+    const next = !isDark;
+    setIsDark(next);
+    document.documentElement.classList.toggle('dark', next);
+    document.documentElement.dataset.theme = next ? 'dark' : 'light';
+    document.documentElement.style.colorScheme = next ? 'dark' : 'light';
+  };
+
+  return (
+    <div className="flex min-h-screen bg-background text-foreground">
+      <aside
+        className={cn(
+          'flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-all duration-200',
+          collapsed ? 'w-16' : 'w-60',
+        )}
+      >
+        <div
+          className={cn(
+            'flex h-14 items-center border-b border-sidebar-border px-3.5',
+            collapsed ? 'justify-center' : 'gap-2.5',
+          )}
+        >
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground shadow-2xs">
+            <CheckSquare className="h-4 w-4" />
+          </div>
+          {!collapsed && (
+            <span className="text-sm font-semibold tracking-tight">OA 审批</span>
+          )}
+        </div>
+
+        <nav className="flex-1 space-y-1 p-2.5">
+          {navItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              title={collapsed ? item.label : undefined}
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center rounded-md px-2.5 py-2 text-sm font-medium transition-colors',
+                  collapsed ? 'justify-center' : 'justify-between',
+                  isActive
+                    ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                    : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground',
+                )
+              }
+            >
+              <span className="flex items-center gap-2.5">
+                <item.icon className="h-4 w-4 shrink-0" />
+                {!collapsed && <span>{item.label}</span>}
+              </span>
+              {!collapsed && item.badge !== undefined && (
+                <Badge
+                  variant="secondary"
+                  className="h-5 min-w-5 justify-center px-1.5 text-[11px]"
+                >
+                  {item.badge}
+                </Badge>
+              )}
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="border-t border-sidebar-border p-3 space-y-2.5">
+          <div
+            className={cn(
+              'flex items-center gap-2.5 rounded-md px-1.5 py-1',
+              collapsed && 'justify-center',
+            )}
+          >
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-foreground">
+              {(currentUser?.displayName ?? 'U').slice(0, 1)}
+            </div>
+            {!collapsed && (
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium leading-tight">
+                  {currentUser?.displayName ?? '加载中…'}
+                </p>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  {currentUser?.role === 'admin' ? '管理员' : '成员'}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {!collapsed && currentUser?.devAuthEnabled && usersQuery.data && (
+            <div className="space-y-1">
+              <span className="block px-1 text-[11px] font-medium text-muted-foreground">
+                开发身份切换
+              </span>
+              <Select value={getDevUserId()} onValueChange={handleSwitchDevUser}>
+                <SelectTrigger
+                  data-testid="dev-user-switch"
+                  className="h-8 bg-background text-xs"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {usersQuery.data.users.map((u) => (
+                    <SelectItem key={u.id} value={u.id}>
+                      {u.displayName} ({u.role})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-background/95 px-6 backdrop-blur">
+          <div className="flex items-center gap-3">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 text-muted-foreground"
+              aria-label="切换侧边栏"
+              onClick={() => setCollapsed((v) => !v)}
+            >
+              <PanelLeft className="h-4 w-4" />
+            </Button>
+            <Separator orientation="vertical" className="h-4" />
+            <div className="flex items-center gap-1.5 text-sm">
+              <span className="text-muted-foreground">OA 审批</span>
+              <span className="text-muted-foreground/50">/</span>
+              <span className="font-medium text-foreground">{pageTitle}</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 text-muted-foreground"
+              aria-label="切换主题"
+              onClick={toggleTheme}
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </Button>
+            {location.pathname !== '/new' && (
+              <Button asChild size="sm" className="h-8">
+                <Link to="/new">发起审批</Link>
+              </Button>
+            )}
+          </div>
+        </header>
+
+        <main className="flex-1 overflow-auto">
+          <div className="mx-auto max-w-6xl p-6">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

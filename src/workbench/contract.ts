@@ -1,6 +1,6 @@
 import { WorkbenchRegistry } from '@basilos-ai/workbench-sdk/nestjs';
 
-export const CONTRACT_VERSION = 'oa.approval.v1';
+const CONTRACT_VERSION = 'oa.approval.v1';
 
 export function buildOaOpenApiContract(registry: WorkbenchRegistry) {
   const jsonResponse = (description: string) => ({

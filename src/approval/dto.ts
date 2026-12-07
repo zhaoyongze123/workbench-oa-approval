@@ -4,6 +4,7 @@ export interface InstanceRow {
   templateVersionId: string;
   requesterId: string;
   idempotencyKey: string | null;
+  idempotencyPayloadHash: string | null;
   status: string;
   currentStageId: string | null;
   formDataJson: string;
@@ -52,8 +53,19 @@ export interface TemplateRow {
   draftFormSchemaJson: string;
   draftFlowConfigJson: string;
   latestVersionNo: number;
+  lockVersion: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TemplateVersionRow {
+  id: string;
+  templateId: string;
+  versionNo: number;
+  formSchemaJson: string;
+  flowRulesJson: string;
+  bpmnXml: string;
+  publishedAt: string;
 }
 
 export function toInstanceSummaryDto(row: InstanceRow) {
@@ -94,16 +106,40 @@ export function toInstanceDetailDto(
 }
 
 export function toTemplateDto(row: TemplateRow) {
+  const flowConfig = JSON.parse(row.draftFlowConfigJson) as Record<string, unknown> & {
+    draftName?: string;
+    draftDescription?: string;
+  };
   return {
     id: row.id,
+    code: row.code,
+    name: flowConfig.draftName ?? row.name,
+    description: flowConfig.draftDescription ?? row.description,
+    status: row.status,
+    formSchema: JSON.parse(row.draftFormSchemaJson) as Record<string, unknown>,
+    flowConfig,
+    latestVersionNo: row.latestVersionNo,
+    lockVersion: row.lockVersion,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export function toPublishedTemplateDto(
+  row: TemplateRow,
+  version: TemplateVersionRow,
+) {
+  return {
+    id: row.id,
+    versionId: version.id,
     code: row.code,
     name: row.name,
     description: row.description,
     status: row.status,
-    formSchema: JSON.parse(row.draftFormSchemaJson) as Record<string, unknown>,
-    flowConfig: JSON.parse(row.draftFlowConfigJson) as Record<string, unknown>,
+    versionNo: version.versionNo,
     latestVersionNo: row.latestVersionNo,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
+    formSchema: JSON.parse(version.formSchemaJson) as Record<string, unknown>,
+    flowRules: JSON.parse(version.flowRulesJson) as Record<string, unknown>,
+    publishedAt: version.publishedAt,
   };
 }

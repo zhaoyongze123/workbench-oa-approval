@@ -9,5 +9,9 @@ frontend-poc/dist/
 *.sqlite-shm
 .env
 .env.*
+!.env.example
 coverage/
 *.tsbuildinfo
+test-results/
+playwright-report/
+data/

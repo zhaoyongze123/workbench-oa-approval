@@ -106,4 +106,23 @@ describe('Workflow Security & Compiler', () => {
       }),
     ).toBe(true);
   });
+
+  it('rejects non-boolean FEEL condition results during BPMN execution', async () => {
+    const { bpmnXml } = compileFlowToBpmn({
+      stages: [
+        {
+          id: 'stage_1',
+          name: 'S1',
+          mode: 'any',
+          assigneeType: 'users',
+          assigneeIds: ['u1'],
+          conditionFeel: 'form.amount + 1',
+        },
+      ],
+    });
+    const adapter = new BpmnWorkflowAdapter();
+    await expect(
+      adapter.startProcess(bpmnXml, { form: { amount: 100 } }),
+    ).rejects.toThrow(/must evaluate to a boolean/);
+  });
 });

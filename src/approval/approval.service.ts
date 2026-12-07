@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import AjvModule from 'ajv';
 import addFormatsModule from 'ajv-formats';
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, like, or, sql } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
 import {
   approvalComments,
@@ -18,6 +18,7 @@ import {
   approvalTasks,
   auditLogs,
   notifications,
+  users,
 } from '../db/schema.js';
 import { BpmnWorkflowAdapter } from '../workflow/bpmn-workflow.adapter.js';
 import { ApprovalAccessPolicy } from './approval.policy.js';
@@ -57,8 +58,31 @@ export interface TransferTaskInput {
 export interface ListInstancesQuery {
   scope?: 'all' | 'initiated' | 'todo' | 'done';
   status?: 'pending' | 'approved' | 'rejected' | 'withdrawn';
+  search?: string;
   limit?: number;
   offset?: number;
+}
+
+function canonicalStringify(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalStringify).join(',')}]`;
+  }
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
+      a.localeCompare(b),
+    );
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalStringify(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function computeIdempotencyHash(
+  templateId: string,
+  formData: Record<string, unknown>,
+): string {
+  return createHash('sha256')
+    .update(canonicalStringify({ templateId, formData }))
+    .digest('hex');
 }
 
 @Injectable()
@@ -96,8 +120,54 @@ export class ApprovalService {
     }
   }
 
+  private resolveStageAssignees(
+    stageId: string,
+    rule: FlowRulesMap[string] | undefined,
+    requesterId: string,
+  ): string[] {
+    if (!rule) {
+      throw new BadRequestException(`流程环节 ${stageId} 未配置审批人规则`);
+    }
+    const type = rule.assigneeType ?? 'users';
+    if (type === 'manager') {
+      const requester = this.dbCtx.db
+        .select({ managerId: users.managerId })
+        .from(users)
+        .where(eq(users.id, requesterId))
+        .get();
+      if (!requester?.managerId) {
+        throw new BadRequestException('发起人未配置直属主管，无法提交该流程');
+      }
+      return [requester.managerId];
+    }
+    if (type === 'role') {
+      if (!rule.assigneeRole) {
+        throw new BadRequestException(`流程环节 ${stageId} 未指定审批角色`);
+      }
+      const members = this.dbCtx.db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.role, rule.assigneeRole))
+        .all();
+      if (members.length === 0) {
+        throw new BadRequestException(
+          `角色 "${rule.assigneeRole}" 下暂无可用审批人`,
+        );
+      }
+      return members.map((m) => m.id);
+    }
+    if (!rule.assigneeIds || rule.assigneeIds.length === 0) {
+      throw new BadRequestException(`流程环节 ${stageId} 未配置审批人`);
+    }
+    return Array.from(new Set(rule.assigneeIds));
+  }
+
   async createInstance(requesterId: string, input: CreateInstanceInput) {
-    // 幂等检查：相同发起人 + idempotencyKey 直接返回已有实例
+    const payloadHash = input.idempotencyKey
+      ? computeIdempotencyHash(input.templateId, input.formData)
+      : null;
+
+    // 幂等检查：相同发起人 + idempotencyKey 必须匹配相同的请求载荷
     if (input.idempotencyKey) {
       const existing = this.dbCtx.db
         .select()
@@ -110,6 +180,9 @@ export class ApprovalService {
         )
         .get();
       if (existing) {
+        if (existing.idempotencyPayloadHash !== payloadHash) {
+          throw new ConflictException('幂等键已用于不同的审批请求内容');
+        }
         return this.getInstance(requesterId, existing.id);
       }
     }
@@ -128,20 +201,21 @@ export class ApprovalService {
     const channel: ActionChannel = input.channel ?? 'web';
     const nextAssignees =
       step.status === 'waiting' && step.waitingStageId
-        ? (flowRules[step.waitingStageId]?.assigneeIds ?? [])
+        ? this.resolveStageAssignees(
+            step.waitingStageId,
+            flowRules[step.waitingStageId],
+            requesterId,
+          )
         : [];
-
-    if (step.status === 'waiting' && nextAssignees.length === 0) {
-      throw new BadRequestException(
-        `流程环节 ${step.waitingStageId} 未配置审批人`,
-      );
-    }
 
     const commitTx = this.dbCtx.sqlite.transaction(() => {
       // 并发幂等竞态兜底
       if (input.idempotencyKey) {
         const dup = this.dbCtx.db
-          .select({ id: approvalInstances.id })
+          .select({
+            id: approvalInstances.id,
+            hash: approvalInstances.idempotencyPayloadHash,
+          })
           .from(approvalInstances)
           .where(
             and(
@@ -150,7 +224,12 @@ export class ApprovalService {
             ),
           )
           .get();
-        if (dup) return dup.id;
+        if (dup) {
+          if (dup.hash !== payloadHash) {
+            throw new ConflictException('幂等键已用于不同的审批请求内容');
+          }
+          return dup.id;
+        }
       }
 
       this.dbCtx.db
@@ -161,6 +240,7 @@ export class ApprovalService {
           templateVersionId: version.id,
           requesterId,
           idempotencyKey: input.idempotencyKey ?? null,
+          idempotencyPayloadHash: payloadHash,
           status: step.status === 'waiting' ? 'pending' : 'approved',
           currentStageId: step.waitingStageId,
           formDataJson: JSON.stringify(input.formData),
@@ -323,12 +403,11 @@ export class ApprovalService {
       if (step.status === 'waiting' && step.waitingStageId) {
         nextInstanceStatus = 'pending';
         nextStageId = step.waitingStageId;
-        nextStageAssignees = flowRules[step.waitingStageId]?.assigneeIds ?? [];
-        if (nextStageAssignees.length === 0) {
-          throw new BadRequestException(
-            `流程环节 ${step.waitingStageId} 未配置审批人`,
-          );
-        }
+        nextStageAssignees = this.resolveStageAssignees(
+          step.waitingStageId,
+          flowRules[step.waitingStageId],
+          instance.requesterId,
+        );
       } else {
         nextInstanceStatus = 'approved';
         nextStageId = null;
@@ -614,6 +693,11 @@ export class ApprovalService {
         .set({
           status: 'withdrawn',
           currentStageId: null,
+          bpmnStateJson: JSON.stringify({
+            terminated: true,
+            reason: 'withdrawn',
+            terminatedAt: now,
+          }),
           lockVersion: instance.lockVersion + 1,
           updatedAt: now,
         })
@@ -733,47 +817,34 @@ export class ApprovalService {
     const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
     const offset = Math.max(query.offset ?? 0, 0);
 
-    const taskInstanceRows = this.dbCtx.db
-      .selectDistinct({ instanceId: approvalTasks.instanceId })
-      .from(approvalTasks)
-      .where(
-        scope === 'todo'
-          ? and(
-              eq(approvalTasks.assigneeId, actorUserId),
-              eq(approvalTasks.status, 'pending'),
-            )
-          : scope === 'done'
-            ? and(
-                eq(approvalTasks.assigneeId, actorUserId),
-                inArray(approvalTasks.status, ['approved', 'rejected', 'transferred']),
-              )
-            : eq(approvalTasks.assigneeId, actorUserId),
-      )
-      .all();
-
-    const taskInstanceIds = taskInstanceRows.map((r) => r.instanceId);
-
     let scopeCond;
     if (scope === 'initiated') {
       scopeCond = eq(approvalInstances.requesterId, actorUserId);
-    } else if (scope === 'todo' || scope === 'done') {
-      if (taskInstanceIds.length === 0) {
-        return { items: [], total: 0, limit, offset };
-      }
-      scopeCond = inArray(approvalInstances.id, taskInstanceIds);
+    } else if (scope === 'todo') {
+      scopeCond = sql`${approvalInstances.id} IN (SELECT t.instance_id FROM approval_tasks t WHERE t.assignee_id = ${actorUserId} AND t.status = 'pending')`;
+    } else if (scope === 'done') {
+      scopeCond = sql`${approvalInstances.id} IN (SELECT t.instance_id FROM approval_tasks t WHERE t.assignee_id = ${actorUserId} AND t.status IN ('approved', 'rejected', 'transferred'))`;
     } else {
-      scopeCond =
-        taskInstanceIds.length > 0
-          ? or(
-              eq(approvalInstances.requesterId, actorUserId),
-              inArray(approvalInstances.id, taskInstanceIds),
-            )
-          : eq(approvalInstances.requesterId, actorUserId);
+      scopeCond = or(
+        eq(approvalInstances.requesterId, actorUserId),
+        sql`${approvalInstances.id} IN (SELECT t.instance_id FROM approval_tasks t WHERE t.assignee_id = ${actorUserId})`,
+      )!;
     }
 
-    const whereCond = query.status
-      ? and(scopeCond, eq(approvalInstances.status, query.status))
-      : scopeCond;
+    const filters = [scopeCond];
+    if (query.status) {
+      filters.push(eq(approvalInstances.status, query.status));
+    }
+    if (query.search?.trim()) {
+      const pattern = `%${query.search.trim()}%`;
+      filters.push(
+        or(
+          like(approvalInstances.id, pattern),
+          like(approvalInstances.formDataJson, pattern),
+        )!,
+      );
+    }
+    const whereCond = filters.length === 1 ? filters[0] : and(...filters);
 
     const totalRow = this.dbCtx.db
       .select({ count: sql<number>`count(*)` })
