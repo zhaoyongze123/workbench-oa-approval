@@ -1,7 +1,9 @@
 rules:
   - id: oa-no-async-in-sqlite-transaction
-    patterns:
-      - pattern: $SQLITE.transaction(async (...) => { ... })
+    pattern-regex: \.transaction\(\s*async\b
+    paths:
+      include:
+        - src/
     message: >-
       better-sqlite3 transactions are synchronous and do not await async callbacks.
       Execute async BPMN operations outside sqlite.transaction(...).
