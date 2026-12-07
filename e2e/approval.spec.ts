@@ -95,9 +95,9 @@ test.describe('OA Approval Full-Stack E2E', () => {
       fullPage: true,
     });
 
-    // Flow Designer tab
+    // Flow Designer tab (FlowGram Fixed Layout)
     await page.getByRole('tab', { name: '2. 流程设计' }).click();
-    await expect(page.getByText(/可视化流程工作台/)).toBeVisible();
+    await expect(page.getByText('发起人')).toBeVisible();
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, 'templates-flow-designer.png'),
       fullPage: true,
