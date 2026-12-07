@@ -282,6 +282,64 @@ export interface UserGroupItem {
     isActive: boolean;
   }>;
 }
+export interface AnalyticsDashboardResponse {
+  overview: {
+    total: number;
+    completed: number;
+    approved: number;
+    rejected: number;
+    pending: number;
+    withdrawn: number;
+    completionRate: number;
+    approvalRate: number;
+    avgDurationHours: number;
+    medianDurationHours: number;
+    p95DurationHours: number;
+    overduePendingCount: number;
+    totalReminders: number;
+    webCount: number;
+    gatewayCount: number;
+  };
+  trends: Array<{
+    bucket: string;
+    total: number;
+    approved: number;
+    rejected: number;
+    pending: number;
+  }>;
+  templates: Array<{
+    templateId: string;
+    code: string;
+    name: string;
+    total: number;
+    completed: number;
+    approved: number;
+    rejected: number;
+    completionRate: number;
+    rejectionRate: number;
+  }>;
+  users: Array<{
+    userId: string;
+    displayName: string;
+    initiatedCount: number;
+    handledCount: number;
+    pendingCount: number;
+  }>;
+  stageBottlenecks: Array<{
+    stageId: string;
+    count: number;
+    avgHours: number;
+  }>;
+  businessMetric: {
+    templateId: string;
+    fieldKey: string;
+    count: number;
+    sum: number;
+    avg: number;
+    max: number;
+  } | null;
+}
+
 export interface TemplateVersionSummary {
   id: string;
   templateId: string;
@@ -450,6 +508,21 @@ export const api = {
   },
   deleteAttachment: (id: string) =>
     request<{ ok: boolean }>(`/api/attachments/${id}`, { method: 'DELETE' }),
+  getAnalytics: (params: {
+    granularity?: 'day' | 'week' | 'month';
+    templateId?: string;
+    metricField?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.granularity) qs.set('granularity', params.granularity);
+    if (params.templateId && params.templateId !== 'all') {
+      qs.set('templateId', params.templateId);
+    }
+    if (params.metricField) qs.set('metricField', params.metricField);
+    return request<AnalyticsDashboardResponse>(
+      `/api/admin/analytics?${qs.toString()}`,
+    );
+  },
   publishTemplate: (templateId: string) =>
     request<{ id: string; versionNo: number }>(
       `/api/templates/${templateId}/publish`,

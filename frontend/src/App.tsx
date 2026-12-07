@@ -9,6 +9,7 @@ import { WorkbenchPage } from '@/pages/WorkbenchPage';
 
 const TemplateStudioPage = lazy(() => import('@/pages/TemplateStudioPage'));
 const UsersAdminPage = lazy(() => import('@/pages/UsersAdminPage'));
+const AnalyticsPage = lazy(() => import('@/pages/AnalyticsPage'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -54,6 +55,20 @@ export function App() {
                   }
                 >
                   <UsersAdminPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="admin/analytics"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="p-8 text-center text-sm text-muted-foreground">
+                      正在加载统计分析...
+                    </div>
+                  }
+                >
+                  <AnalyticsPage />
                 </Suspense>
               }
             />
