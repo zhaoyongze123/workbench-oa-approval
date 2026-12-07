@@ -31,6 +31,18 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/pages/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        {
+          name: 'fetch',
+          message: 'Use @/lib/api instead of calling fetch() directly in pages.',
+        },
+      ],
+    },
+  },
+  {
     // shadcn/ui primitives intentionally export both components and cva variant helpers
     files: ['src/components/ui/**/*.{ts,tsx}'],
     rules: {

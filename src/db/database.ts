@@ -5,7 +5,7 @@ import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import * as schema from './schema.js';
 
-export type AppDb = BetterSQLite3Database<typeof schema>;
+type AppDb = BetterSQLite3Database<typeof schema>;
 
 export interface DatabaseContext {
   sqlite: Database.Database;

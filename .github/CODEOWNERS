@@ -1,0 +1,12 @@
+# Protected Engineering Governance & Guardrail Files
+# Pair with GitHub Branch Rulesets (require review from code owners + required status checks).
+/.github/ @zhaoyongze123
+/AGENTS.md @zhaoyongze123
+/eslint.config.mjs @zhaoyongze123
+/frontend/eslint.config.mjs @zhaoyongze123
+/frontend/scripts/check-design-system.mjs @zhaoyongze123
+/tsconfig.json @zhaoyongze123
+/.dependency-cruiser.cjs @zhaoyongze123
+/knip.json @zhaoyongze123
+/.semgrep/ @zhaoyongze123
+/docs/governance/ @zhaoyongze123

@@ -14,6 +14,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: npm run lint:arch
+      - run: npm run lint:deadcode
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
@@ -42,3 +44,18 @@ jobs:
         run: |
           npx playwright install chromium
           npx playwright test
+
+  security-and-guardrails:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secret scan (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: OA custom guardrails (Semgrep)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/src" semgrep/semgrep \
+            semgrep --config /src/.semgrep/oa-guardrails.yml --error /src/src /src/frontend/src

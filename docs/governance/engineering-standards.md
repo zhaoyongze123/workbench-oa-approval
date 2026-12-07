@@ -39,11 +39,15 @@ This document defines the non-negotiable engineering standards for `workbench-oa
 | Layer | Tool | Command | Required For |
 |---|---|---|---|
 | Backend Lint & Types | ESLint + TypeScript | `npm run lint && npm run typecheck` | Every PR |
-| Backend Unit/Integration | Vitest + Supertest | `npm test` | Every PR |
+| Architecture & Dead Code | `dependency-cruiser` + `knip` | `npm run lint:arch && npm run lint:deadcode` | Every PR |
+| Security & OA Rules | Gitleaks + Semgrep | CI `security-and-guardrails` (`.semgrep/oa-guardrails.yml`) | Every PR |
+| Backend Unit/Integration/Perf | Vitest + Supertest + Query Budget | `npm test` | Every PR |
 | OpenAPI & App Package | `export-contract.mjs` / `build-app-zip.mjs` | `npm run app:zip` | Every PR |
 | Frontend Code & Design | ESLint + `check-design-system.mjs` | `cd frontend && npm run lint` | Every PR |
 | Frontend Build & Types | TypeScript + Vite | `cd frontend && npm run typecheck && npm run build` | Every PR |
 | Browser E2E | Playwright (Chromium) | `npx playwright test` | Every PR touching UI/API |
+
+> **Governance Protection**: Pair `.github/CODEOWNERS` with GitHub Branch Rulesets (require passing status checks + code owner approval) to prevent unauthorized weakening of `.github/workflows/`, `AGENTS.md`, `eslint.config.mjs`, `tsconfig.json`, `.dependency-cruiser.cjs`, `knip.json`, or `.semgrep/`.
 
 ## 5. Backup & Deployment Redlines
 - **SQLite Backup**: Always use consistent SQLite backup (`sqlite3.backup` or SQLite `.backup` command) before upgrading or migrating a live database. Never copy a hot `.sqlite` file without checkpointing/excluding inconsistent `-wal`/`-shm` pairs.

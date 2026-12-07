@@ -1,0 +1,40 @@
+rules:
+  - id: oa-no-async-in-sqlite-transaction
+    patterns:
+      - pattern: $SQLITE.transaction(async (...) => { ... })
+    message: >-
+      better-sqlite3 transactions are synchronous and do not await async callbacks.
+      Execute async BPMN operations outside sqlite.transaction(...).
+    languages: [typescript, javascript]
+    severity: ERROR
+
+  - id: oa-no-raw-bpmn-engine-outside-adapter
+    patterns:
+      - pattern: new Engine(...)
+    paths:
+      exclude:
+        - src/workflow/bpmn-workflow.adapter.ts
+    message: >-
+      Do not instantiate bpmn-engine Engine outside src/workflow/bpmn-workflow.adapter.ts.
+      All workflows must pass assertSafeBpmnXml and BpmnWorkflowAdapter.
+    languages: [typescript, javascript]
+    severity: ERROR
+
+  - id: oa-no-bpmn-state-in-controller
+    pattern: $OBJ.bpmnStateJson
+    paths:
+      include:
+        - src/workbench/*.controller.ts
+    message: >-
+      Never access or serialize internal bpmnStateJson inside transport controllers.
+    languages: [typescript, javascript]
+    severity: ERROR
+
+  - id: oa-no-eval-or-function-ctor
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+    message: >-
+      Dynamic code execution via eval() or new Function() is prohibited.
+    languages: [typescript, javascript]
+    severity: ERROR

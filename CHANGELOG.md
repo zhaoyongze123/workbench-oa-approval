@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (Automated Guardrails — Issue #5)
+- Added `dependency-cruiser` (`npm run lint:arch`) enforcing modular monolith layer boundaries and zero circular dependencies, plus ESLint ban on raw `fetch()` in `frontend/src/pages/`.
+- Added `knip` (`npm run lint:deadcode`) for unused files/exports/dependencies detection.
+- Added `.semgrep/oa-guardrails.yml`, Gitleaks secret scanning in CI, `.github/dependabot.yml`, and `.github/CODEOWNERS`.
+- Extracted `frontend/src/lib/form-schema.ts` (fixing compound FEEL parse edge case) and added `test/form-schema-roundtrip.spec.ts` + `test/query-budget.spec.ts` (SQLite query budget & `EXPLAIN QUERY PLAN` index checks).
+
 ### Added (Engineering Governance — Issue #3)
 - Upgraded `AGENTS.md` and added `CONTRIBUTING.md`, `CHANGELOG.md`, and `.github/PULL_REQUEST_TEMPLATE.md`.
 - Added governance, architecture, design-system, and product documentation under `docs/governance/`, `docs/architecture/`, `docs/design-system/`, and `docs/product/`.
