@@ -11,11 +11,13 @@ import {
 import AjvModule from 'ajv';
 import addFormatsModule from 'ajv-formats';
 import { and, desc, eq, like, or, sql } from 'drizzle-orm';
+import { AttachmentService } from '../attachment/attachment.service.js';
 import type { DatabaseContext } from '../db/database.js';
 import {
   approvalComments,
   approvalInstances,
   approvalTasks,
+  approvalTemplateVersions,
   auditLogs,
   notifications,
   users,
@@ -101,6 +103,7 @@ export class ApprovalService {
     private readonly bpmn: BpmnWorkflowAdapter,
     private readonly approverResolver: ApproverResolver,
     private readonly fieldPermissions: FieldPermissionService,
+    private readonly attachments: AttachmentService,
   ) {
     const AjvCtor =
       (AjvModule as unknown as { default: typeof AjvModule.default }).default ??
@@ -195,6 +198,7 @@ export class ApprovalService {
       }
     }
 
+    this.templates.assertCanLaunchTemplate(requesterId, input.templateId);
     const version = this.templates.getLatestPublishedVersion(input.templateId);
     const parsedSchema = JSON.parse(version.formSchemaJson) as Record<string, unknown>;
     const authoritativeFormData = this.fieldPermissions.applyServerFormulas(
@@ -329,6 +333,7 @@ export class ApprovalService {
     });
 
     const finalId = commitTx();
+    this.attachments.linkInstanceAttachments(finalId, authoritativeFormData);
     return this.getInstance(requesterId, finalId);
   }
 
@@ -845,14 +850,19 @@ export class ApprovalService {
     const detail = toInstanceDetailDto(instance, tasks, comments, logs);
     const version = this.templates.getVersionById(instance.templateVersionId);
     if ((version.flowSchemaVersion ?? 1) === 2) {
+      const actor = this.dbCtx.db
+        .select({ role: users.role })
+        .from(users)
+        .where(eq(users.id, actorUserId))
+        .get();
+      const rawRules = JSON.parse(version.flowRulesJson) as Record<
+        string,
+        CompiledStageRuleV2
+      >;
       const myPending = tasks.find(
         (t) => t.status === 'pending' && t.assigneeId === actorUserId,
       );
       if (myPending) {
-        const rawRules = JSON.parse(version.flowRulesJson) as Record<
-          string,
-          CompiledStageRuleV2
-        >;
         const rule = rawRules[myPending.stageId];
         if (rule?.fieldPermissions) {
           detail.instance.formData = this.fieldPermissions.maskHiddenFields(
@@ -865,6 +875,20 @@ export class ApprovalService {
           fieldPermissions: rule?.fieldPermissions,
           actionPermissions: rule?.actionPermissions,
         };
+      }
+
+      // Post-completion / non-pending viewer: continue masking hidden fields for non-admin, non-requester viewers
+      if (actor?.role !== 'admin' && actorUserId !== instance.requesterId) {
+        const myLatestTask = tasks
+          .filter((t) => t.assigneeId === actorUserId)
+          .at(-1);
+        const rule = myLatestTask ? rawRules[myLatestTask.stageId] : undefined;
+        if (rule?.fieldPermissions) {
+          detail.instance.formData = this.fieldPermissions.maskHiddenFields(
+            detail.instance.formData,
+            rule.fieldPermissions,
+          );
+        }
       }
     }
     return detail;
@@ -1097,6 +1121,7 @@ export class ApprovalService {
     });
 
     const finalId = commitTx();
+    this.attachments.linkInstanceAttachments(finalId, input.formData);
     return this.getInstance(requesterId, finalId);
   }
 
@@ -1510,8 +1535,16 @@ export class ApprovalService {
     const total = Number(totalRow?.count ?? 0);
 
     const rows = this.dbCtx.db
-      .select()
+      .select({
+        instance: approvalInstances,
+        flowSchemaVersion: approvalTemplateVersions.flowSchemaVersion,
+        flowRulesJson: approvalTemplateVersions.flowRulesJson,
+      })
       .from(approvalInstances)
+      .innerJoin(
+        approvalTemplateVersions,
+        eq(approvalTemplateVersions.id, approvalInstances.templateVersionId),
+      )
       .where(whereCond)
       .orderBy(desc(approvalInstances.createdAt))
       .limit(limit)
@@ -1519,7 +1552,33 @@ export class ApprovalService {
       .all();
 
     return {
-      items: rows.map(toInstanceSummaryDto),
+      items: rows.map(({ instance, flowSchemaVersion, flowRulesJson }) => {
+        const dto = toInstanceSummaryDto(instance);
+        if (
+          instance.requesterId !== actorUserId &&
+          (flowSchemaVersion ?? 1) === 2
+        ) {
+          const rules = JSON.parse(flowRulesJson) as Record<
+            string,
+            CompiledStageRuleV2
+          >;
+          const hiddenKeys = new Set<string>();
+          for (const r of Object.values(rules)) {
+            if (!r?.fieldPermissions) continue;
+            for (const [fk, level] of Object.entries(r.fieldPermissions)) {
+              if (level === 'hidden') hiddenKeys.add(fk);
+            }
+          }
+          if (hiddenKeys.size > 0) {
+            const masked: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(dto.formData)) {
+              if (!hiddenKeys.has(k)) masked[k] = v;
+            }
+            dto.formData = masked;
+          }
+        }
+        return dto;
+      }),
       total,
       limit,
       offset,

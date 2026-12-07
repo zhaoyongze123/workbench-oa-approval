@@ -44,6 +44,12 @@ const listQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).optional(),
 });
 
+const launchPolicySchema = z.object({
+  mode: z.enum(['all', 'restricted']),
+  allowedUserIds: z.array(z.string().min(1)).optional(),
+  allowedGroupIds: z.array(z.string().min(1)).optional(),
+});
+
 const createInstanceSchema = z.object({
   templateId: z.string().min(1),
   formData: z.record(z.unknown()),
@@ -103,8 +109,13 @@ export class WebApprovalController {
   }
 
   @Get('templates')
-  listTemplates() {
-    return { templates: this.templates.listPublishedTemplates() };
+  listTemplates(@Req() req: MemberRequest) {
+    return {
+      templates: this.templates.listPublishedTemplates(
+        req.member.localUserId,
+        req.member.role,
+      ),
+    };
   }
 
   @Get('admin/templates')
@@ -143,6 +154,16 @@ export class WebApprovalController {
   ) {
     const parsed = toggleTemplateStatusSchema.parse(body);
     return this.templates.setTemplateEnabled(req.member.role, id, parsed.enabled);
+  }
+
+  @Patch('admin/templates/:id/launch-policy')
+  setTemplateLaunchPolicy(
+    @Req() req: MemberRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = launchPolicySchema.parse(body);
+    return this.templates.setLaunchPolicy(req.member.role, id, parsed);
   }
 
   @Get('approvals')

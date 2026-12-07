@@ -97,6 +97,12 @@ export interface LegacyFlowConfig {
   }>;
 }
 
+export interface TemplateLaunchPolicy {
+  mode: 'all' | 'restricted';
+  allowedUserIds?: string[];
+  allowedGroupIds?: string[];
+}
+
 export interface PublishedTemplate {
   id: string;
   versionId: string;
@@ -105,6 +111,7 @@ export interface PublishedTemplate {
   description: string;
   category: string;
   enabled: boolean;
+  launchPolicy?: TemplateLaunchPolicy;
   status: string;
   versionNo: number;
   latestVersionNo: number;
@@ -130,6 +137,7 @@ export interface AdminTemplate {
   description: string;
   category: string;
   enabled: boolean;
+  launchPolicy?: TemplateLaunchPolicy;
   status: string;
   formSchema: Record<string, unknown>;
   uiSchema: Record<string, unknown>;
@@ -413,6 +421,35 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ enabled }),
     }),
+  setTemplateLaunchPolicy: (
+    templateId: string,
+    policy: TemplateLaunchPolicy,
+  ) =>
+    request<AdminTemplate>(`/api/admin/templates/${templateId}/launch-policy`, {
+      method: 'PATCH',
+      body: JSON.stringify(policy),
+    }),
+  uploadAttachment: async (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch('/api/attachments', {
+      method: 'POST',
+      headers: { 'x-dev-user-id': getDevUserId() },
+      body: form,
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { message?: string };
+      throw new Error(body.message || `上传失败 (${res.status})`);
+    }
+    return res.json() as Promise<{
+      id: string;
+      name: string;
+      size: number;
+      type: string;
+    }>;
+  },
+  deleteAttachment: (id: string) =>
+    request<{ ok: boolean }>(`/api/attachments/${id}`, { method: 'DELETE' }),
   publishTemplate: (templateId: string) =>
     request<{ id: string; versionNo: number }>(
       `/api/templates/${templateId}/publish`,

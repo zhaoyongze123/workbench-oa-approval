@@ -1,7 +1,11 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
 import type { WorkbenchOptions } from '@basilos-ai/workbench-sdk';
 import { WorkbenchModule } from '@basilos-ai/workbench-sdk/nestjs';
+import { AttachmentController } from './attachment/attachment.controller.js';
+import { AttachmentService } from './attachment/attachment.service.js';
+import { ReminderService } from './scheduler/reminder.service.js';
 import { ApprovalAccessPolicy } from './approval/approval.policy.js';
 import { ApprovalService } from './approval/approval.service.js';
 import { ApproverResolver } from './approval/approver-resolver.js';
@@ -37,6 +41,7 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [
+        ...(process.env.VITEST === 'true' ? [] : [ScheduleModule.forRoot()]),
         WorkbenchModule.forRoot({
           ...config.workbench,
           contractOnly: true,
@@ -50,6 +55,7 @@ export class AppModule {
         HealthController,
         WebApprovalController,
         UserAdminController,
+        AttachmentController,
         ApprovalActionsController,
         UserSyncController,
       ],
@@ -60,6 +66,8 @@ export class AppModule {
         BpmnWorkflowAdapter,
         AbilityFactory,
         UserAdminService,
+        AttachmentService,
+        ReminderService,
         ApprovalAccessPolicy,
         ApproverResolver,
         FieldPermissionService,

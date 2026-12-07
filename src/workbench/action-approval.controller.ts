@@ -71,8 +71,11 @@ export class ApprovalActionsController {
     identities: ['user_delegated'],
   })
   listTemplates(@WorkbenchActor() actor: Actor) {
-    this.resolveActorUser(actor);
-    return { templates: this.templates.listTemplates() };
+    const user = this.resolveActorUser(actor);
+    if (user.isActive === 0) {
+      throw new ForbiddenException('当前账号已在 OA 应用内停用');
+    }
+    return { templates: this.templates.listPublishedTemplates(user.id, user.role) };
   }
 
   @Get()

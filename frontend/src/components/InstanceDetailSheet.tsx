@@ -34,6 +34,22 @@ interface InstanceDetailSheetProps {
   onClose: () => void;
 }
 
+function isAttachmentList(
+  val: unknown,
+): val is Array<{ id: string; name: string; size?: number }> {
+  return (
+    Array.isArray(val) &&
+    val.length > 0 &&
+    val.every(
+      (item) =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as { id?: unknown }).id === 'string' &&
+        typeof (item as { name?: unknown }).name === 'string',
+    )
+  );
+}
+
 function formatFieldValue(val: unknown): string {
   if (typeof val === 'boolean') return val ? '是' : '否';
   if (val === null || val === undefined) return '—';
@@ -287,6 +303,20 @@ export function InstanceDetailSheet({
                                 }));
                               }}
                             />
+                          ) : isAttachmentList(v) ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {v.map((file) => (
+                                <a
+                                  key={file.id}
+                                  href={`/api/attachments/${file.id}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded border bg-background px-2 py-0.5 text-xs font-medium text-primary hover:underline"
+                                >
+                                  {file.name}
+                                </a>
+                              ))}
+                            </div>
                           ) : (
                             <div className="font-medium break-words">
                               {formatFieldValue(v)}

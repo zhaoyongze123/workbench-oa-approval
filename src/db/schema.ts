@@ -54,6 +54,7 @@ export const approvalTemplates = sqliteTable('approval_templates', {
   description: text('description').notNull().default(''),
   category: text('category').notNull().default('通用'),
   enabled: integer('enabled').notNull().default(1),
+  launchPolicyJson: text('launch_policy_json').notNull().default('{"mode":"all"}'),
   status: text('status').notNull().default('draft'),
   draftFormSchemaJson: text('draft_form_schema_json').notNull(),
   draftUiSchemaJson: text('draft_ui_schema_json').notNull().default('{}'),
@@ -134,6 +135,8 @@ export const approvalTasks = sqliteTable(
     taskType: text('task_type').notNull().default('approval'), // approval | handling
     stepOrder: integer('step_order').notNull().default(0),
     dueAt: text('due_at'),
+    remindedAt: text('reminded_at'),
+    remindCount: integer('remind_count').notNull().default(0),
     status: text('status').notNull(), // pending | approved | rejected | canceled | transferred
     decision: text('decision'),
     comment: text('comment'),
@@ -223,4 +226,21 @@ export const permissionAuditLogs = sqliteTable(
     createdAt: text('created_at').notNull(),
   },
   (table) => [index('idx_perm_audit_created').on(table.createdAt)],
+);
+
+export const attachments = sqliteTable(
+  'attachments',
+  {
+    id: text('id').primaryKey(),
+    instanceId: text('instance_id').references(() => approvalInstances.id),
+    uploaderId: text('uploader_id')
+      .notNull()
+      .references(() => users.id),
+    originalName: text('original_name').notNull(),
+    storageKey: text('storage_key').notNull().unique(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('idx_attachments_instance').on(table.instanceId)],
 );

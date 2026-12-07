@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -13,6 +14,7 @@ import type { DatabaseContext } from '../db/database.js';
 import {
   approvalTemplates,
   approvalTemplateVersions,
+  userGroupMembers,
   users,
 } from '../db/schema.js';
 import { assertSafeBpmnXml } from '../workflow/bpmn-workflow.adapter.js';
@@ -30,7 +32,12 @@ import {
   type FlowNodeV2,
 } from '../workflow/flow-model.js';
 import { ApprovalAccessPolicy } from './approval.policy.js';
-import { toPublishedTemplateDto, toTemplateDto } from './dto.js';
+import {
+  parseLaunchPolicy,
+  toPublishedTemplateDto,
+  toTemplateDto,
+  type TemplateLaunchPolicy,
+} from './dto.js';
 
 export const DB_CONTEXT = Symbol('DB_CONTEXT');
 
@@ -370,8 +377,8 @@ export class TemplateService {
     return this.listPublishedTemplates();
   }
 
-  /** 发起人与 Agent 仅能看到已启用且已发布模板及其已发布版本快照，彻底隔离未发布草稿 */
-  listPublishedTemplates() {
+  /** 发起人与 Agent 仅能看到已启用、已发布且有发起权限的模板版本快照 */
+  listPublishedTemplates(actorUserId?: string, actorRole?: string) {
     const publishedRows = this.dbCtx.db
       .select()
       .from(approvalTemplates)
@@ -383,7 +390,25 @@ export class TemplateService {
       )
       .all();
 
+    const userGroupIds =
+      actorUserId && actorRole !== 'admin'
+        ? new Set(
+            this.dbCtx.db
+              .select({ groupId: userGroupMembers.groupId })
+              .from(userGroupMembers)
+              .where(eq(userGroupMembers.userId, actorUserId))
+              .all()
+              .map((r) => r.groupId),
+          )
+        : new Set<string>();
+
     return publishedRows.flatMap((tpl) => {
+      if (actorUserId && actorRole !== 'admin') {
+        const policy = parseLaunchPolicy(tpl.launchPolicyJson);
+        if (!this.matchesLaunchPolicy(actorUserId, policy, userGroupIds)) {
+          return [];
+        }
+      }
       const version = this.dbCtx.db
         .select()
         .from(approvalTemplateVersions)
@@ -396,6 +421,72 @@ export class TemplateService {
         .get();
       return version ? [toPublishedTemplateDto(tpl, version)] : [];
     });
+  }
+
+  private matchesLaunchPolicy(
+    userId: string,
+    policy: TemplateLaunchPolicy,
+    userGroupIds: Set<string>,
+  ): boolean {
+    if (policy.mode !== 'restricted') return true;
+    if (policy.allowedUserIds?.includes(userId)) return true;
+    return (policy.allowedGroupIds ?? []).some((gid) => userGroupIds.has(gid));
+  }
+
+  assertCanLaunchTemplate(userId: string, templateId: string): void {
+    const user = this.dbCtx.db
+      .select({ role: users.role, isActive: users.isActive })
+      .from(users)
+      .where(eq(users.id, userId))
+      .get();
+    if (!user || user.isActive === 0) {
+      throw new ForbiddenException('当前账号无权发起审批');
+    }
+    const tpl = this.dbCtx.db
+      .select({
+        launchPolicyJson: approvalTemplates.launchPolicyJson,
+        enabled: approvalTemplates.enabled,
+      })
+      .from(approvalTemplates)
+      .where(eq(approvalTemplates.id, templateId))
+      .get();
+    if (!tpl || tpl.enabled === 0) {
+      throw new ForbiddenException('该审批模板已停用或不存在');
+    }
+    if (user.role === 'admin') return;
+
+    const policy = parseLaunchPolicy(tpl.launchPolicyJson);
+    if (policy.mode !== 'restricted') return;
+
+    const userGroupIds = new Set(
+      this.dbCtx.db
+        .select({ groupId: userGroupMembers.groupId })
+        .from(userGroupMembers)
+        .where(eq(userGroupMembers.userId, userId))
+        .all()
+        .map((r) => r.groupId),
+    );
+    if (!this.matchesLaunchPolicy(userId, policy, userGroupIds)) {
+      throw new ForbiddenException('您不在该审批模板的允许发起范围内');
+    }
+  }
+
+  setLaunchPolicy(
+    actorRole: string,
+    templateId: string,
+    policy: TemplateLaunchPolicy,
+  ) {
+    this.policy.assertCanManageTemplate(actorRole);
+    this.getTemplateById(templateId);
+    this.dbCtx.db
+      .update(approvalTemplates)
+      .set({
+        launchPolicyJson: JSON.stringify(policy),
+        updatedAt: new Date().toISOString(),
+      })
+      .where(eq(approvalTemplates.id, templateId))
+      .run();
+    return this.getTemplateById(templateId);
   }
 
   listAllTemplatesForAdmin(actorRole: string) {
