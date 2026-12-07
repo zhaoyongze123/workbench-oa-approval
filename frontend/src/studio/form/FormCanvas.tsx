@@ -224,7 +224,7 @@ export function FormCanvas({
   }, [formSchema, uiSchema, previewData]);
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col bg-muted/25">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-muted/25">
       <div className="flex items-center justify-between border-b bg-background px-4 py-2.5">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span>共 {controls.length} 个控件</span>

@@ -71,7 +71,7 @@ export function NodeConfigDrawer({
 
   if (!nodeId || !nodeKind || !data) {
     return (
-      <aside className="flex w-80 shrink-0 flex-col border-l bg-background">
+      <aside className="flex min-h-0 w-80 shrink-0 flex-col border-l bg-background">
         <div className="border-b px-4 py-3 text-xs font-semibold">
           节点属性配置
         </div>
@@ -103,7 +103,7 @@ export function NodeConfigDrawer({
   };
 
   return (
-    <aside className="flex w-80 shrink-0 flex-col border-l bg-background">
+    <aside className="flex min-h-0 w-80 shrink-0 flex-col border-l bg-background">
       <div className="flex items-center justify-between border-b px-4 py-3">
         <span className="text-xs font-semibold">节点属性配置</span>
         <Badge variant="outline" className="text-[10px] font-normal">

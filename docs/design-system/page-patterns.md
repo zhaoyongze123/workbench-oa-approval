@@ -1,8 +1,17 @@
 # Page Patterns (`workbench-oa-approval`)
 
-## 1. Global Shell (`AppShell`)
-- Left collapsible sidebar (`240px` expanded / `64px` collapsed on desktop; `Sheet` drawer on mobile).
-- Sticky top header (`h-14 border-b bg-background/95`) with sidebar toggle, breadcrumb, and dev-only identity switcher (hidden in production).
+## 1. Global Shell & Dual Page Layouts (`AppShell`)
+- Outer shell locks to exact viewport height: `flex h-dvh overflow-hidden bg-background text-foreground`.
+- Left collapsible sidebar (`240px` expanded / `64px` collapsed on desktop) with `shrink-0 overflow-hidden` and internal `<nav className="min-h-0 flex-1 overflow-y-auto">`.
+- Right column (`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden`) contains a fixed `h-14 shrink-0` header and one of two layout modes:
+  1. **Content Layout (`data-layout="content"`)** — Used by list, form-submission, inbox, analytics, and admin pages (`/`, `/new`, `/notifications`, `/templates`, `/admin/*`):
+     - `<main data-layout="content" className="min-h-0 flex-1 overflow-y-auto">` wraps `<div className="mx-auto max-w-6xl p-6"><Outlet /></div>`.
+     - Normal single vertical scroll inside `<main>`; never clipped or locked.
+  2. **Workspace Layout (`data-layout="workspace"`)** — Used by full-bleed editors (`/templates/:id/studio` Form Studio & Workflow Studio):
+     - `<main data-layout="workspace" className="flex min-h-0 flex-1 flex-col overflow-hidden"><Outlet /></main>`.
+     - No `max-w-6xl` width cap, no outer `p-6`, and no outer scrollbar.
+     - Studio header & toolbars use `shrink-0`; only leaf panels (`ControlPalette`, `FormCanvas`, `FieldInspector`, FlowGram canvas, `NodeConfigDrawer`) use `min-h-0 flex-1 overflow-y-auto` so each panel scrolls independently.
+     - **Prohibited**: `h-[calc(100vh-...)]` double-subtraction, `min-h-[640px]` forcing viewport overflow, hiding scrollbars via CSS, or disabling scroll on Content Layout pages.
 
 ## 2. List + Filter + Detail Drawer (`WorkbenchPage`)
 - Top filter toolbar: scope tabs (`待我审批` / `我发起的` / `我已处理` / `全部`), server-side search `Input`, status `Select`, and primary `发起审批` CTA.

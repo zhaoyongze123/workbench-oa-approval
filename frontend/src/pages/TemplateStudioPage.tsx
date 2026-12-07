@@ -152,8 +152,8 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
   });
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] flex-col bg-background">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-2.5">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-5 py-2.5">
         <div className="flex items-center gap-3">
           <Button
             type="button"
@@ -225,9 +225,15 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
         </div>
       </header>
 
-      <div className="flex-1 overflow-hidden p-4">
-        <Tabs value={tab} className="flex h-full flex-col">
-          <TabsContent value="form" className="mt-0 flex flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
+        <Tabs
+          value={tab}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <TabsContent
+            value="form"
+            className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
+          >
             <FormStudio
               formSchema={formSchema}
               uiSchema={uiSchema}
@@ -238,7 +244,10 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
             />
           </TabsContent>
 
-          <TabsContent value="flow" className="mt-0 flex flex-1 overflow-hidden">
+          <TabsContent
+            value="flow"
+            className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
+          >
             <Suspense
               fallback={
                 <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
@@ -255,7 +264,10 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
             </Suspense>
           </TabsContent>
 
-          <TabsContent value="settings" className="mt-0 flex-1 overflow-y-auto">
+          <TabsContent
+            value="settings"
+            className="mt-0 min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden"
+          >
             <div className="mx-auto max-w-xl py-6">
               <Card>
                 <CardHeader>
@@ -305,7 +317,10 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
             </div>
           </TabsContent>
 
-          <TabsContent value="versions" className="mt-0 flex-1 overflow-y-auto">
+          <TabsContent
+            value="versions"
+            className="mt-0 min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden"
+          >
             <div className="mx-auto max-w-3xl py-6">
               <Card>
                 <CardHeader>
