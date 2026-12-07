@@ -10,6 +10,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src test",
+    "lint:all": "npm run lint && npm --prefix frontend run lint",
     "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\"",
     "db:generate": "drizzle-kit generate",
     "app:zip": "node scripts/build-app-zip.mjs --output /tmp/OA_Approval_app_v1.0.0.zip",

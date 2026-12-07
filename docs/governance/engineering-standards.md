@@ -1,0 +1,50 @@
+# Engineering Standards (`workbench-oa-approval`)
+
+## 1. Purpose & Decision Boundaries
+This document defines the non-negotiable engineering standards for `workbench-oa-approval`.
+- **Architecture & Domain Authority**: NestJS domain services (`src/approval/`, `src/template/`, `src/notification/`) own business rules; `src/workflow/` owns BPMN execution only.
+- **UI & Experience Authority**: `docs/design-system/` and `docs/product/experience-contract.md` govern all visual, component, copy, and interaction decisions.
+- **No Unnecessary Complexity**: Reuse mature OSS (`shadcn/ui`, TanStack Table/Query, RJSF, `bpmn-engine`, `@bpmn-io/feelin`, Drizzle ORM, `@basilos-ai/workbench-sdk`). Do not introduce microservices, Redis, message queues, Ant Design, or custom workflow engines.
+
+## 2. Backend & Data Standards
+1. **Controller Thinness**: Controllers (`WebApprovalController`, `ApprovalActionsController`, `TemplateController`, `NotificationController`) validate input and delegate immediately to domain services. Never duplicate business logic between Web and Agent controllers.
+2. **BPMN Safety**:
+   - All published flows MUST compile from structured `FlowDefinition` through `compileFlowToBpmn` (`src/workflow/flow-compiler.ts`).
+   - All compiled XML MUST pass `assertSafeBpmnXml` (`bpmn-moddle` element allowlist) before execution.
+   - FEEL conditions (`@bpmn-io/feelin`) MUST evaluate strictly to boolean when branching gateways.
+3. **SQLite Transaction & Concurrency Discipline**:
+   - `better-sqlite3` transactions are synchronous. Never `await` inside `sqlite.transaction(...)`.
+   - Execute async `bpmn-engine` calls (`startProcess`, `signalStage`, `getState()`) before entering the synchronous SQLite transaction.
+   - Persist state transitions with optimistic CAS (`lock_version`) and return `409 Conflict` on stale writes.
+   - Enforce idempotency keys with payload hash comparison (`409` on key reuse with different payload).
+4. **Security & Environment Guards**:
+   - Never serialize `bpmnStateJson` in HTTP responses.
+   - Enforce object-level authorization via `ApprovalAccessPolicy`.
+   - In `NODE_ENV=production`, `OA_DEV_AUTH` and `OA_SEED_DEMO` MUST be hard-disabled.
+5. **Schema & Migrations**:
+   - Edit `src/db/schema.ts` and generate SQL via `npm run db:generate` into `drizzle/`.
+
+## 3. Frontend & Design Gate Standards
+1. **Strict Component & Token Discipline**:
+   - All pages and feature components MUST follow `docs/design-system/component-contracts.md`.
+   - `frontend/scripts/check-design-system.mjs` (`npm run lint:design`) enforces objective rules (`raw-table`, `raw-select`, `raw-checkbox`, `raw-range`, `hardcoded-color`, `harsh-border`).
+   - Any exception requires an explicit per-file, per-rule, reason-documented entry in `ALLOWLIST` — never disable `lint:design` globally.
+2. **Code Quality (`npm run lint:code`)**:
+   - `frontend/eslint.config.mjs` enforces TypeScript, React Hooks (`eslint-plugin-react-hooks`), and React Refresh (`eslint-plugin-react-refresh`) rules on `frontend/src`.
+3. **State & Forms**:
+   - Use TanStack Query for server state and cache invalidation.
+   - Use `@rjsf/shadcn` + `@rjsf/validator-ajv8` for dynamic approval forms; preserve lossless JSON Schema round-tripping in `TemplatesPage`.
+
+## 4. Testing & Verification Matrix
+| Layer | Tool | Command | Required For |
+|---|---|---|---|
+| Backend Lint & Types | ESLint + TypeScript | `npm run lint && npm run typecheck` | Every PR |
+| Backend Unit/Integration | Vitest + Supertest | `npm test` | Every PR |
+| OpenAPI & App Package | `export-contract.mjs` / `build-app-zip.mjs` | `npm run app:zip` | Every PR |
+| Frontend Code & Design | ESLint + `check-design-system.mjs` | `cd frontend && npm run lint` | Every PR |
+| Frontend Build & Types | TypeScript + Vite | `cd frontend && npm run typecheck && npm run build` | Every PR |
+| Browser E2E | Playwright (Chromium) | `npx playwright test` | Every PR touching UI/API |
+
+## 5. Backup & Deployment Redlines
+- **SQLite Backup**: Always use consistent SQLite backup (`sqlite3.backup` or SQLite `.backup` command) before upgrading or migrating a live database. Never copy a hot `.sqlite` file without checkpointing/excluding inconsistent `-wal`/`-shm` pairs.
+- **Verification Honesty**: Local dev-auth (`OA_DEV_AUTH=true`), `docker compose config`, and `npm run app:zip` do NOT constitute production Docker runtime or live Workbench staging verification. Report each verification tier separately.
