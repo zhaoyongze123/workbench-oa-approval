@@ -25,17 +25,101 @@ export interface DirectoryUser {
   role: string;
 }
 
+export type FieldPermissionLevel = 'editable' | 'readonly' | 'hidden';
+
+export type ApproverAssigneeTypeV2 =
+  | 'users'
+  | 'manager'
+  | 'multi_manager'
+  | 'role'
+  | 'dept_head'
+  | 'form_user'
+  | 'self_select';
+
+export interface FlowConditionRuleV2 {
+  field: string;
+  op: 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'in' | 'contains';
+  value: unknown;
+}
+
+export interface FlowConditionGroupV2 {
+  logic: 'and' | 'or';
+  rules: FlowConditionRuleV2[];
+}
+
+export interface FlowBranchV2 {
+  id: string;
+  name: string;
+  isDefault?: boolean;
+  priority?: number;
+  conditionGroup?: FlowConditionGroupV2;
+  conditionFeel?: string;
+  nodes: FlowNodeV2[];
+}
+
+export interface FlowNodeV2 {
+  id: string;
+  type: 'approval' | 'handling' | 'cc' | 'condition_split' | 'parallel_split';
+  name: string;
+  mode?: 'all' | 'any' | 'sequential';
+  assigneeType?: ApproverAssigneeTypeV2;
+  assigneeIds?: string[];
+  assigneeRole?: string;
+  formFieldKey?: string;
+  managerLevel?: number;
+  emptyApproverPolicy?: 'admin' | 'fallback_user' | 'auto_pass';
+  fallbackUserId?: string;
+  duplicatePolicy?: 'keep' | 'auto_pass';
+  actionPermissions?: {
+    allowTransfer?: boolean;
+    allowComment?: boolean;
+    allowWithdraw?: boolean;
+  };
+  fieldPermissions?: Record<string, FieldPermissionLevel>;
+  timeoutHours?: number;
+  branches?: FlowBranchV2[];
+}
+
+export interface FlowDefinitionV2 {
+  schemaVersion: 2;
+  nodes: FlowNodeV2[];
+}
+
+export interface LegacyFlowConfig {
+  stages: Array<{
+    id: string;
+    name: string;
+    mode: 'all' | 'any';
+    assigneeType?: 'users' | 'manager' | 'role';
+    assigneeIds: string[];
+    assigneeRole?: string;
+    conditionFeel?: string;
+  }>;
+}
+
 export interface PublishedTemplate {
   id: string;
   versionId: string;
   code: string;
   name: string;
   description: string;
+  category: string;
+  enabled: boolean;
   status: string;
   versionNo: number;
   latestVersionNo: number;
   formSchema: Record<string, unknown>;
-  flowRules: Record<string, { mode: 'all' | 'any'; assigneeIds: string[] }>;
+  uiSchema: Record<string, unknown>;
+  flowSchemaVersion: number;
+  flowRules: Record<
+    string,
+    {
+      mode: 'all' | 'any' | 'sequential';
+      assigneeType?: ApproverAssigneeTypeV2;
+      assigneeIds: string[];
+      nodeType?: 'approval' | 'handling';
+    }
+  >;
   publishedAt: string;
 }
 
@@ -44,19 +128,12 @@ export interface AdminTemplate {
   code: string;
   name: string;
   description: string;
+  category: string;
+  enabled: boolean;
   status: string;
   formSchema: Record<string, unknown>;
-  flowConfig: {
-    stages: Array<{
-      id: string;
-      name: string;
-      mode: 'all' | 'any';
-      assigneeType?: 'users' | 'manager' | 'role';
-      assigneeIds: string[];
-      assigneeRole?: string;
-      conditionFeel?: string;
-    }>;
-  };
+  uiSchema: Record<string, unknown>;
+  flowConfig: LegacyFlowConfig | FlowDefinitionV2;
   latestVersionNo: number;
   lockVersion: number;
   createdAt: string;
@@ -81,6 +158,9 @@ export interface ApprovalTask {
   instanceId: string;
   stageId: string;
   assigneeId: string;
+  taskType?: 'approval' | 'handling';
+  stepOrder?: number | null;
+  dueAt?: string | null;
   status: 'pending' | 'approved' | 'rejected' | 'canceled' | 'transferred';
   decision: string | null;
   comment: string | null;
@@ -112,6 +192,13 @@ export interface InstanceDetail {
   tasks: ApprovalTask[];
   comments: ApprovalComment[];
   auditLogs: AuditLog[];
+  fieldPermissions?: Record<string, FieldPermissionLevel>;
+  actionPermissions?: {
+    allowTransfer?: boolean;
+    allowComment?: boolean;
+    allowWithdraw?: boolean;
+    allowEditForm?: boolean;
+  };
 }
 
 export interface NotificationItem {
@@ -169,12 +256,23 @@ export const api = {
     code: string;
     name: string;
     description?: string;
+    category?: string;
     formSchema: Record<string, unknown>;
+    uiSchema?: Record<string, unknown>;
     flowDefinition: AdminTemplate['flowConfig'];
   }) =>
     request<AdminTemplate>('/api/templates', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+  duplicateTemplate: (templateId: string) =>
+    request<AdminTemplate>(`/api/admin/templates/${templateId}/duplicate`, {
+      method: 'POST',
+    }),
+  setTemplateStatus: (templateId: string, enabled: boolean) =>
+    request<AdminTemplate>(`/api/admin/templates/${templateId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled }),
     }),
   publishTemplate: (templateId: string) =>
     request<{ id: string; versionNo: number }>(
@@ -205,6 +303,7 @@ export const api = {
   createInstance: (payload: {
     templateId: string;
     formData: Record<string, unknown>;
+    selectedApprovers?: Record<string, string[]>;
     idempotencyKey: string;
   }) =>
     request<InstanceDetail>('/api/approvals', {
@@ -214,7 +313,12 @@ export const api = {
     }),
   decideTask: (
     instanceId: string,
-    payload: { taskId: string; decision: 'approved' | 'rejected'; comment?: string },
+    payload: {
+      taskId: string;
+      decision: 'approved' | 'rejected';
+      comment?: string;
+      formDataPatch?: Record<string, unknown>;
+    },
   ) =>
     request<InstanceDetail>(`/api/approvals/${instanceId}/decide`, {
       method: 'POST',

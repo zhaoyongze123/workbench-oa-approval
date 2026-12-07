@@ -5,6 +5,13 @@ import {
   parseSimpleFeel,
   schemaToFields,
 } from '../frontend/src/lib/form-schema.js';
+import {
+  CONTROL_CATALOG,
+  controlsToSchema,
+  createControlItem,
+  schemaToControls,
+} from '../frontend/src/studio/form/control-catalog.js';
+import { applyFormulasAndLinkage } from '../frontend/src/studio/form/linkage-engine.js';
 
 describe('Form Builder JSON Schema Lossless Round-Trip', () => {
   it('preserves integer, array, object, numeric/comma enums, and non-date formats verbatim', () => {
@@ -109,5 +116,68 @@ describe('Form Builder JSON Schema Lossless Round-Trip', () => {
     expect(
       parseSimpleFeel('form.amount > 100 and form.urgent = true'),
     ).toBeNull();
+  });
+});
+
+describe('Form Studio Control Catalog & Linkage Round-Trip', () => {
+  it('round-trips all 14 DingTalk controls, uiSchema order, x-oa formulas/linkage, and unknown extras losslessly', () => {
+    const keys = new Set<string>();
+    const controls = CONTROL_CATALOG.map((meta) => {
+      const item = createControlItem(meta.type, keys);
+      keys.add(item.key);
+      if (meta.type === 'currency') {
+        item.formula = 'number_3 * 10';
+        item.linkage = {
+          whenField: 'text_1',
+          op: 'eq',
+          value: 'show_currency',
+          action: 'show',
+        };
+      }
+      if (meta.type === 'text') {
+        item.rawSchemaExtras = { 'x-custom-attr': 'keep-me' };
+      }
+      return item;
+    });
+
+    const { formSchema, uiSchema } = controlsToSchema(
+      controls,
+      { title: '测试表单', additionalProperties: false },
+      { 'ui:submitButtonOptions': { norender: true } },
+    );
+
+    const parsed = schemaToControls(formSchema, uiSchema);
+    expect(parsed.controls).toHaveLength(14);
+    expect(parsed.controls.map((c) => c.controlType)).toEqual(
+      CONTROL_CATALOG.map((m) => m.type),
+    );
+    expect(parsed.controls[0]?.rawSchemaExtras['x-custom-attr']).toBe('keep-me');
+    expect(parsed.rootExtras.title).toBe('测试表单');
+    expect(parsed.rootUiExtras['ui:submitButtonOptions']).toEqual({
+      norender: true,
+    });
+
+    const currencyCtrl = parsed.controls.find((c) => c.controlType === 'currency');
+    expect(currencyCtrl?.formula).toBe('number_3 * 10');
+    expect(currencyCtrl?.linkage).toEqual({
+      whenField: 'text_1',
+      op: 'eq',
+      value: 'show_currency',
+      action: 'show',
+    });
+
+    const hiddenCheck = applyFormulasAndLinkage(formSchema, {
+      text_1: 'other',
+      number_3: 5,
+    });
+    expect(hiddenCheck.nextData[currencyCtrl!.key]).toBe(50);
+    expect(hiddenCheck.hiddenKeys.has(currencyCtrl!.key)).toBe(true);
+
+    const visibleCheck = applyFormulasAndLinkage(formSchema, {
+      text_1: 'show_currency',
+      number_3: 5,
+    });
+    expect(visibleCheck.nextData[currencyCtrl!.key]).toBe(50);
+    expect(visibleCheck.hiddenKeys.has(currencyCtrl!.key)).toBe(false);
   });
 });
