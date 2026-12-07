@@ -94,9 +94,9 @@ export class UserService {
           // 忽略旧版本或重复投递
           return;
         }
-        const bootstrapAdmin = getBootstrapAdminWorkbenchIds().has(
-          workbenchUserId,
-        );
+        const bootstrapAdmin =
+          existing.roleSource === 'bootstrap' &&
+          getBootstrapAdminWorkbenchIds().has(workbenchUserId);
         this.dbCtx.db
           .update(users)
           .set({
@@ -104,6 +104,7 @@ export class UserService {
             email,
             ...(bootstrapAdmin ? { role: 'admin' } : {}),
             syncVersion: incomingVersion,
+            lastSyncedAt: now,
             updatedAt: now,
           })
           .where(eq(users.id, existing.id))
@@ -140,7 +141,11 @@ export class UserService {
       .where(eq(users.workbenchUserId, workbenchUserId))
       .get();
     if (existing) {
-      if (isAdmin && existing.role !== 'admin') {
+      if (
+        isAdmin &&
+        existing.roleSource === 'bootstrap' &&
+        existing.role !== 'admin'
+      ) {
         this.dbCtx.db
           .update(users)
           .set({ role: 'admin', updatedAt: new Date().toISOString() })
@@ -161,6 +166,8 @@ export class UserService {
         displayName: displayName || workbenchUserId,
         email: '',
         role: isAdmin ? 'admin' : 'member',
+        roleSource: isAdmin ? 'bootstrap' : 'member',
+        isActive: 1,
         managerId: null,
         syncVersion: 0,
         updatedAt: now,
@@ -190,6 +197,7 @@ export class UserService {
         email: users.email,
         department: users.department,
         role: users.role,
+        isActive: users.isActive,
       })
       .from(users)
       .all();

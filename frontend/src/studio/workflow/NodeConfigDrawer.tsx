@@ -52,12 +52,21 @@ export function NodeConfigDrawer({
     queryFn: api.listUsers,
     staleTime: 60_000,
   });
+  const groupsQuery = useQuery({
+    queryKey: ['user-groups'],
+    queryFn: api.listUserGroups,
+    staleTime: 60_000,
+  });
 
   const [condField, setCondField] = useState('');
   const [condOp, setCondOp] = useState('>=');
   const [condValue, setCondValue] = useState('');
 
   const users = useMemo(() => usersQuery.data?.users ?? [], [usersQuery.data]);
+  const groups = useMemo(
+    () => groupsQuery.data?.groups ?? [],
+    [groupsQuery.data],
+  );
   const formFields = useMemo(() => {
     const props = (formSchema.properties ?? {}) as Record<
       string,
@@ -88,11 +97,18 @@ export function NodeConfigDrawer({
     nodeKind === 'approval' || nodeKind === 'handling';
 
   const selectedUserIds = data.assigneeIds ?? [];
+  const selectedGroupIds = data.assigneeGroupIds ?? [];
   const toggleUser = (uid: string) => {
     const next = selectedUserIds.includes(uid)
       ? selectedUserIds.filter((x) => x !== uid)
       : [...selectedUserIds, uid];
     onUpdateField('assigneeIds', next);
+  };
+  const toggleGroup = (gid: string) => {
+    const next = selectedGroupIds.includes(gid)
+      ? selectedGroupIds.filter((x) => x !== gid)
+      : [...selectedGroupIds, gid];
+    onUpdateField('assigneeGroupIds', next);
   };
 
   const defaultActions: FlowActionPermissionsV2 = {
@@ -139,14 +155,13 @@ export function NodeConfigDrawer({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="users">指定成员</SelectItem>
-                  <SelectItem value="manager">发起人直属主管</SelectItem>
-                  <SelectItem value="multi_manager">连续多级主管</SelectItem>
-                  <SelectItem value="role">指定角色</SelectItem>
-                  <SelectItem value="dept_head">部门负责人</SelectItem>
+                  <SelectItem value="user_group">用户组</SelectItem>
                   <SelectItem value="form_user">表单内联系人</SelectItem>
                   {nodeKind !== 'cc' && (
                     <SelectItem value="self_select">发起人自选</SelectItem>
                   )}
+                  <SelectItem value="manager">直属主管（历史兼容）</SelectItem>
+                  <SelectItem value="role">指定角色（历史兼容）</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -176,6 +191,41 @@ export function NodeConfigDrawer({
                       </label>
                     </div>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {data.assigneeType === 'user_group' && (
+              <div className="space-y-1.5">
+                <label className="font-medium text-foreground">选择用户组</label>
+                <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border p-2">
+                  {groups.length === 0 ? (
+                    <p className="py-2 text-center text-[11px] text-muted-foreground">
+                      暂无用户组，请先在「用户管理」中创建
+                    </p>
+                  ) : (
+                    groups.map((g) => (
+                      <div
+                        key={g.id}
+                        className="flex items-center gap-2 rounded px-1 py-1 hover:bg-muted/40"
+                      >
+                        <Checkbox
+                          id={`node-group-${g.id}`}
+                          checked={selectedGroupIds.includes(g.id)}
+                          onCheckedChange={() => toggleGroup(g.id)}
+                        />
+                        <label
+                          htmlFor={`node-group-${g.id}`}
+                          className="flex-1 cursor-pointer text-xs"
+                        >
+                          {g.name}{' '}
+                          <span className="text-muted-foreground">
+                            ({g.members.length} 人)
+                          </span>
+                        </label>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
             )}

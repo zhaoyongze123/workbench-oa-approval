@@ -8,6 +8,7 @@ import { TemplatesListPage } from '@/pages/TemplatesListPage';
 import { WorkbenchPage } from '@/pages/WorkbenchPage';
 
 const TemplateStudioPage = lazy(() => import('@/pages/TemplateStudioPage'));
+const UsersAdminPage = lazy(() => import('@/pages/UsersAdminPage'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -39,6 +40,20 @@ export function App() {
                   }
                 >
                   <TemplateStudioPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="admin/users"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="p-8 text-center text-sm text-muted-foreground">
+                      正在加载用户管理...
+                    </div>
+                  }
+                >
+                  <UsersAdminPage />
                 </Suspense>
               }
             />

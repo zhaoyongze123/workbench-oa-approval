@@ -7,8 +7,11 @@ import { ApprovalService } from './approval/approval.service.js';
 import { ApproverResolver } from './approval/approver-resolver.js';
 import { FieldPermissionService } from './approval/field-permission.service.js';
 import { DB_CONTEXT, TemplateService } from './approval/template.service.js';
+import { AbilityFactory } from './authz/ability.factory.js';
 import { ZodExceptionFilter } from './common/zod-exception.filter.js';
 import { createDatabase, type DatabaseContext } from './db/database.js';
+import { UserAdminController } from './users/user-admin.controller.js';
+import { UserAdminService } from './users/user-admin.service.js';
 import { BpmnWorkflowAdapter } from './workflow/bpmn-workflow.adapter.js';
 import { ApprovalActionsController } from './workbench/action-approval.controller.js';
 import {
@@ -46,6 +49,7 @@ export class AppModule {
       controllers: [
         HealthController,
         WebApprovalController,
+        UserAdminController,
         ApprovalActionsController,
         UserSyncController,
       ],
@@ -54,6 +58,8 @@ export class AppModule {
         { provide: DB_CONTEXT, useValue: dbCtx },
         { provide: APPLICATION_ID, useValue: config.applicationId },
         BpmnWorkflowAdapter,
+        AbilityFactory,
+        UserAdminService,
         ApprovalAccessPolicy,
         ApproverResolver,
         FieldPermissionService,

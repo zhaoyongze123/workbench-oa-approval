@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
-import { users } from '../db/schema.js';
+import { userGroupMembers, users } from '../db/schema.js';
 import type {
   ApproverAssigneeType,
   CompiledCcRuleV2,
@@ -16,6 +16,7 @@ export interface ResolveApproversInput {
     | 'nodeId'
     | 'assigneeType'
     | 'assigneeIds'
+    | 'assigneeGroupIds'
     | 'assigneeRole'
     | 'managerLevel'
     | 'formFieldKey'
@@ -44,6 +45,7 @@ export class ApproverResolver {
       nodeId: rule.nodeId,
       assigneeType: rule.assigneeType,
       assigneeIds: rule.assigneeIds,
+      assigneeGroupIds: rule.assigneeGroupIds,
       assigneeRole: rule.assigneeRole,
       managerLevel: rule.managerLevel,
       formFieldKey: rule.formFieldKey,
@@ -82,6 +84,7 @@ export class ApproverResolver {
           nodeId: rule.nodeId,
           assigneeType: rule.assigneeType,
           assigneeIds: rule.assigneeIds,
+          assigneeGroupIds: rule.assigneeGroupIds,
           assigneeRole: rule.assigneeRole,
           managerLevel: rule.managerLevel,
           formFieldKey: rule.formFieldKey,
@@ -96,6 +99,7 @@ export class ApproverResolver {
     nodeId: string;
     assigneeType: ApproverAssigneeType;
     assigneeIds: string[];
+    assigneeGroupIds?: string[];
     assigneeRole?: string;
     managerLevel?: number;
     formFieldKey?: string;
@@ -107,6 +111,7 @@ export class ApproverResolver {
       nodeId,
       assigneeType,
       assigneeIds,
+      assigneeGroupIds,
       assigneeRole,
       managerLevel,
       formFieldKey,
@@ -117,6 +122,23 @@ export class ApproverResolver {
 
     if (assigneeType === 'users') {
       return this.filterExistingUsers(assigneeIds);
+    }
+
+    if (assigneeType === 'user_group') {
+      const groupIds = (assigneeGroupIds ?? []).filter(Boolean);
+      if (groupIds.length === 0) return [];
+      return this.dbCtx.db
+        .select({ userId: userGroupMembers.userId })
+        .from(userGroupMembers)
+        .innerJoin(users, eq(users.id, userGroupMembers.userId))
+        .where(
+          and(
+            inArray(userGroupMembers.groupId, groupIds),
+            eq(users.isActive, 1),
+          ),
+        )
+        .all()
+        .map((r) => r.userId);
     }
 
     if (assigneeType === 'manager' || assigneeType === 'multi_manager') {
