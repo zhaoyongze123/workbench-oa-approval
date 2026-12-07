@@ -13,10 +13,39 @@ export const users = sqliteTable('users', {
   email: text('email').notNull().default(''),
   department: text('department').notNull().default(''),
   role: text('role').notNull().default('member'),
+  roleSource: text('role_source').notNull().default('bootstrap'),
+  isActive: integer('is_active').notNull().default(1),
   managerId: text('manager_id'),
   syncVersion: integer('sync_version').notNull().default(0),
+  lastSyncedAt: text('last_synced_at'),
   updatedAt: text('updated_at').notNull(),
 });
+
+export const userGroups = sqliteTable('user_groups', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull().unique(),
+  description: text('description').notNull().default(''),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const userGroupMembers = sqliteTable(
+  'user_group_members',
+  {
+    id: text('id').primaryKey(),
+    groupId: text('group_id')
+      .notNull()
+      .references(() => userGroups.id),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    addedAt: text('added_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_group_member').on(table.groupId, table.userId),
+    index('idx_group_member_user').on(table.userId),
+  ],
+);
 
 export const approvalTemplates = sqliteTable('approval_templates', {
   id: text('id').primaryKey(),
@@ -177,4 +206,21 @@ export const auditLogs = sqliteTable(
     createdAt: text('created_at').notNull(),
   },
   (table) => [index('idx_audit_instance_created').on(table.instanceId, table.createdAt)],
+);
+
+export const permissionAuditLogs = sqliteTable(
+  'permission_audit_logs',
+  {
+    id: text('id').primaryKey(),
+    actorId: text('actor_id')
+      .notNull()
+      .references(() => users.id),
+    targetType: text('target_type').notNull(),
+    targetId: text('target_id').notNull(),
+    action: text('action').notNull(),
+    beforeJson: text('before_json').notNull().default('{}'),
+    afterJson: text('after_json').notNull().default('{}'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('idx_perm_audit_created').on(table.createdAt)],
 );

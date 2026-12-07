@@ -29,6 +29,7 @@ export type FieldPermissionLevel = 'editable' | 'readonly' | 'hidden';
 
 export type ApproverAssigneeTypeV2 =
   | 'users'
+  | 'user_group'
   | 'manager'
   | 'multi_manager'
   | 'role'
@@ -58,6 +59,7 @@ export interface FlowNodeDataV2 {
   title: string;
   assigneeType?: ApproverAssigneeTypeV2;
   assigneeIds?: string[];
+  assigneeGroupIds?: string[];
   assigneeRole?: string;
   managerLevel?: number;
   formFieldKey?: string;
@@ -205,6 +207,73 @@ export interface NotificationItem {
   createdAt: string;
 }
 
+export interface AdminUserItem {
+  id: string;
+  workbenchUserId: string;
+  displayName: string;
+  email: string;
+  department: string;
+  role: 'admin' | 'member';
+  roleSource: string;
+  isActive: boolean;
+  lastSyncedAt: string | null;
+  updatedAt: string;
+  pendingTaskCount: number;
+}
+
+export interface AdminUsersResponse {
+  items: AdminUserItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  summary: {
+    total: number;
+    admins: number;
+    members: number;
+    disabled: number;
+  };
+}
+
+export interface AdminUserDetail {
+  user: Omit<AdminUserItem, 'department' | 'pendingTaskCount'>;
+  stats: {
+    initiatedCount: number;
+    pendingTaskCount: number;
+    handledCount: number;
+  };
+  recentTasks: Array<{
+    id: string;
+    instanceId: string;
+    stageId: string;
+    taskType: string;
+    status: string;
+    createdAt: string;
+    handledAt: string | null;
+  }>;
+  auditLogs: Array<{
+    id: string;
+    actorId: string;
+    targetType: string;
+    targetId: string;
+    action: string;
+    beforeJson: string;
+    afterJson: string;
+    createdAt: string;
+  }>;
+}
+
+export interface UserGroupItem {
+  id: string;
+  name: string;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
+  members: Array<{
+    userId: string;
+    displayName: string;
+    isActive: boolean;
+  }>;
+}
 export interface TemplateVersionSummary {
   id: string;
   templateId: string;
@@ -236,7 +305,84 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   me: () => request<{ user: UserProfile }>('/api/me'),
+  meAbilities: () =>
+    request<{
+      role: string;
+      isActive: boolean;
+      packedRules: Array<[string, string]>;
+    }>('/api/me/abilities'),
   listUsers: () => request<{ users: DirectoryUser[] }>('/api/users'),
+  listAdminUsers: (params: {
+    search?: string;
+    role?: string;
+    status?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.search?.trim()) qs.set('search', params.search.trim());
+    if (params.role && params.role !== 'all') qs.set('role', params.role);
+    if (params.status && params.status !== 'all') qs.set('status', params.status);
+    if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params.offset !== undefined) qs.set('offset', String(params.offset));
+    return request<AdminUsersResponse>(`/api/admin/users?${qs.toString()}`);
+  },
+  getAdminUserDetail: (id: string) =>
+    request<AdminUserDetail>(`/api/admin/users/${id}`),
+  updateUserRole: (id: string, role: 'admin' | 'member') =>
+    request<AdminUserItem>(`/api/admin/users/${id}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }),
+  updateUserStatus: (
+    id: string,
+    payload: {
+      isActive: boolean;
+      pendingTaskPolicy?: 'reassign' | 'cancel';
+      reassignToUserId?: string;
+    },
+  ) =>
+    request<AdminUserItem>(`/api/admin/users/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  bulkUsers: (payload: {
+    userIds: string[];
+    action: 'enable' | 'disable' | 'grant_admin' | 'revoke_admin';
+    pendingTaskPolicy?: 'reassign' | 'cancel';
+    reassignToUserId?: string;
+  }) =>
+    request<{ updatedCount: number }>('/api/admin/users/bulk', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  syncUsers: () =>
+    request<{ syncedAt: string; totalUsers: number }>('/api/admin/users/sync', {
+      method: 'POST',
+    }),
+  listUserGroups: () =>
+    request<{ groups: UserGroupItem[] }>('/api/user-groups'),
+  createUserGroup: (payload: {
+    name: string;
+    description?: string;
+    memberIds?: string[];
+  }) =>
+    request<UserGroupItem>('/api/admin/user-groups', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateUserGroup: (
+    id: string,
+    payload: { name?: string; description?: string; memberIds?: string[] },
+  ) =>
+    request<UserGroupItem>(`/api/admin/user-groups/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteUserGroup: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/user-groups/${id}`, {
+      method: 'DELETE',
+    }),
   listTemplates: () =>
     request<{ templates: PublishedTemplate[] }>('/api/templates'),
   listAdminTemplates: () =>

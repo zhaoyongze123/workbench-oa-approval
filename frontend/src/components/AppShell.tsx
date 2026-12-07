@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Bell,
@@ -9,6 +9,7 @@ import {
   PanelLeft,
   Settings2,
   Sun,
+  Users,
 } from 'lucide-react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
@@ -21,6 +22,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
+import { AbilityProvider, buildAbilityFromPacked } from '@/lib/ability';
 import { api, getDevUserId, setDevUserId } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
@@ -29,6 +31,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/new': '发起审批',
   '/notifications': '站内信',
   '/templates': '模板管理',
+  '/admin/users': '用户管理',
 };
 
 export function AppShell() {
@@ -39,6 +42,14 @@ export function AppShell() {
   );
 
   const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const abilitiesQuery = useQuery({
+    queryKey: ['me-abilities'],
+    queryFn: api.meAbilities,
+  });
+  const ability = useMemo(
+    () => buildAbilityFromPacked(abilitiesQuery.data?.packedRules ?? []),
+    [abilitiesQuery.data],
+  );
   const usersQuery = useQuery({
     queryKey: ['users'],
     queryFn: api.listUsers,
@@ -68,8 +79,11 @@ export function AppShell() {
       icon: Bell,
       badge: unreadCount > 0 ? unreadCount : undefined,
     },
-    ...(currentUser?.role === 'admin'
+    ...(ability.can('manage', 'Template') || currentUser?.role === 'admin'
       ? [{ to: '/templates', label: '模板管理', icon: Settings2 }]
+      : []),
+    ...(ability.can('manage', 'User') || currentUser?.role === 'admin'
+      ? [{ to: '/admin/users', label: '用户管理', icon: Users }]
       : []),
   ];
 
@@ -87,7 +101,8 @@ export function AppShell() {
   };
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+    <AbilityProvider value={ability}>
+      <div className="flex h-dvh overflow-hidden bg-background text-foreground">
       <aside
         className={cn(
           'flex h-full shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-all duration-200',
@@ -253,5 +268,6 @@ export function AppShell() {
         )}
       </div>
     </div>
+    </AbilityProvider>
   );
 }

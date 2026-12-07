@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "@bpmn-io/feelin": "^7.1.0",
+    "@casl/ability": "^7.1.4",
+    "@casl/react": "^7.1.1",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",

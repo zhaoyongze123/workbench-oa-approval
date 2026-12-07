@@ -111,7 +111,7 @@ test.describe('OA Approval Full-Stack E2E', () => {
 
     // Versions tab
     await page.getByRole('tab', { name: '版本历史' }).click();
-    await expect(page.getByText('v1')).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'v1' })).toBeVisible();
 
     // Switch back to Requester -> draft name must NOT leak into /new
     await switchDevUser(page, /李四/);

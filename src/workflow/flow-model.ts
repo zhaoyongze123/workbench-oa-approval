@@ -5,6 +5,7 @@ export type FieldPermissionLevel = z.infer<typeof FieldPermissionLevelSchema>;
 
 const ApproverAssigneeTypeSchema = z.enum([
   'users',
+  'user_group',
   'manager',
   'multi_manager',
   'role',
@@ -34,6 +35,7 @@ const NodeDataV2Schema = z.object({
   title: z.string().min(1).max(80),
   assigneeType: ApproverAssigneeTypeSchema.optional(),
   assigneeIds: z.array(z.string().min(1)).optional(),
+  assigneeGroupIds: z.array(z.string().min(1)).optional(),
   assigneeRole: z.string().min(1).optional(),
   managerLevel: z.number().int().min(1).max(10).optional(),
   formFieldKey: z.string().min(1).optional(),
@@ -92,6 +94,7 @@ export interface CompiledStageRuleV2 {
   mode: ApprovalMode;
   assigneeType: ApproverAssigneeType;
   assigneeIds: string[];
+  assigneeGroupIds?: string[];
   assigneeRole?: string;
   managerLevel?: number;
   formFieldKey?: string;
@@ -113,6 +116,7 @@ export interface CompiledCcRuleV2 {
   name: string;
   assigneeType: ApproverAssigneeType;
   assigneeIds: string[];
+  assigneeGroupIds?: string[];
   assigneeRole?: string;
   managerLevel?: number;
   formFieldKey?: string;
