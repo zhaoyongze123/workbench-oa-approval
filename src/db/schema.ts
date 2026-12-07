@@ -244,3 +244,11 @@ export const attachments = sqliteTable(
   },
   (table) => [index('idx_attachments_instance').on(table.instanceId)],
 );
+
+export const systemSettings = sqliteTable('system_settings', {
+  key: text('key').primaryKey(),
+  category: text('category').notNull(),
+  valueJson: text('value_json').notNull(),
+  updatedBy: text('updated_by'),
+  updatedAt: text('updated_at').notNull(),
+});

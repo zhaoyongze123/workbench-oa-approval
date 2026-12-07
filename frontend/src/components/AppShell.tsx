@@ -8,7 +8,9 @@ import {
   Inbox,
   Moon,
   PanelLeft,
+  Settings,
   Settings2,
+  ShieldCheck,
   Sun,
   Users,
 } from 'lucide-react';
@@ -34,6 +36,8 @@ const ROUTE_TITLES: Record<string, string> = {
   '/templates': '模板管理',
   '/admin/users': '用户管理',
   '/admin/analytics': '统计分析',
+  '/admin/permissions': '权限管理',
+  '/admin/settings': '系统设置',
 };
 
 export function AppShell() {
@@ -89,6 +93,12 @@ export function AppShell() {
       : []),
     ...(ability.can('read', 'Analytics') || currentUser?.role === 'admin'
       ? [{ to: '/admin/analytics', label: '统计分析', icon: BarChart3 }]
+      : []),
+    ...(ability.can('read', 'AuditLog') || currentUser?.role === 'admin'
+      ? [{ to: '/admin/permissions', label: '权限管理', icon: ShieldCheck }]
+      : []),
+    ...(ability.can('manage', 'Settings') || currentUser?.role === 'admin'
+      ? [{ to: '/admin/settings', label: '系统设置', icon: Settings }]
       : []),
   ];
 
