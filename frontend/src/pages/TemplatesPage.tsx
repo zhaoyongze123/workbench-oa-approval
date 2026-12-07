@@ -271,7 +271,7 @@ export function TemplatesPage() {
     onError: (err) => setStatusMsg(`发布失败：${err.message}`),
   });
 
-  let previewSchema: RJSFSchema = { type: 'object' };
+  let previewSchema: RJSFSchema;
   try {
     previewSchema = currentSchema() as RJSFSchema;
   } catch {

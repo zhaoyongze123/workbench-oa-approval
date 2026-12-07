@@ -2,43 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main, 'feat/**']
+    branches: [main, 'feat/**', 'chore/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'feat/**']
 
 jobs:
-  backend-and-app:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run build
-      - run: npm test
-      - run: node scripts/export-contract.mjs --output /tmp/oa-contract.json
-      - run: node scripts/build-app-zip.mjs --output /tmp/OA_Approval_app_v1.0.0.zip
-
-  frontend-and-e2e:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - name: Build frontend
-        working-directory: frontend
-        run: |
-          npm ci
-          npm run typecheck
-          npm run build
-      - name: Install Playwright & run E2E
-        run: |
-          npx playwright install chromium
-          npx playwright test
+  source-checks:
+    uses: ./.github/workflows/source-checks.yml

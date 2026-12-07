@@ -1,0 +1,44 @@
+name: Source Checks
+
+on:
+  workflow_call:
+
+jobs:
+  backend-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - run: node scripts/export-contract.mjs --output /tmp/oa-contract.json
+      - run: node scripts/build-app-zip.mjs --output /tmp/OA_Approval_app_v1.0.0.zip
+
+  frontend-and-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Frontend lint, design gate, typecheck & build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint:code
+          npm run lint:design
+          npm run typecheck
+          npm run build
+      - name: Install Playwright & run E2E
+        run: |
+          npx playwright install chromium
+          npx playwright test
