@@ -1,9 +1,8 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   CheckCircle2,
-  GitBranch,
   History,
   Rocket,
   Save,
@@ -33,6 +32,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { api, type AdminTemplate } from '@/lib/api';
 import { FormStudio } from '@/studio/form/FormStudio';
+
+const WorkflowStudio = lazy(() => import('@/studio/workflow/WorkflowStudio'));
 
 const CATEGORY_OPTIONS = [
   '考勤休假',
@@ -92,7 +93,7 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
   const [uiSchema, setUiSchema] = useState<Record<string, unknown>>(
     () => template.uiSchema ?? {},
   );
-  const [flowConfig] = useState<AdminTemplate['flowConfig']>(
+  const [flowConfig, setFlowConfig] = useState<AdminTemplate['flowConfig']>(
     () => template.flowConfig,
   );
   const [notice, setNotice] = useState<string | null>(null);
@@ -149,13 +150,6 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
       setError(err instanceof Error ? err.message : '发布失败');
     },
   });
-
-  const flowNodeCount =
-    'schemaVersion' in flowConfig && flowConfig.schemaVersion === 2
-      ? flowConfig.nodes.length
-      : 'stages' in flowConfig
-        ? flowConfig.stages.length
-        : 0;
 
   return (
     <div className="flex h-[calc(100vh-3.5rem)] flex-col bg-background">
@@ -244,25 +238,21 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
             />
           </TabsContent>
 
-          <TabsContent value="flow" className="mt-0 flex-1 overflow-y-auto">
-            <div className="mx-auto max-w-2xl py-8">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <GitBranch className="h-4 w-4" />
-                    可视化流程工作台（{flowNodeCount} 个顶层节点）
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3 text-sm text-muted-foreground">
-                  <p>
-                    当前模板的流程定义已保留并支持 v2 条件分支、并行网关、办理节点与抄送节点。
-                  </p>
-                  <pre className="max-h-80 overflow-auto rounded-md border bg-muted/30 p-3 text-xs text-foreground">
-                    {JSON.stringify(flowConfig, null, 2)}
-                  </pre>
-                </CardContent>
-              </Card>
-            </div>
+          <TabsContent value="flow" className="mt-0 flex flex-1 overflow-hidden">
+            <Suspense
+              fallback={
+                <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+                  正在加载流程设计器...
+                </div>
+              }
+            >
+              <WorkflowStudio
+                key={template.id}
+                flowConfig={flowConfig}
+                formSchema={formSchema}
+                onChange={(nextFlow) => setFlowConfig(nextFlow)}
+              />
+            </Suspense>
           </TabsContent>
 
           <TabsContent value="settings" className="mt-0 flex-1 overflow-y-auto">

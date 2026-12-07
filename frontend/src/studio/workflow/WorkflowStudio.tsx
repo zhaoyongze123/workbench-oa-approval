@@ -1,0 +1,234 @@
+import 'reflect-metadata';
+import '@flowgram.ai/fixed-layout-editor/index.css';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  EditorRenderer,
+  FixedLayoutEditorProvider,
+  FlowLayoutDefault,
+  FlowNodeSplitType,
+  FlowRendererKey,
+  HistoryService,
+  useClientContext,
+  usePlaygroundTools,
+  type FixedLayoutPluginContext,
+  type FlowNodeEntity,
+  type FlowNodeRegistry,
+} from '@flowgram.ai/fixed-layout-editor';
+import { Redo2, RotateCcw, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import type { AdminTemplate, FlowDefinitionV2 } from '@/lib/api';
+import {
+  fromFlowGramDocument,
+  normalizeToFlowV2,
+  toFlowGramDocument,
+  type CanvasNodeData,
+  type OaCanvasNodeKind,
+} from './flowgram-adapter';
+import { InlineNodeAdder } from './InlineNodeAdder';
+import { NodeConfigDrawer } from './NodeConfigDrawer';
+import { OaNodeCard } from './OaNodeCard';
+import { WorkflowStudioContext } from './workflow-context';
+
+const NODE_REGISTRIES: FlowNodeRegistry[] = [
+  {
+    type: 'start',
+    meta: { isStart: true, selectable: false, copyDisable: true },
+  },
+  {
+    type: 'end',
+    meta: { isNodeEnd: true, selectable: false, copyDisable: true },
+  },
+  { type: 'approval', meta: { defaultExpanded: true } },
+  { type: 'handling', meta: { defaultExpanded: true } },
+  { type: 'cc', meta: { defaultExpanded: true } },
+  {
+    type: 'condition_split',
+    extend: FlowNodeSplitType.DYNAMIC_SPLIT,
+    meta: { defaultExpanded: true },
+  },
+  { type: 'condition_branch', extend: 'block' },
+  {
+    type: 'parallel_split',
+    extend: FlowNodeSplitType.STATIC_SPLIT,
+    meta: { defaultExpanded: true },
+  },
+  { type: 'parallel_branch', extend: 'block' },
+];
+
+function StudioToolbar({ onChanged }: { onChanged: () => void }) {
+  const ctx = useClientContext();
+  const tools = usePlaygroundTools();
+  const history = ctx.get(HistoryService);
+
+  return (
+    <div className="flex items-center justify-between border-b bg-background px-4 py-2">
+      <div className="flex items-center gap-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 gap-1 px-2 text-xs"
+          onClick={() => {
+            void history.undo();
+            onChanged();
+          }}
+        >
+          <Undo2 className="h-3.5 w-3.5" />
+          撤销
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 gap-1 px-2 text-xs"
+          onClick={() => {
+            void history.redo();
+            onChanged();
+          }}
+        >
+          <Redo2 className="h-3.5 w-3.5" />
+          重做
+        </Button>
+      </div>
+
+      <div className="flex items-center gap-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 w-7 p-0"
+          aria-label="缩小画布"
+          onClick={() => tools.zoomout()}
+        >
+          <ZoomOut className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 w-7 p-0"
+          aria-label="放大画布"
+          onClick={() => tools.zoomin()}
+        >
+          <ZoomIn className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1 px-2 text-xs"
+          onClick={() => tools.fitView()}
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          居中适配
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+interface WorkflowStudioProps {
+  flowConfig: AdminTemplate['flowConfig'];
+  formSchema: Record<string, unknown>;
+  onChange: (nextFlow: FlowDefinitionV2) => void;
+}
+
+export function WorkflowStudio({
+  flowConfig,
+  formSchema,
+  onChange,
+}: WorkflowStudioProps) {
+  const editorRef = useRef<FixedLayoutPluginContext | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedKind, setSelectedKind] = useState<OaCanvasNodeKind | null>(
+    null,
+  );
+  const [selectedData, setSelectedData] =
+    useState<Partial<CanvasNodeData> | null>(null);
+
+  const syncFromEditor = useCallback(() => {
+    if (!editorRef.current) return;
+    const fgJson = editorRef.current.document.toJSON();
+    onChange(fromFlowGramDocument(fgJson));
+  }, [onChange]);
+
+  const handleSelectNode = useCallback((node: FlowNodeEntity) => {
+    setSelectedNodeId(node.id);
+    setSelectedKind((node.flowNodeType as OaCanvasNodeKind) || 'approval');
+    setSelectedData((node.toJSON().data as Partial<CanvasNodeData>) ?? {});
+  }, []);
+
+  const updateSelectedField = useCallback(
+    <K extends keyof CanvasNodeData>(key: K, val: CanvasNodeData[K]) => {
+      if (!selectedNodeId || !editorRef.current) return;
+      const node = editorRef.current.document.getNode(selectedNodeId);
+      if (!node) return;
+      setSelectedData((prev) => ({ ...(prev ?? {}), [key]: val }));
+      editorRef.current.operation.setFormValue(node, key, val);
+      syncFromEditor();
+    },
+    [selectedNodeId, syncFromEditor],
+  );
+
+  const initialData = useMemo(
+    () => toFlowGramDocument(normalizeToFlowV2(flowConfig)),
+    // Initialize editor once per mount; key prop on WorkflowStudio resets when switching templates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const materials = useMemo(
+    () => ({
+      renderDefaultNode: OaNodeCard,
+      components: {
+        [FlowRendererKey.ADDER]: InlineNodeAdder,
+        [FlowRendererKey.DRAG_NODE]: () => null,
+        [FlowRendererKey.BRANCH_ADDER]: () => null,
+        [FlowRendererKey.DRAGGABLE_ADDER]: () => null,
+        [FlowRendererKey.DRAG_HIGHLIGHT_ADDER]: () => null,
+        [FlowRendererKey.COLLAPSE]: () => null,
+      },
+    }),
+    [],
+  );
+
+  const contextValue = useMemo(
+    () => ({
+      selectedId: selectedNodeId,
+      onSelect: handleSelectNode,
+      onChanged: syncFromEditor,
+    }),
+    [selectedNodeId, handleSelectNode, syncFromEditor],
+  );
+
+  return (
+    <WorkflowStudioContext.Provider value={contextValue}>
+      <FixedLayoutEditorProvider
+        ref={editorRef}
+        initialData={initialData}
+        defaultLayout={FlowLayoutDefault.VERTICAL_FIXED_LAYOUT}
+        history={{ enable: true }}
+        nodeRegistries={NODE_REGISTRIES}
+        materials={materials}
+      >
+        <div className="flex min-h-[640px] flex-1 overflow-hidden rounded-lg border bg-background">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <StudioToolbar onChanged={syncFromEditor} />
+            <div className="relative flex-1 bg-muted/25">
+              <EditorRenderer />
+            </div>
+          </div>
+          <NodeConfigDrawer
+            nodeId={selectedNodeId}
+            nodeKind={selectedKind}
+            data={selectedData}
+            formSchema={formSchema}
+            onUpdateField={updateSelectedField}
+          />
+        </div>
+      </FixedLayoutEditorProvider>
+    </WorkflowStudioContext.Provider>
+  );
+}
+
+export default WorkflowStudio;
