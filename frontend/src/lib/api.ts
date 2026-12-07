@@ -340,6 +340,67 @@ export interface AnalyticsDashboardResponse {
   } | null;
 }
 
+export interface SystemSettingsBundle {
+  general: {
+    appName: string;
+    locale: string;
+    timezone: string;
+  };
+  approval: {
+    defaultEmptyPolicy: 'admin' | 'auto_pass';
+    allowWithdraw: boolean;
+    requireRejectComment: boolean;
+  };
+  notification: {
+    reminderEnabled: boolean;
+    reminderCooldownHours: number;
+    inAppEnabled: boolean;
+  };
+  file: {
+    maxSizeMb: number;
+    orphanRetentionHours: number;
+  };
+  data: {
+    backupRetentionDays: number;
+    lastBackupAt: string | null;
+  };
+  security: {
+    auditRetentionDays: number;
+    strictLaunchPolicy: boolean;
+  };
+}
+
+export interface GlobalAuditLogItem {
+  id: string;
+  actorId: string;
+  actorName: string | null;
+  targetType: string;
+  targetId: string;
+  action: string;
+  beforeJson: string;
+  afterJson: string;
+  createdAt: string;
+}
+
+export interface SystemStatusResponse {
+  status: string;
+  version: string;
+  nodeVersion: string;
+  uptimeSeconds: number;
+  workbench: {
+    applicationId: string;
+    devAuthEnabled: boolean;
+    lastSyncedAt: string | null;
+    registeredScopes: string[];
+  };
+  counts: {
+    users: number;
+    templates: number;
+    instances: number;
+    attachments: number;
+  };
+}
+
 export interface TemplateVersionSummary {
   id: string;
   templateId: string;
@@ -523,6 +584,41 @@ export const api = {
       `/api/admin/analytics?${qs.toString()}`,
     );
   },
+  getSettings: () => request<SystemSettingsBundle>('/api/admin/settings'),
+  updateSettingsCategory: (
+    category: keyof SystemSettingsBundle,
+    patch: Record<string, unknown>,
+  ) =>
+    request<SystemSettingsBundle>(`/api/admin/settings/${category}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+  backupDatabase: () =>
+    request<{ filename: string; sizeBytes: number; createdAt: string }>(
+      '/api/admin/settings/backup',
+      { method: 'POST' },
+    ),
+  listAuditLogs: (params: {
+    search?: string;
+    targetType?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.search?.trim()) qs.set('search', params.search.trim());
+    if (params.targetType && params.targetType !== 'all') {
+      qs.set('targetType', params.targetType);
+    }
+    if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params.offset !== undefined) qs.set('offset', String(params.offset));
+    return request<{
+      items: GlobalAuditLogItem[];
+      total: number;
+      limit: number;
+      offset: number;
+    }>(`/api/admin/audit-logs?${qs.toString()}`);
+  },
+  getSystemStatus: () => request<SystemStatusResponse>('/api/admin/system/status'),
   publishTemplate: (templateId: string) =>
     request<{ id: string; versionNo: number }>(
       `/api/templates/${templateId}/publish`,
