@@ -1,9 +1,11 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { WidgetProps } from '@rjsf/utils';
-import { FileText, Paperclip, Trash2 } from 'lucide-react';
+import { Download, FileText, Paperclip, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { api } from '@/lib/api';
 
 export interface AttachmentMeta {
+  id?: string;
   name: string;
   size: number;
   type: string;
@@ -28,23 +30,36 @@ function formatBytes(bytes: number): string {
 export function AttachmentWidget(props: WidgetProps) {
   const { id, value, disabled, readonly, onChange } = props;
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const files = normalizeAttachments(value);
   const isDisabled = Boolean(disabled || readonly);
 
-  const handleFiles = (fileList: FileList | null) => {
+  const handleFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
-    const added: AttachmentMeta[] = Array.from(fileList).map((f) => ({
-      name: f.name,
-      size: f.size,
-      type: f.type || 'application/octet-stream',
-    }));
-    const next = [...files, ...added];
-    onChange(next);
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const uploaded: AttachmentMeta[] = [];
+      for (const f of Array.from(fileList)) {
+        const meta = await api.uploadAttachment(f);
+        uploaded.push(meta);
+      }
+      onChange([...files, ...uploaded]);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : '附件上传失败');
+    } finally {
+      setUploading(false);
+    }
   };
 
-  const removeAt = (idx: number) => {
+  const removeAt = async (idx: number) => {
+    const target = files[idx];
     const next = files.filter((_, i) => i !== idx);
     onChange(next.length > 0 ? next : undefined);
+    if (target?.id) {
+      await api.deleteAttachment(target.id).catch(() => undefined);
+    }
   };
 
   return (
@@ -58,7 +73,7 @@ export function AttachmentWidget(props: WidgetProps) {
             multiple
             className="hidden"
             onChange={(e) => {
-              handleFiles(e.target.files);
+              void handleFiles(e.target.files);
               e.target.value = '';
             }}
           />
@@ -66,23 +81,28 @@ export function AttachmentWidget(props: WidgetProps) {
             type="button"
             variant="outline"
             size="sm"
+            disabled={uploading}
             onClick={() => inputRef.current?.click()}
             className="gap-1.5"
           >
             <Paperclip className="h-3.5 w-3.5" />
-            添加附件
+            {uploading ? '上传中...' : '添加附件'}
           </Button>
           <span className="text-xs text-muted-foreground">
-            支持多文件上传（记录文件元信息）
+            支持 PDF/图片/Office 文档（最大 10MB）
           </span>
         </div>
+      )}
+
+      {uploadError && (
+        <p className="text-xs text-destructive">{uploadError}</p>
       )}
 
       {files.length > 0 ? (
         <div className="divide-y rounded-md border bg-muted/20">
           {files.map((file, idx) => (
             <div
-              key={`${file.name}-${idx}`}
+              key={`${file.id ?? file.name}-${idx}`}
               className="flex items-center justify-between px-3 py-2 text-xs"
             >
               <div className="flex min-w-0 items-center gap-2">
@@ -92,17 +112,30 @@ export function AttachmentWidget(props: WidgetProps) {
                   {formatBytes(file.size)}
                 </span>
               </div>
-              {!isDisabled && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
-                  onClick={() => removeAt(idx)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              )}
+              <div className="flex items-center gap-1">
+                {file.id && (
+                  <a
+                    href={`/api/attachments/${file.id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                    title="下载附件"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                  </a>
+                )}
+                {!isDisabled && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
+                    onClick={() => void removeAt(idx)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+              </div>
             </div>
           ))}
         </div>

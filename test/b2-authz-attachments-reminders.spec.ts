@@ -1,0 +1,237 @@
+import fs from 'node:fs';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { eq } from 'drizzle-orm';
+import { describe, expect, it } from 'vitest';
+import { AppModule } from '../src/app.module.js';
+import { ApprovalService } from '../src/approval/approval.service.js';
+import { TemplateService } from '../src/approval/template.service.js';
+import { AttachmentService } from '../src/attachment/attachment.service.js';
+import { createDatabase } from '../src/db/database.js';
+import { approvalTasks, attachments, notifications } from '../src/db/schema.js';
+import { ReminderService } from '../src/scheduler/reminder.service.js';
+import { UserAdminService } from '../src/users/user-admin.service.js';
+import { UserService } from '../src/workbench/user.service.js';
+
+describe('B2: Launch Policy, List/Post-Completion Masking, Attachments & Reminders', () => {
+  it('enforces template launchPolicy, masks hidden fields in list & post-completion getInstance, handles attachments, and sends idempotent reminders', async () => {
+    const dbCtx = createDatabase(':memory:');
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        AppModule.register({
+          workbench: {
+            url: 'http://127.0.0.1:9999',
+            audience: 'oa',
+            allowInsecureLocalhost: true,
+          },
+          applicationId: '101',
+          dbContext: dbCtx,
+        }),
+      ],
+    }).compile();
+
+    const users = moduleRef.get(UserService);
+    const userAdmin = moduleRef.get(UserAdminService);
+    const templates = moduleRef.get(TemplateService);
+    const approvals = moduleRef.get(ApprovalService);
+    const attachmentService = moduleRef.get(AttachmentService);
+    const reminderService = moduleRef.get(ReminderService);
+
+    const admin = users.upsertLocalUser({
+      id: 'u_admin',
+      workbenchUserId: 'wb_admin',
+      displayName: '管理员',
+      role: 'admin',
+    });
+    const allowedUser = users.upsertLocalUser({
+      id: 'u_allowed',
+      workbenchUserId: 'wb_allowed',
+      displayName: '授权员工',
+      role: 'member',
+    });
+    const blockedUser = users.upsertLocalUser({
+      id: 'u_blocked',
+      workbenchUserId: 'wb_blocked',
+      displayName: '未授权员工',
+      role: 'member',
+    });
+    const approver = users.upsertLocalUser({
+      id: 'u_approver',
+      workbenchUserId: 'wb_approver',
+      displayName: '审批人',
+      role: 'member',
+    });
+    const outsider = users.upsertLocalUser({
+      id: 'u_outsider',
+      workbenchUserId: 'wb_outsider',
+      displayName: '无关人员',
+      role: 'member',
+    });
+
+    const grp = userAdmin.createUserGroup(admin.id, {
+      name: '特定发起组',
+      memberIds: [allowedUser.id],
+    });
+
+    // Create v2 template with hidden field `salarySecret` for approver stage
+    const tpl = templates.saveDraft(admin.role, {
+      code: 'b2_secret_tpl',
+      name: '带隐藏字段与发起权限的模板',
+      formSchema: {
+        type: 'object',
+        required: ['title', 'salarySecret'],
+        properties: {
+          title: { type: 'string', title: '标题' },
+          salarySecret: { type: 'string', title: '薪资机密' },
+          files: { type: 'array', title: '附件' },
+        },
+      },
+      flowDefinition: {
+        schemaVersion: 2,
+        nodes: [
+          { id: 'start_0', kind: 'start', data: { title: '发起' } },
+          {
+            id: 'stage_1',
+            kind: 'approval',
+            data: {
+              title: '审批',
+              assigneeType: 'users',
+              assigneeIds: [approver.id],
+              mode: 'any',
+              timeoutHours: 1,
+              fieldPermissions: {
+                title: 'readonly',
+                salarySecret: 'hidden',
+              },
+            },
+          },
+          { id: 'end_0', kind: 'end', data: { title: '结束' } },
+        ],
+      },
+    });
+    await templates.publishTemplate(admin.role, tpl.id);
+    templates.setLaunchPolicy(admin.role, tpl.id, {
+      mode: 'restricted',
+      allowedGroupIds: [grp.id],
+    });
+
+    // 1. Launch policy filtering & enforcement
+    expect(
+      templates.listPublishedTemplates(blockedUser.id, blockedUser.role).length,
+    ).toBe(0);
+    expect(
+      templates.listPublishedTemplates(allowedUser.id, allowedUser.role).length,
+    ).toBe(1);
+
+    await expect(
+      approvals.createInstance(blockedUser.id, {
+        templateId: tpl.id,
+        formData: { title: '越权申请', salarySecret: '99999' },
+        channel: 'web',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    // 2. Attachment upload validation & linking
+    expect(() =>
+      attachmentService.saveUploadedFile(allowedUser.id, {
+        originalname: 'malware.exe',
+        mimetype: 'application/octet-stream',
+        size: 100,
+        buffer: Buffer.from('MZ'),
+      }),
+    ).toThrow(BadRequestException);
+
+    const uploaded = attachmentService.saveUploadedFile(allowedUser.id, {
+      originalname: 'contract.pdf',
+      mimetype: 'application/pdf',
+      size: 12,
+      buffer: Buffer.from('%PDF-1.4-ok!'),
+    });
+    expect(uploaded.id).toBeTruthy();
+
+    const created = await approvals.createInstance(allowedUser.id, {
+      templateId: tpl.id,
+      formData: {
+        title: '合规申请',
+        salarySecret: 'TOP_SECRET_888',
+        files: [uploaded],
+      },
+      channel: 'web',
+    });
+
+    // Attachment is now linked & authorized for approver, forbidden for outsider
+    const dl = attachmentService.getAuthorizedAttachment(
+      approver.id,
+      approver.role,
+      uploaded.id,
+    );
+    expect(fs.existsSync(dl.filePath)).toBe(true);
+    expect(() =>
+      attachmentService.getAuthorizedAttachment(
+        outsider.id,
+        outsider.role,
+        uploaded.id,
+      ),
+    ).toThrow(ForbiddenException);
+
+    // 3. List masking (Constraint #4): approver must NOT see salarySecret in listInstances
+    const listForApprover = approvals.listInstances(approver.id, {
+      scope: 'todo',
+    });
+    expect(listForApprover.items.length).toBe(1);
+    expect(listForApprover.items[0].formData.salarySecret).toBeUndefined();
+    expect(listForApprover.items[0].formData.title).toBe('合规申请');
+
+    // 4. Overdue Reminder idempotency
+    const taskRow = created.tasks[0];
+    const pastDue = new Date(Date.now() - 60_000).toISOString();
+    dbCtx.db
+      .update(approvalTasks)
+      .set({ dueAt: pastDue })
+      .where(eq(approvalTasks.id, taskRow.id))
+      .run();
+
+    const sent1 = reminderService.scanAndSendOverdueReminders();
+    const sent2 = reminderService.scanAndSendOverdueReminders();
+    expect(sent1).toBe(1);
+    expect(sent2).toBe(0); // Cooldown + dedupeKey prevent duplicates
+    const reminderNotifs = dbCtx.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.type, 'task_overdue_reminder'))
+      .all();
+    expect(reminderNotifs.length).toBe(1);
+
+    // 5. Post-completion field masking (Constraint #4)
+    await approvals.decideTask(approver.id, {
+      instanceId: created.instance.id,
+      taskId: taskRow.id,
+      decision: 'approved',
+      comment: '通过',
+    });
+    const postCompletion = approvals.getInstance(
+      approver.id,
+      created.instance.id,
+    );
+    expect(postCompletion.instance.status).toBe('approved');
+    expect(postCompletion.instance.formData.salarySecret).toBeUndefined();
+
+    // 6. Orphan attachment cleanup
+    const orphan = attachmentService.saveUploadedFile(allowedUser.id, {
+      originalname: 'orphan.txt',
+      mimetype: 'text/plain',
+      size: 5,
+      buffer: Buffer.from('hello'),
+    });
+    dbCtx.db
+      .update(attachments)
+      .set({ createdAt: '2020-01-01T00:00:00.000Z' })
+      .where(eq(attachments.id, orphan.id))
+      .run();
+    const cleaned = attachmentService.cleanupOrphanedAttachments(1000);
+    expect(cleaned).toBe(1);
+
+    // Clean up test file
+    attachmentService.deleteAttachment(admin.id, admin.role, uploaded.id);
+  });
+});

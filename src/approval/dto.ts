@@ -54,6 +54,7 @@ export interface TemplateRow {
   description: string;
   category: string;
   enabled: number;
+  launchPolicyJson?: string | null;
   status: string;
   draftFormSchemaJson: string;
   draftUiSchemaJson: string;
@@ -113,6 +114,26 @@ export function toInstanceDetailDto(
   };
 }
 
+export interface TemplateLaunchPolicy {
+  mode: 'all' | 'restricted';
+  allowedUserIds?: string[];
+  allowedGroupIds?: string[];
+}
+
+export function parseLaunchPolicy(raw: string | null | undefined): TemplateLaunchPolicy {
+  if (!raw) return { mode: 'all' };
+  try {
+    const parsed = JSON.parse(raw) as Partial<TemplateLaunchPolicy>;
+    return {
+      mode: parsed.mode === 'restricted' ? 'restricted' : 'all',
+      allowedUserIds: Array.isArray(parsed.allowedUserIds) ? parsed.allowedUserIds : [],
+      allowedGroupIds: Array.isArray(parsed.allowedGroupIds) ? parsed.allowedGroupIds : [],
+    };
+  } catch {
+    return { mode: 'all' };
+  }
+}
+
 export function toTemplateDto(row: TemplateRow) {
   const flowConfig = JSON.parse(row.draftFlowConfigJson) as Record<string, unknown> & {
     draftName?: string;
@@ -126,6 +147,7 @@ export function toTemplateDto(row: TemplateRow) {
     description: flowConfig.draftDescription ?? row.description,
     category: flowConfig.draftCategory ?? row.category ?? '通用',
     enabled: row.enabled === 1,
+    launchPolicy: parseLaunchPolicy(row.launchPolicyJson),
     status: row.status,
     formSchema: JSON.parse(row.draftFormSchemaJson) as Record<string, unknown>,
     uiSchema: JSON.parse(row.draftUiSchemaJson || '{}') as Record<string, unknown>,
@@ -149,6 +171,7 @@ export function toPublishedTemplateDto(
     description: row.description,
     category: row.category ?? '通用',
     enabled: row.enabled === 1,
+    launchPolicy: parseLaunchPolicy(row.launchPolicyJson),
     status: row.status,
     versionNo: version.versionNo,
     latestVersionNo: row.latestVersionNo,
