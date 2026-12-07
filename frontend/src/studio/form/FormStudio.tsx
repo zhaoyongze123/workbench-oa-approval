@@ -169,7 +169,7 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div className="flex min-h-[640px] flex-1 overflow-hidden rounded-lg border bg-background">
+      <div className="flex min-h-0 flex-1 overflow-hidden rounded-lg border bg-background">
         <ControlPalette onAddControl={(t) => handleAddControl(t)} />
         <FormCanvas
           controls={parsed.controls}

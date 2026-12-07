@@ -17,7 +17,7 @@ Pages (`src/pages/*`) and feature components (`src/components/*`) MUST compose t
 | Confirm modal | `ConfirmDialog` | `window.confirm()` / `window.alert()` |
 
 ## 2. Domain Composite Components
-- `AppShell` (`frontend/src/components/AppShell.tsx`): Collapsible sidebar navigation, sticky top bar with breadcrumb/role switcher, responsive mobile drawer.
+- `AppShell` (`frontend/src/components/AppShell.tsx`): Collapsible sidebar navigation, `h-14 shrink-0` top bar with breadcrumb/role switcher, and dual layout mode (`Content Layout` with `max-w-6xl` single scroll vs `Workspace Layout` with `h-dvh` + `min-h-0` + independent panel scroll).
 - `InstanceDetailSheet` (`frontend/src/components/InstanceDetailSheet.tsx`): Approval detail drawer with form data summary, vertical approval timeline, and `同意` / `驳回` / `转交` / `撤回` actions.
 - `StatusBadge` (`frontend/src/components/StatusBadge.tsx`): Unified status badge mapping (`pending`, `approved`, `rejected`, `withdrawn`, `active`, `draft`).
 

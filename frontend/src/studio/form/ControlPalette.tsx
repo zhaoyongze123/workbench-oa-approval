@@ -90,7 +90,7 @@ const CATEGORIES: OaControlCategory[] = ['basic', 'business', 'layout'];
 
 export function ControlPalette({ onAddControl }: ControlPaletteProps) {
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r bg-background">
+    <aside className="flex min-h-0 w-60 shrink-0 flex-col border-r bg-background">
       <div className="border-b px-4 py-3">
         <div className="text-xs font-semibold tracking-wide text-foreground">
           控件库

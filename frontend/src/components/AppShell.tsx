@@ -52,7 +52,12 @@ export function AppShell() {
 
   const currentUser = meQuery.data?.user;
   const unreadCount = unreadQuery.data?.notifications.length ?? 0;
-  const pageTitle = ROUTE_TITLES[location.pathname] ?? 'OA 审批';
+  const isWorkspaceRoute = /^\/templates\/[^/]+\/studio\/?$/.test(
+    location.pathname,
+  );
+  const pageTitle = isWorkspaceRoute
+    ? '模板工作台'
+    : (ROUTE_TITLES[location.pathname] ?? 'OA 审批');
 
   const navItems = [
     { to: '/', label: '审批工作台', icon: Inbox, end: true },
@@ -82,16 +87,16 @@ export function AppShell() {
   };
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
+    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
       <aside
         className={cn(
-          'flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-all duration-200',
+          'flex h-full shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-all duration-200',
           collapsed ? 'w-16' : 'w-60',
         )}
       >
         <div
           className={cn(
-            'flex h-14 items-center border-b border-sidebar-border px-3.5',
+            'flex h-14 shrink-0 items-center border-b border-sidebar-border px-3.5',
             collapsed ? 'justify-center' : 'gap-2.5',
           )}
         >
@@ -103,7 +108,7 @@ export function AppShell() {
           )}
         </div>
 
-        <nav className="flex-1 space-y-1 p-2.5">
+        <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2.5">
           {navItems.map((item) => (
             <NavLink
               key={item.to}
@@ -139,7 +144,7 @@ export function AppShell() {
           ))}
         </nav>
 
-        <div className="border-t border-sidebar-border p-3 space-y-2.5">
+        <div className="shrink-0 border-t border-sidebar-border p-3 space-y-2.5">
           <div
             className={cn(
               'flex items-center gap-2.5 rounded-md px-1.5 py-1',
@@ -191,8 +196,8 @@ export function AppShell() {
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-background/95 px-6 backdrop-blur">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-background/95 px-6 backdrop-blur">
           <div className="flex items-center gap-3">
             <Button
               variant="ghost"
@@ -229,11 +234,23 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="flex-1 overflow-auto">
-          <div className="mx-auto max-w-6xl p-6">
+        {isWorkspaceRoute ? (
+          <main
+            data-layout="workspace"
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
             <Outlet />
-          </div>
-        </main>
+          </main>
+        ) : (
+          <main
+            data-layout="content"
+            className="min-h-0 flex-1 overflow-y-auto"
+          >
+            <div className="mx-auto max-w-6xl p-6">
+              <Outlet />
+            </div>
+          </main>
+        )}
       </div>
     </div>
   );

@@ -44,7 +44,7 @@ export function FieldInspector({
 
   if (!selected) {
     return (
-      <aside className="flex w-80 shrink-0 flex-col border-l bg-background">
+      <aside className="flex min-h-0 w-80 shrink-0 flex-col border-l bg-background">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <span className="text-xs font-semibold tracking-wide">属性配置</span>
           <SchemaJsonDrawer formSchema={formSchema} uiSchema={uiSchema} />
@@ -82,7 +82,7 @@ export function FieldInspector({
   };
 
   return (
-    <aside className="flex w-80 shrink-0 flex-col border-l bg-background">
+    <aside className="flex min-h-0 w-80 shrink-0 flex-col border-l bg-background">
       <div className="flex items-center justify-between border-b px-4 py-3">
         <div>
           <div className="text-xs font-semibold tracking-wide">属性配置</div>

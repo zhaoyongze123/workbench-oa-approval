@@ -211,10 +211,10 @@ export function WorkflowStudio({
         nodeRegistries={NODE_REGISTRIES}
         materials={materials}
       >
-        <div className="flex min-h-[640px] flex-1 overflow-hidden rounded-lg border bg-background">
-          <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 overflow-hidden rounded-lg border bg-background">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <StudioToolbar onChanged={syncFromEditor} />
-            <div className="relative flex-1 bg-muted/25">
+            <div className="relative min-h-0 flex-1 bg-muted/25">
               <EditorRenderer />
             </div>
           </div>
