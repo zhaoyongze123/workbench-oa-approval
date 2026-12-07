@@ -52,9 +52,9 @@ jobs:
         with:
           fetch-depth: 0
       - name: Secret scan (Gitleaks)
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/repo" zricethezav/gitleaks:latest \
+            detect --source="/repo" --redact --exit-code 1
       - name: OA custom guardrails (Semgrep)
         run: |
           docker run --rm -v "${{ github.workspace }}:/src" semgrep/semgrep \
