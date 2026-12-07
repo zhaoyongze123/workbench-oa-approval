@@ -22,6 +22,13 @@ import {
   FlowDefinitionSchema,
   type FlowDefinition,
 } from '../workflow/flow-compiler.js';
+import { compileFlowV2ToBpmn } from '../workflow/flow-compiler-v2.js';
+import {
+  FlowDefinitionV2Schema,
+  isFlowDefinitionV2,
+  type FlowDefinitionV2,
+  type FlowNodeV2,
+} from '../workflow/flow-model.js';
 import { ApprovalAccessPolicy } from './approval.policy.js';
 import { toPublishedTemplateDto, toTemplateDto } from './dto.js';
 
@@ -35,8 +42,27 @@ export interface SaveDraftTemplateInput {
   code: string;
   name: string;
   description?: string;
+  category?: string;
   formSchema: Record<string, unknown>;
-  flowDefinition: FlowDefinition;
+  uiSchema?: Record<string, unknown>;
+  flowDefinition: FlowDefinition | FlowDefinitionV2;
+}
+
+function collectV2UserAndRoleRefs(nodes: FlowNodeV2[]) {
+  const userIds: string[] = [];
+  const roles: string[] = [];
+  const stack = [...nodes];
+  while (stack.length > 0) {
+    const n = stack.pop()!;
+    if (n.data.assigneeType === 'users' && n.data.assigneeIds) {
+      userIds.push(...n.data.assigneeIds);
+    }
+    if (n.data.assigneeType === 'role' && n.data.assigneeRole) {
+      roles.push(n.data.assigneeRole);
+    }
+    if (n.branches) stack.push(...n.branches);
+  }
+  return { userIds: [...new Set(userIds)], roles: [...new Set(roles)] };
 }
 
 @Injectable()
@@ -54,6 +80,7 @@ export class TemplateService {
       (addFormatsModule as unknown as { default: typeof addFormatsModule.default })
         .default ?? addFormatsModule;
     this.ajv = new AjvCtor({ allErrors: true, useDefaults: true });
+    this.ajv.addKeyword('x-oa');
     addFormats(this.ajv);
   }
 
@@ -79,7 +106,9 @@ export class TemplateService {
   saveDraft(actorRole: string, input: SaveDraftTemplateInput) {
     this.policy.assertCanManageTemplate(actorRole);
     this.validateFormSchema(input.formSchema);
-    const parsedFlow = FlowDefinitionSchema.parse(input.flowDefinition);
+    const parsedFlow = isFlowDefinitionV2(input.flowDefinition)
+      ? FlowDefinitionV2Schema.parse(input.flowDefinition)
+      : FlowDefinitionSchema.parse(input.flowDefinition);
 
     const now = new Date().toISOString();
     const existing = this.dbCtx.db
@@ -89,10 +118,12 @@ export class TemplateService {
       .get();
 
     const draftFormSchema = JSON.stringify(input.formSchema);
+    const draftUiSchema = JSON.stringify(input.uiSchema ?? {});
     const draftFlowConfig = JSON.stringify({
       ...parsedFlow,
       draftName: input.name,
       draftDescription: input.description ?? existing?.description ?? '',
+      draftCategory: input.category ?? existing?.category ?? '通用',
     });
 
     if (existing) {
@@ -104,9 +135,11 @@ export class TemplateService {
             ? {
                 name: input.name,
                 description: input.description ?? existing.description,
+                category: input.category ?? existing.category,
               }
             : {}),
           draftFormSchemaJson: draftFormSchema,
+          draftUiSchemaJson: draftUiSchema,
           draftFlowConfigJson: draftFlowConfig,
           lockVersion: existing.lockVersion + 1,
           updatedAt: now,
@@ -124,8 +157,11 @@ export class TemplateService {
         code: input.code,
         name: input.name,
         description: input.description ?? '',
+        category: input.category ?? '通用',
+        enabled: 1,
         status: 'draft',
         draftFormSchemaJson: draftFormSchema,
+        draftUiSchemaJson: draftUiSchema,
         draftFlowConfigJson: draftFlowConfig,
         latestVersionNo: 0,
         createdAt: now,
@@ -159,28 +195,46 @@ export class TemplateService {
     >;
     this.validateFormSchema(formSchema);
 
-    const rawDraftFlow = JSON.parse(tpl.draftFlowConfigJson) as FlowDefinition & {
+    const rawDraftFlow = JSON.parse(tpl.draftFlowConfigJson) as Record<
+      string,
+      unknown
+    > & {
       draftName?: string;
       draftDescription?: string;
+      draftCategory?: string;
     };
-    const parsedFlow = FlowDefinitionSchema.parse(rawDraftFlow);
 
-    // 校验指定成员与角色审批人存在性
-    const allAssigneeIds = Array.from(
-      new Set(
-        parsedFlow.stages
-          .filter((s) => s.assigneeType === 'users')
-          .flatMap((s) => s.assigneeIds),
-      ),
-    );
-    if (allAssigneeIds.length > 0) {
+    const isV2 = isFlowDefinitionV2(rawDraftFlow);
+    const parsedV2 = isV2 ? FlowDefinitionV2Schema.parse(rawDraftFlow) : null;
+    const parsedV1 = !isV2 ? FlowDefinitionSchema.parse(rawDraftFlow) : null;
+
+    const refs = parsedV2
+      ? collectV2UserAndRoleRefs(parsedV2.nodes)
+      : {
+          userIds: Array.from(
+            new Set(
+              parsedV1!.stages
+                .filter((s) => s.assigneeType === 'users')
+                .flatMap((s) => s.assigneeIds),
+            ),
+          ),
+          roles: Array.from(
+            new Set(
+              parsedV1!.stages
+                .filter((s) => s.assigneeType === 'role' && s.assigneeRole)
+                .map((s) => s.assigneeRole!),
+            ),
+          ),
+        };
+
+    if (refs.userIds.length > 0) {
       const foundUsers = this.dbCtx.db
         .select({ id: users.id })
         .from(users)
-        .where(inArray(users.id, allAssigneeIds))
+        .where(inArray(users.id, refs.userIds))
         .all();
       const foundSet = new Set(foundUsers.map((u) => u.id));
-      const missing = allAssigneeIds.filter((id) => !foundSet.has(id));
+      const missing = refs.userIds.filter((id) => !foundSet.has(id));
       if (missing.length > 0) {
         throw new BadRequestException(
           `流程中引用的审批人不存在: ${missing.join(', ')}`,
@@ -188,14 +242,7 @@ export class TemplateService {
       }
     }
 
-    const requiredRoles = Array.from(
-      new Set(
-        parsedFlow.stages
-          .filter((s) => s.assigneeType === 'role' && s.assigneeRole)
-          .map((s) => s.assigneeRole!),
-      ),
-    );
-    for (const roleCode of requiredRoles) {
+    for (const roleCode of refs.roles) {
       const roleMembers = this.dbCtx.db
         .select({ id: users.id })
         .from(users)
@@ -206,8 +253,20 @@ export class TemplateService {
       }
     }
 
-    // 编译并经 bpmn-moddle 白名单校验
-    const { bpmnXml, flowRules } = compileFlowToBpmn(parsedFlow);
+    let bpmnXml: string;
+    let flowRulesPayload: Record<string, unknown>;
+    if (parsedV2) {
+      const compiled = compileFlowV2ToBpmn(parsedV2);
+      bpmnXml = compiled.bpmnXml;
+      flowRulesPayload = {
+        ...compiled.flowRules,
+        __ccRules: compiled.ccRules,
+      };
+    } else {
+      const compiled = compileFlowToBpmn(parsedV1!);
+      bpmnXml = compiled.bpmnXml;
+      flowRulesPayload = compiled.flowRules;
+    }
     await assertSafeBpmnXml(bpmnXml);
 
     const runTx = this.dbCtx.sqlite.transaction(() => {
@@ -226,6 +285,7 @@ export class TemplateService {
         .set({
           name: rawDraftFlow.draftName ?? latest.name,
           description: rawDraftFlow.draftDescription ?? latest.description,
+          category: rawDraftFlow.draftCategory ?? latest.category,
           status: 'published',
           latestVersionNo: nextVersionNo,
           lockVersion: targetLockVersion + 1,
@@ -250,7 +310,9 @@ export class TemplateService {
           templateId: latest.id,
           versionNo: nextVersionNo,
           formSchemaJson: latest.draftFormSchemaJson,
-          flowRulesJson: JSON.stringify(flowRules),
+          uiSchemaJson: latest.draftUiSchemaJson,
+          flowSchemaVersion: isV2 ? 2 : 1,
+          flowRulesJson: JSON.stringify(flowRulesPayload),
           bpmnXml,
           publishedAt: now,
         })
@@ -308,12 +370,17 @@ export class TemplateService {
     return this.listPublishedTemplates();
   }
 
-  /** 发起人与 Agent 仅能看到已发布模板及其已发布版本快照，彻底隔离未发布草稿 */
+  /** 发起人与 Agent 仅能看到已启用且已发布模板及其已发布版本快照，彻底隔离未发布草稿 */
   listPublishedTemplates() {
     const publishedRows = this.dbCtx.db
       .select()
       .from(approvalTemplates)
-      .where(eq(approvalTemplates.status, 'published'))
+      .where(
+        and(
+          eq(approvalTemplates.status, 'published'),
+          eq(approvalTemplates.enabled, 1),
+        ),
+      )
       .all();
 
     return publishedRows.flatMap((tpl) => {
@@ -360,10 +427,39 @@ export class TemplateService {
           versionNo: v.versionNo,
           publishedAt: v.publishedAt,
           fieldCount: Object.keys(schema.properties ?? {}).length,
-          stageCount: Object.keys(rules).length,
+          stageCount: Object.keys(rules).filter((k) => !k.startsWith('__')).length,
           formSchema: schema,
+          uiSchema: JSON.parse(v.uiSchemaJson || '{}') as Record<string, unknown>,
+          flowSchemaVersion: v.flowSchemaVersion ?? 1,
           flowRules: rules,
         };
       });
+  }
+
+  setTemplateEnabled(actorRole: string, templateId: string, enabled: boolean) {
+    this.policy.assertCanManageTemplate(actorRole);
+    this.getTemplateById(templateId);
+    this.dbCtx.db
+      .update(approvalTemplates)
+      .set({ enabled: enabled ? 1 : 0, updatedAt: new Date().toISOString() })
+      .where(eq(approvalTemplates.id, templateId))
+      .run();
+    return this.getTemplateById(templateId);
+  }
+
+  duplicateTemplate(actorRole: string, templateId: string) {
+    this.policy.assertCanManageTemplate(actorRole);
+    const tpl = this.getTemplateById(templateId);
+    const suffix = randomUUID().slice(0, 6);
+    const flowDef = tpl.flowConfig as unknown as FlowDefinition | FlowDefinitionV2;
+    return this.saveDraft(actorRole, {
+      code: `${tpl.code}_copy_${suffix}`,
+      name: `${tpl.name}（副本）`,
+      description: tpl.description,
+      category: tpl.category,
+      formSchema: tpl.formSchema,
+      uiSchema: tpl.uiSchema,
+      flowDefinition: flowDef,
+    });
   }
 }

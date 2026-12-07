@@ -1,0 +1,229 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
+import type { DatabaseContext } from '../db/database.js';
+import { users } from '../db/schema.js';
+import type {
+  ApproverAssigneeType,
+  CompiledCcRuleV2,
+  CompiledStageRuleV2,
+  EmptyApproverPolicy,
+} from '../workflow/flow-model.js';
+import { DB_CONTEXT } from './template.service.js';
+
+export interface ResolveApproversInput {
+  rule: Pick<
+    CompiledStageRuleV2,
+    | 'nodeId'
+    | 'assigneeType'
+    | 'assigneeIds'
+    | 'assigneeRole'
+    | 'managerLevel'
+    | 'formFieldKey'
+    | 'emptyApproverPolicy'
+    | 'fallbackUserId'
+    | 'duplicatePolicy'
+  >;
+  requesterId: string;
+  formData: Record<string, unknown>;
+  selectedApprovers?: Record<string, string[]>;
+  priorApprovedUserIds: Set<string>;
+}
+
+export interface ResolveApproversResult {
+  assigneeIds: string[];
+  autoPassedReason?: 'empty_approver_auto_pass' | 'duplicate_approver_auto_pass';
+}
+
+@Injectable()
+export class ApproverResolver {
+  constructor(@Inject(DB_CONTEXT) private readonly dbCtx: DatabaseContext) {}
+
+  resolveStageApprovers(input: ResolveApproversInput): ResolveApproversResult {
+    const { rule, requesterId, formData, selectedApprovers, priorApprovedUserIds } = input;
+    const rawIds = this.resolveByType({
+      nodeId: rule.nodeId,
+      assigneeType: rule.assigneeType,
+      assigneeIds: rule.assigneeIds,
+      assigneeRole: rule.assigneeRole,
+      managerLevel: rule.managerLevel,
+      formFieldKey: rule.formFieldKey,
+      requesterId,
+      formData,
+      selectedApprovers,
+    });
+
+    const dedupedRaw = [...new Set(rawIds)];
+
+    if (dedupedRaw.length === 0) {
+      return this.applyEmptyPolicy(rule.emptyApproverPolicy, rule.fallbackUserId);
+    }
+
+    if (rule.duplicatePolicy === 'auto_pass') {
+      const remaining = dedupedRaw.filter(
+        (id) => id !== requesterId && !priorApprovedUserIds.has(id),
+      );
+      if (remaining.length === 0) {
+        return { assigneeIds: [], autoPassedReason: 'duplicate_approver_auto_pass' };
+      }
+      return { assigneeIds: remaining };
+    }
+
+    return { assigneeIds: dedupedRaw };
+  }
+
+  resolveCcRecipients(
+    rule: CompiledCcRuleV2,
+    requesterId: string,
+    formData: Record<string, unknown>,
+  ): string[] {
+    return [
+      ...new Set(
+        this.resolveByType({
+          nodeId: rule.nodeId,
+          assigneeType: rule.assigneeType,
+          assigneeIds: rule.assigneeIds,
+          assigneeRole: rule.assigneeRole,
+          managerLevel: rule.managerLevel,
+          formFieldKey: rule.formFieldKey,
+          requesterId,
+          formData,
+        }),
+      ),
+    ];
+  }
+
+  private resolveByType(params: {
+    nodeId: string;
+    assigneeType: ApproverAssigneeType;
+    assigneeIds: string[];
+    assigneeRole?: string;
+    managerLevel?: number;
+    formFieldKey?: string;
+    requesterId: string;
+    formData: Record<string, unknown>;
+    selectedApprovers?: Record<string, string[]>;
+  }): string[] {
+    const {
+      nodeId,
+      assigneeType,
+      assigneeIds,
+      assigneeRole,
+      managerLevel,
+      formFieldKey,
+      requesterId,
+      formData,
+      selectedApprovers,
+    } = params;
+
+    if (assigneeType === 'users') {
+      return this.filterExistingUsers(assigneeIds);
+    }
+
+    if (assigneeType === 'manager' || assigneeType === 'multi_manager') {
+      const targetLevel = assigneeType === 'multi_manager' ? (managerLevel ?? 1) : 1;
+      const chain: string[] = [];
+      let cursorId: string | null = requesterId;
+      for (let i = 0; i < targetLevel && cursorId; i++) {
+        const userRow = this.dbCtx.db
+          .select({ managerId: users.managerId })
+          .from(users)
+          .where(eq(users.id, cursorId))
+          .get();
+        if (!userRow?.managerId || chain.includes(userRow.managerId)) break;
+        const exists = this.dbCtx.db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, userRow.managerId))
+          .get();
+        if (!exists) break;
+        chain.push(exists.id);
+        cursorId = exists.id;
+      }
+      return chain;
+    }
+
+    if (assigneeType === 'role') {
+      const role = assigneeRole?.trim();
+      if (!role) return [];
+      return this.dbCtx.db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.role, role))
+        .all()
+        .map((u) => u.id);
+    }
+
+    if (assigneeType === 'dept_head') {
+      const requester = this.dbCtx.db
+        .select({ department: users.department, managerId: users.managerId })
+        .from(users)
+        .where(eq(users.id, requesterId))
+        .get();
+      if (!requester) return [];
+      if (requester.department) {
+        const deptHeads = this.dbCtx.db
+          .select({ id: users.id, role: users.role })
+          .from(users)
+          .where(eq(users.department, requester.department))
+          .all()
+          .filter((u) => u.role === 'dept_head' || u.role === 'manager' || u.role === 'admin')
+          .map((u) => u.id);
+        if (deptHeads.length > 0) return deptHeads;
+      }
+      return requester.managerId ? this.filterExistingUsers([requester.managerId]) : [];
+    }
+
+    if (assigneeType === 'form_user') {
+      if (!formFieldKey) return [];
+      const raw = formData[formFieldKey];
+      const candidates = Array.isArray(raw)
+        ? raw.filter((v): v is string => typeof v === 'string')
+        : typeof raw === 'string' && raw.trim()
+          ? [raw.trim()]
+          : [];
+      return this.filterExistingUsers(candidates);
+    }
+
+    if (assigneeType === 'self_select') {
+      const chosen = selectedApprovers?.[nodeId] ?? [];
+      return this.filterExistingUsers(chosen);
+    }
+
+    return [];
+  }
+
+  private filterExistingUsers(ids: string[]): string[] {
+    if (ids.length === 0) return [];
+    const out: string[] = [];
+    for (const id of ids) {
+      const found = this.dbCtx.db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, id))
+        .get();
+      if (found) out.push(found.id);
+    }
+    return out;
+  }
+
+  private applyEmptyPolicy(
+    policy: EmptyApproverPolicy,
+    fallbackUserId?: string,
+  ): ResolveApproversResult {
+    if (policy === 'auto_pass') {
+      return { assigneeIds: [], autoPassedReason: 'empty_approver_auto_pass' };
+    }
+    if (policy === 'fallback_user' && fallbackUserId) {
+      const found = this.filterExistingUsers([fallbackUserId]);
+      if (found.length > 0) return { assigneeIds: found };
+    }
+    const admins = this.dbCtx.db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.role, 'admin'))
+      .all()
+      .map((u) => u.id);
+    if (admins.length > 0) return { assigneeIds: [admins[0]] };
+    return { assigneeIds: [], autoPassedReason: 'empty_approver_auto_pass' };
+  }
+}
