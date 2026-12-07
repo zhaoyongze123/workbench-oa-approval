@@ -18,6 +18,7 @@ import { UserService } from './user.service.js';
 const listActionSchema = z.object({
   scope: z.enum(['all', 'initiated', 'todo', 'done']).optional(),
   status: z.enum(['pending', 'approved', 'rejected', 'withdrawn']).optional(),
+  search: z.string().max(120).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   offset: z.coerce.number().int().min(0).optional(),
 });

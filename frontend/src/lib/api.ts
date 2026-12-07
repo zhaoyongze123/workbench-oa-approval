@@ -51,7 +51,9 @@ export interface AdminTemplate {
       id: string;
       name: string;
       mode: 'all' | 'any';
+      assigneeType?: 'users' | 'manager' | 'role';
       assigneeIds: string[];
+      assigneeRole?: string;
       conditionFeel?: string;
     }>;
   };
@@ -167,12 +169,14 @@ export const api = {
   listInstances: (params: {
     scope?: string;
     status?: string;
+    search?: string;
     limit?: number;
     offset?: number;
   }) => {
     const qs = new URLSearchParams();
     if (params.scope) qs.set('scope', params.scope);
     if (params.status) qs.set('status', params.status);
+    if (params.search?.trim()) qs.set('search', params.search.trim());
     if (params.limit !== undefined) qs.set('limit', String(params.limit));
     if (params.offset !== undefined) qs.set('offset', String(params.offset));
     return request<{

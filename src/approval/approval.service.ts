@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import AjvModule from 'ajv';
 import addFormatsModule from 'ajv-formats';
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
 import {
   approvalComments,
@@ -18,6 +18,7 @@ import {
   approvalTasks,
   auditLogs,
   notifications,
+  users,
 } from '../db/schema.js';
 import { BpmnWorkflowAdapter } from '../workflow/bpmn-workflow.adapter.js';
 import { ApprovalAccessPolicy } from './approval.policy.js';
@@ -119,6 +120,48 @@ export class ApprovalService {
     }
   }
 
+  private resolveStageAssignees(
+    stageId: string,
+    rule: FlowRulesMap[string] | undefined,
+    requesterId: string,
+  ): string[] {
+    if (!rule) {
+      throw new BadRequestException(`流程环节 ${stageId} 未配置审批人规则`);
+    }
+    const type = rule.assigneeType ?? 'users';
+    if (type === 'manager') {
+      const requester = this.dbCtx.db
+        .select({ managerId: users.managerId })
+        .from(users)
+        .where(eq(users.id, requesterId))
+        .get();
+      if (!requester?.managerId) {
+        throw new BadRequestException('发起人未配置直属主管，无法提交该流程');
+      }
+      return [requester.managerId];
+    }
+    if (type === 'role') {
+      if (!rule.assigneeRole) {
+        throw new BadRequestException(`流程环节 ${stageId} 未指定审批角色`);
+      }
+      const members = this.dbCtx.db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.role, rule.assigneeRole))
+        .all();
+      if (members.length === 0) {
+        throw new BadRequestException(
+          `角色 "${rule.assigneeRole}" 下暂无可用审批人`,
+        );
+      }
+      return members.map((m) => m.id);
+    }
+    if (!rule.assigneeIds || rule.assigneeIds.length === 0) {
+      throw new BadRequestException(`流程环节 ${stageId} 未配置审批人`);
+    }
+    return Array.from(new Set(rule.assigneeIds));
+  }
+
   async createInstance(requesterId: string, input: CreateInstanceInput) {
     const payloadHash = input.idempotencyKey
       ? computeIdempotencyHash(input.templateId, input.formData)
@@ -158,14 +201,12 @@ export class ApprovalService {
     const channel: ActionChannel = input.channel ?? 'web';
     const nextAssignees =
       step.status === 'waiting' && step.waitingStageId
-        ? (flowRules[step.waitingStageId]?.assigneeIds ?? [])
+        ? this.resolveStageAssignees(
+            step.waitingStageId,
+            flowRules[step.waitingStageId],
+            requesterId,
+          )
         : [];
-
-    if (step.status === 'waiting' && nextAssignees.length === 0) {
-      throw new BadRequestException(
-        `流程环节 ${step.waitingStageId} 未配置审批人`,
-      );
-    }
 
     const commitTx = this.dbCtx.sqlite.transaction(() => {
       // 并发幂等竞态兜底
@@ -362,12 +403,11 @@ export class ApprovalService {
       if (step.status === 'waiting' && step.waitingStageId) {
         nextInstanceStatus = 'pending';
         nextStageId = step.waitingStageId;
-        nextStageAssignees = flowRules[step.waitingStageId]?.assigneeIds ?? [];
-        if (nextStageAssignees.length === 0) {
-          throw new BadRequestException(
-            `流程环节 ${step.waitingStageId} 未配置审批人`,
-          );
-        }
+        nextStageAssignees = this.resolveStageAssignees(
+          step.waitingStageId,
+          flowRules[step.waitingStageId],
+          instance.requesterId,
+        );
       } else {
         nextInstanceStatus = 'approved';
         nextStageId = null;
@@ -815,9 +855,20 @@ export class ApprovalService {
           : eq(approvalInstances.requesterId, actorUserId);
     }
 
-    const whereCond = query.status
-      ? and(scopeCond, eq(approvalInstances.status, query.status))
-      : scopeCond;
+    const filters = [scopeCond];
+    if (query.status) {
+      filters.push(eq(approvalInstances.status, query.status));
+    }
+    if (query.search?.trim()) {
+      const pattern = `%${query.search.trim()}%`;
+      filters.push(
+        or(
+          like(approvalInstances.id, pattern),
+          like(approvalInstances.formDataJson, pattern),
+        )!,
+      );
+    }
+    const whereCond = filters.length === 1 ? filters[0] : and(...filters);
 
     const totalRow = this.dbCtx.db
       .select({ count: sql<number>`count(*)` })

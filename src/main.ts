@@ -8,7 +8,10 @@ import { AppModule } from './app.module.js';
 import { TemplateService } from './approval/template.service.js';
 import { createDatabase } from './db/database.js';
 import { seedDefaultTemplates } from './seed/seed-templates.js';
-import { UserService } from './workbench/user.service.js';
+import {
+  getBootstrapAdminWorkbenchIds,
+  UserService,
+} from './workbench/user.service.js';
 
 const ROOT_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -60,6 +63,14 @@ async function seedDemoIfEmpty(
 }
 
 async function bootstrap() {
+  if (process.env.NODE_ENV === 'production') {
+    if (process.env.OA_DEV_AUTH === 'true' || process.env.OA_SEED_DEMO === 'true') {
+      throw new Error(
+        '生产模式 (NODE_ENV=production) 严禁开启 OA_DEV_AUTH 或 OA_SEED_DEMO',
+      );
+    }
+  }
+
   const dbPath =
     process.env.OA_DB_PATH || path.join(ROOT_DIR, 'data', 'oa-approval.sqlite');
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -90,8 +101,16 @@ async function bootstrap() {
 
   app.enableShutdownHooks();
 
-  if (process.env.OA_SEED_DEMO === 'true') {
+  if (process.env.OA_SEED_DEMO === 'true' && process.env.NODE_ENV !== 'production') {
     await seedDemoIfEmpty(app.get(UserService), app.get(TemplateService));
+  }
+
+  const bootstrapAdmins = getBootstrapAdminWorkbenchIds();
+  if (bootstrapAdmins.size > 0) {
+    const userSvc = app.get(UserService);
+    for (const wbId of bootstrapAdmins) {
+      userSvc.ensureByWorkbenchId(wbId, `Admin-${wbId}`);
+    }
   }
 
   const expressApp = app.getHttpAdapter().getInstance();

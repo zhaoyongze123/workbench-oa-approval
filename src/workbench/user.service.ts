@@ -6,6 +6,16 @@ import type { DatabaseContext } from '../db/database.js';
 import { users } from '../db/schema.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
 
+export function getBootstrapAdminWorkbenchIds(): Set<string> {
+  const raw = process.env.OA_BOOTSTRAP_ADMIN_WORKBENCH_IDS ?? '';
+  return new Set(
+    raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+}
+
 @Injectable()
 export class UserService {
   constructor(@Inject(DB_CONTEXT) private readonly dbCtx: DatabaseContext) {}
@@ -84,11 +94,15 @@ export class UserService {
           // 忽略旧版本或重复投递
           return;
         }
+        const bootstrapAdmin = getBootstrapAdminWorkbenchIds().has(
+          workbenchUserId,
+        );
         this.dbCtx.db
           .update(users)
           .set({
             displayName,
             email,
+            ...(bootstrapAdmin ? { role: 'admin' } : {}),
             syncVersion: incomingVersion,
             updatedAt: now,
           })
@@ -97,6 +111,9 @@ export class UserService {
         return;
       }
 
+      const role = getBootstrapAdminWorkbenchIds().has(workbenchUserId)
+        ? 'admin'
+        : 'member';
       this.dbCtx.db
         .insert(users)
         .values({
@@ -104,7 +121,7 @@ export class UserService {
           workbenchUserId,
           displayName,
           email,
-          role: 'member',
+          role,
           managerId: null,
           syncVersion: incomingVersion,
           updatedAt: now,
@@ -116,12 +133,23 @@ export class UserService {
   }
 
   ensureByWorkbenchId(workbenchUserId: string, displayName?: string) {
+    const isAdmin = getBootstrapAdminWorkbenchIds().has(workbenchUserId);
     const existing = this.dbCtx.db
       .select()
       .from(users)
       .where(eq(users.workbenchUserId, workbenchUserId))
       .get();
-    if (existing) return existing;
+    if (existing) {
+      if (isAdmin && existing.role !== 'admin') {
+        this.dbCtx.db
+          .update(users)
+          .set({ role: 'admin', updatedAt: new Date().toISOString() })
+          .where(eq(users.id, existing.id))
+          .run();
+        return this.getById(existing.id)!;
+      }
+      return existing;
+    }
 
     const now = new Date().toISOString();
     const id = randomUUID();
@@ -132,7 +160,7 @@ export class UserService {
         workbenchUserId,
         displayName: displayName || workbenchUserId,
         email: '',
-        role: 'member',
+        role: isAdmin ? 'admin' : 'member',
         managerId: null,
         syncVersion: 0,
         updatedAt: now,

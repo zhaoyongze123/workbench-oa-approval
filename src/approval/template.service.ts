@@ -17,6 +17,7 @@ import {
 } from '../db/schema.js';
 import { assertSafeBpmnXml } from '../workflow/bpmn-workflow.adapter.js';
 import {
+  type CompiledStageRule,
   compileFlowToBpmn,
   FlowDefinitionSchema,
   type FlowDefinition,
@@ -26,10 +27,7 @@ import { toPublishedTemplateDto, toTemplateDto } from './dto.js';
 
 export const DB_CONTEXT = Symbol('DB_CONTEXT');
 
-export interface StageRule {
-  mode: 'all' | 'any';
-  assigneeIds: string[];
-}
+export type StageRule = CompiledStageRule;
 
 export type FlowRulesMap = Record<string, StageRule>;
 
@@ -167,21 +165,45 @@ export class TemplateService {
     };
     const parsedFlow = FlowDefinitionSchema.parse(rawDraftFlow);
 
-    // 校验所有引用的审批人必须存在于 users 表
+    // 校验指定成员与角色审批人存在性
     const allAssigneeIds = Array.from(
-      new Set(parsedFlow.stages.flatMap((s) => s.assigneeIds)),
+      new Set(
+        parsedFlow.stages
+          .filter((s) => s.assigneeType === 'users')
+          .flatMap((s) => s.assigneeIds),
+      ),
     );
-    const foundUsers = this.dbCtx.db
-      .select({ id: users.id })
-      .from(users)
-      .where(inArray(users.id, allAssigneeIds))
-      .all();
-    const foundSet = new Set(foundUsers.map((u) => u.id));
-    const missing = allAssigneeIds.filter((id) => !foundSet.has(id));
-    if (missing.length > 0) {
-      throw new BadRequestException(
-        `流程中引用的审批人不存在: ${missing.join(', ')}`,
-      );
+    if (allAssigneeIds.length > 0) {
+      const foundUsers = this.dbCtx.db
+        .select({ id: users.id })
+        .from(users)
+        .where(inArray(users.id, allAssigneeIds))
+        .all();
+      const foundSet = new Set(foundUsers.map((u) => u.id));
+      const missing = allAssigneeIds.filter((id) => !foundSet.has(id));
+      if (missing.length > 0) {
+        throw new BadRequestException(
+          `流程中引用的审批人不存在: ${missing.join(', ')}`,
+        );
+      }
+    }
+
+    const requiredRoles = Array.from(
+      new Set(
+        parsedFlow.stages
+          .filter((s) => s.assigneeType === 'role' && s.assigneeRole)
+          .map((s) => s.assigneeRole!),
+      ),
+    );
+    for (const roleCode of requiredRoles) {
+      const roleMembers = this.dbCtx.db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.role, roleCode))
+        .all();
+      if (roleMembers.length === 0) {
+        throw new BadRequestException(`角色 "${roleCode}" 下暂无任何成员`);
+      }
     }
 
     // 编译并经 bpmn-moddle 白名单校验

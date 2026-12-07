@@ -139,10 +139,16 @@ function createFeelExpressions() {
           scope?.environment as { variables?: Record<string, unknown> } | undefined
         )?.variables;
         const content = scope?.content as Record<string, unknown> | undefined;
-        return evaluateSafeFeel(expression, {
+        const value = evaluateSafeFeel(expression, {
           ...envVars,
           ...content,
         });
+        if (typeof value !== 'boolean') {
+          throw new Error(
+            `FEEL condition "${expression}" must evaluate to a boolean, got ${typeof value}`,
+          );
+        }
+        return value;
       };
     },
   };

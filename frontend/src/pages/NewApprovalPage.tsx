@@ -16,6 +16,10 @@ export function NewApprovalPage() {
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<PublishedTemplate | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [formData, setFormData] = useState<Record<string, unknown>>({});
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
+    crypto.randomUUID(),
+  );
 
   const templatesQuery = useQuery({
     queryKey: ['templates'],
@@ -26,15 +30,16 @@ export function NewApprovalPage() {
   const activeTemplate = selected ?? templates[0] ?? null;
 
   const createMutation = useMutation({
-    mutationFn: (formData: Record<string, unknown>) => {
+    mutationFn: (payload: Record<string, unknown>) => {
       if (!activeTemplate) throw new Error('请选择审批模板');
       return api.createInstance({
         templateId: activeTemplate.id,
-        formData,
-        idempotencyKey: crypto.randomUUID(),
+        formData: payload,
+        idempotencyKey,
       });
     },
     onSuccess: async () => {
+      setIdempotencyKey(crypto.randomUUID());
       await queryClient.invalidateQueries({ queryKey: ['instances'] });
       navigate('/');
     },
@@ -56,6 +61,8 @@ export function NewApprovalPage() {
                 data-testid={`tpl-card-${tpl.code}`}
                 onClick={() => {
                   setSelected(tpl);
+                  setFormData({});
+                  setIdempotencyKey(crypto.randomUUID());
                   setSubmitError(null);
                 }}
                 className={cn(
@@ -96,9 +103,17 @@ export function NewApprovalPage() {
               <Form
                 key={activeTemplate.versionId}
                 schema={activeTemplate.formSchema as RJSFSchema}
+                formData={formData}
                 validator={validator}
-                onSubmit={({ formData }) =>
-                  createMutation.mutate((formData ?? {}) as Record<string, unknown>)
+                onChange={(evt) => {
+                  setFormData((evt.formData ?? {}) as Record<string, unknown>);
+                  if (submitError) {
+                    setIdempotencyKey(crypto.randomUUID());
+                    setSubmitError(null);
+                  }
+                }}
+                onSubmit={({ formData: submitted }) =>
+                  createMutation.mutate((submitted ?? {}) as Record<string, unknown>)
                 }
               >
                 <div className="pt-2">

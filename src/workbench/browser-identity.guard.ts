@@ -25,6 +25,7 @@ export interface MemberRequest extends Request {
 }
 
 export function isDevAuthEnabled(): boolean {
+  if (process.env.NODE_ENV === 'production') return false;
   return process.env.OA_DEV_AUTH === 'true';
 }
 

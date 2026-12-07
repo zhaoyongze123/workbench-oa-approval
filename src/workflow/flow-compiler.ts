@@ -1,15 +1,34 @@
 import { z } from 'zod';
 import { validateFeelSyntax } from './bpmn-workflow.adapter.js';
 
-export const StageConfigSchema = z.object({
-  id: z
-    .string()
-    .regex(/^[a-zA-Z][a-zA-Z0-9_]{1,48}$/, '环节 ID 仅支持字母、数字与下划线'),
-  name: z.string().min(1).max(80),
-  mode: z.enum(['all', 'any']),
-  assigneeIds: z.array(z.string().min(1)).min(1, '每个审批环节至少需配置 1 名审批人'),
-  conditionFeel: z.string().min(1).max(500).optional(),
-});
+export const StageConfigSchema = z
+  .object({
+    id: z
+      .string()
+      .regex(/^[a-zA-Z][a-zA-Z0-9_]{1,48}$/, '环节 ID 仅支持字母、数字与下划线'),
+    name: z.string().min(1).max(80),
+    mode: z.enum(['all', 'any']),
+    assigneeType: z.enum(['users', 'manager', 'role']).default('users'),
+    assigneeIds: z.array(z.string().min(1)).default([]),
+    assigneeRole: z.string().min(1).optional(),
+    conditionFeel: z.string().min(1).max(500).optional(),
+  })
+  .superRefine((stage, ctx) => {
+    if (stage.assigneeType === 'users' && stage.assigneeIds.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['assigneeIds'],
+        message: '指定成员模式下至少需配置 1 名审批人',
+      });
+    }
+    if (stage.assigneeType === 'role' && !stage.assigneeRole?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['assigneeRole'],
+        message: '按角色审批模式下必须指定角色标识',
+      });
+    }
+  });
 
 export const FlowDefinitionSchema = z.object({
   stages: z.array(StageConfigSchema).min(1, '审批流程至少需要 1 个审批环节').max(20),
@@ -17,6 +36,13 @@ export const FlowDefinitionSchema = z.object({
 
 export type StageConfig = z.infer<typeof StageConfigSchema>;
 export type FlowDefinition = z.infer<typeof FlowDefinitionSchema>;
+
+export interface CompiledStageRule {
+  mode: 'all' | 'any';
+  assigneeType: 'users' | 'manager' | 'role';
+  assigneeIds: string[];
+  assigneeRole?: string;
+}
 
 function escapeXml(value: string): string {
   return value
@@ -29,7 +55,7 @@ function escapeXml(value: string): string {
 
 export function compileFlowToBpmn(rawFlow: FlowDefinition): {
   bpmnXml: string;
-  flowRules: Record<string, { mode: 'all' | 'any'; assigneeIds: string[] }>;
+  flowRules: Record<string, CompiledStageRule>;
 } {
   const flow = FlowDefinitionSchema.parse(rawFlow);
   const seenIds = new Set<string>();
@@ -50,9 +76,8 @@ export function compileFlowToBpmn(rawFlow: FlowDefinition): {
     '    <endEvent id="end_rejected" name="审批驳回" />',
   ];
   const flows: string[] = [];
-  const flowRules: Record<string, { mode: 'all' | 'any'; assigneeIds: string[] }> = {};
+  const flowRules: Record<string, CompiledStageRule> = {};
 
-  // 每个环节的入口节点 ID（有条件时为前置网关，无条件时直接为 UserTask）
   const entryOf = (idx: number): string => {
     if (idx >= flow.stages.length) return 'end_approved';
     const s = flow.stages[idx];
@@ -64,7 +89,9 @@ export function compileFlowToBpmn(rawFlow: FlowDefinition): {
   flow.stages.forEach((stage, idx) => {
     flowRules[stage.id] = {
       mode: stage.mode,
+      assigneeType: stage.assigneeType,
       assigneeIds: [...stage.assigneeIds],
+      ...(stage.assigneeRole ? { assigneeRole: stage.assigneeRole } : {}),
     };
 
     const nextEntry = entryOf(idx + 1);

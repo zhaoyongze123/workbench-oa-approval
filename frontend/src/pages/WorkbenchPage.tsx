@@ -39,11 +39,12 @@ export function WorkbenchPage() {
   });
 
   const listQuery = useQuery({
-    queryKey: ['instances', scope, statusFilter, page],
+    queryKey: ['instances', scope, statusFilter, search, page],
     queryFn: () =>
       api.listInstances({
         scope,
         status: statusFilter || undefined,
+        search: search || undefined,
         limit: PAGE_SIZE,
         offset: page * PAGE_SIZE,
       }),
@@ -62,17 +63,7 @@ export function WorkbenchPage() {
     [templatesQuery.data],
   );
 
-  const filteredRows = useMemo(() => {
-    const items = listQuery.data?.items ?? [];
-    if (!search.trim()) return items;
-    const kw = search.trim().toLowerCase();
-    return items.filter((item) => {
-      const title = String(
-        item.formData.title ?? item.formData.subject ?? item.id,
-      ).toLowerCase();
-      return title.includes(kw) || item.id.toLowerCase().includes(kw);
-    });
-  }, [listQuery.data, search]);
+  const filteredRows = listQuery.data?.items ?? [];
 
   const columns = useMemo<ColumnDef<InstanceSummary>[]>(
     () => [
@@ -161,7 +152,10 @@ export function WorkbenchPage() {
             <Input
               placeholder="搜索标题或单号…"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(0);
+              }}
               className="pl-8"
             />
           </div>
