@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  BarChart3,
   Bell,
   CheckSquare,
   FilePlus2,
@@ -32,6 +33,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/notifications': '站内信',
   '/templates': '模板管理',
   '/admin/users': '用户管理',
+  '/admin/analytics': '统计分析',
 };
 
 export function AppShell() {
@@ -84,6 +86,9 @@ export function AppShell() {
       : []),
     ...(ability.can('manage', 'User') || currentUser?.role === 'admin'
       ? [{ to: '/admin/users', label: '用户管理', icon: Users }]
+      : []),
+    ...(ability.can('read', 'Analytics') || currentUser?.role === 'admin'
+      ? [{ to: '/admin/analytics', label: '统计分析', icon: BarChart3 }]
       : []),
   ];
 
