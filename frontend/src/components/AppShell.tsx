@@ -120,8 +120,11 @@ export function AppShell() {
                 )
               }
             >
-              <span className="flex items-center gap-2.5">
+              <span className="relative flex items-center gap-2.5">
                 <item.icon className="h-4 w-4 shrink-0" />
+                {collapsed && item.badge !== undefined && (
+                  <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-destructive" />
+                )}
                 {!collapsed && <span>{item.label}</span>}
               </span>
               {!collapsed && item.badge !== undefined && (
@@ -160,9 +163,14 @@ export function AppShell() {
 
           {!collapsed && currentUser?.devAuthEnabled && usersQuery.data && (
             <div className="space-y-1">
-              <span className="block px-1 text-[11px] font-medium text-muted-foreground">
-                开发身份切换
-              </span>
+              <div className="flex items-center justify-between px-1">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  开发身份切换
+                </span>
+                <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                  DEV
+                </Badge>
+              </div>
               <Select value={getDevUserId()} onValueChange={handleSwitchDevUser}>
                 <SelectTrigger
                   data-testid="dev-user-switch"

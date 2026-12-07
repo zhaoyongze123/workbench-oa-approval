@@ -1,8 +1,15 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRightLeft, Check, MessageSquare, RotateCcw, X } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  Check,
+  MessageSquare,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   Select,
   SelectContent,
@@ -25,6 +32,13 @@ interface InstanceDetailSheetProps {
   onClose: () => void;
 }
 
+function formatFieldValue(val: unknown): string {
+  if (typeof val === 'boolean') return val ? '是' : '否';
+  if (val === null || val === undefined) return '—';
+  if (typeof val === 'object') return JSON.stringify(val);
+  return String(val);
+}
+
 export function InstanceDetailSheet({
   instanceId,
   onClose,
@@ -34,20 +48,50 @@ export function InstanceDetailSheet({
   const [commentText, setCommentText] = useState('');
   const [transferTarget, setTransferTarget] = useState('');
   const [showTransfer, setShowTransfer] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<
+    'reject' | 'withdraw' | null
+  >(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me });
   const usersQuery = useQuery({ queryKey: ['users'], queryFn: api.listUsers });
+  const templatesQuery = useQuery({
+    queryKey: ['templates'],
+    queryFn: api.listTemplates,
+  });
   const detailQuery = useQuery({
     queryKey: ['instance', instanceId],
     queryFn: () => api.getInstance(instanceId!),
     enabled: Boolean(instanceId),
   });
 
-  const userMap = new Map<string, DirectoryUser>(
-    (usersQuery.data?.users ?? []).map((u) => [u.id, u]),
+  const userMap = useMemo(
+    () =>
+      new Map<string, DirectoryUser>(
+        (usersQuery.data?.users ?? []).map((u) => [u.id, u]),
+      ),
+    [usersQuery.data],
   );
   const userName = (id: string) => userMap.get(id)?.displayName ?? id;
+
+  const detail = detailQuery.data;
+
+  const fieldLabelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    const tpl = (templatesQuery.data?.templates ?? []).find(
+      (t) => t.id === detail?.instance.templateId,
+    );
+    const props = (tpl?.formSchema?.properties ?? {}) as Record<
+      string,
+      { title?: unknown }
+    >;
+    for (const [k, def] of Object.entries(props)) {
+      if (typeof def?.title === 'string' && def.title.trim()) {
+        map.set(k, def.title);
+      }
+    }
+    return map;
+  }, [templatesQuery.data, detail?.instance.templateId]);
 
   const invalidateAll = async () => {
     await Promise.all([
@@ -68,15 +112,19 @@ export function InstanceDetailSheet({
       return api.decideTask(instanceId!, {
         taskId: pendingTask.id,
         decision,
-        comment: decisionComment || undefined,
+        comment: decisionComment.trim() || undefined,
       });
     },
     onSuccess: async () => {
       setDecisionComment('');
+      setConfirmAction(null);
       setActionError(null);
       await invalidateAll();
     },
-    onError: (err) => setActionError(err.message),
+    onError: (err) => {
+      setConfirmAction(null);
+      setActionError(`审批处理失败：${err.message}`);
+    },
   });
 
   const transferMutation = useMutation({
@@ -92,7 +140,7 @@ export function InstanceDetailSheet({
       return api.transferTask(instanceId!, {
         taskId: pendingTask.id,
         targetUserId: transferTarget,
-        comment: decisionComment || undefined,
+        comment: decisionComment.trim() || undefined,
       });
     },
     onSuccess: async () => {
@@ -102,16 +150,20 @@ export function InstanceDetailSheet({
       setActionError(null);
       await invalidateAll();
     },
-    onError: (err) => setActionError(err.message),
+    onError: (err) => setActionError(`转交失败：${err.message}`),
   });
 
   const withdrawMutation = useMutation({
     mutationFn: () => api.withdrawInstance(instanceId!),
     onSuccess: async () => {
+      setConfirmAction(null);
       setActionError(null);
       await invalidateAll();
     },
-    onError: (err) => setActionError(err.message),
+    onError: (err) => {
+      setConfirmAction(null);
+      setActionError(`撤回失败：${err.message}`);
+    },
   });
 
   const commentMutation = useMutation({
@@ -121,10 +173,9 @@ export function InstanceDetailSheet({
       setActionError(null);
       await invalidateAll();
     },
-    onError: (err) => setActionError(err.message),
+    onError: (err) => setActionError(`发送评论失败：${err.message}`),
   });
 
-  const detail = detailQuery.data;
   const currentUserId = meQuery.data?.user.localUserId;
   const myPendingTask = detail?.tasks.find(
     (t) => t.status === 'pending' && t.assigneeId === currentUserId,
@@ -132,6 +183,15 @@ export function InstanceDetailSheet({
   const canWithdraw =
     detail?.instance.status === 'pending' &&
     detail.instance.requesterId === currentUserId;
+
+  const handleRejectClick = () => {
+    if (!decisionComment.trim()) {
+      setActionError('请先填写驳回原因，再点击「驳回」。');
+      return;
+    }
+    setActionError(null);
+    setConfirmAction('reject');
+  };
 
   return (
     <Sheet open={Boolean(instanceId)} onOpenChange={(open) => !open && onClose()}>
@@ -161,196 +221,246 @@ export function InstanceDetailSheet({
         )}
 
         {detail && (
-          <div className="flex-1 overflow-y-auto p-6 space-y-6">
-            {actionError && (
-              <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {actionError}
-              </div>
-            )}
+          <>
+            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+              {actionError && (
+                <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                  {actionError}
+                </div>
+              )}
 
-            <section className="space-y-2">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                申请表单内容
-              </h4>
-              <div className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/20 p-4 text-sm">
-                {Object.entries(detail.instance.formData).map(([k, v]) => (
-                  <div key={k} className="space-y-0.5">
-                    <div className="text-xs text-muted-foreground">{k}</div>
-                    <div className="font-medium break-words">
-                      {typeof v === 'object' ? JSON.stringify(v) : String(v)}
+              <section className="space-y-2">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  申请表单内容
+                </h4>
+                <div className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/20 p-4 text-sm">
+                  {Object.entries(detail.instance.formData).map(([k, v]) => (
+                    <div key={k} className="space-y-0.5">
+                      <div className="text-xs text-muted-foreground">
+                        {fieldLabelMap.get(k) ?? k}
+                      </div>
+                      <div className="font-medium break-words">
+                        {formatFieldValue(v)}
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-            </section>
+                  ))}
+                </div>
+              </section>
 
-            <Separator />
+              <Separator />
 
-            <section className="space-y-3">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                审批任务轨迹
-              </h4>
-              <div className="relative pl-5 space-y-3 before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-px before:bg-border">
-                {detail.tasks.map((t) => (
-                  <div
-                    key={t.id}
-                    className="relative flex items-start justify-between rounded-lg border bg-card p-3.5 text-sm shadow-2xs"
-                  >
-                    <span
-                      className={
-                        t.status === 'approved'
-                          ? 'absolute -left-5 top-4 h-3 w-3 rounded-full border-2 border-background bg-emerald-500'
-                          : t.status === 'rejected'
-                            ? 'absolute -left-5 top-4 h-3 w-3 rounded-full border-2 border-background bg-destructive'
-                            : t.status === 'pending'
-                              ? 'absolute -left-5 top-4 h-3 w-3 rounded-full border-2 border-background bg-amber-500'
-                              : 'absolute -left-5 top-4 h-3 w-3 rounded-full border-2 border-background bg-muted-foreground/40'
-                      }
-                    />
-                    <div className="space-y-0.5">
-                      <div className="font-medium">
-                        {userName(t.assigneeId)}
-                        <span className="ml-2 text-xs font-normal text-muted-foreground">
-                          {t.stageId}
+              <section className="space-y-3">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  审批任务轨迹
+                </h4>
+                <div className="relative pl-5 space-y-3 before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-px before:bg-border">
+                  {detail.tasks.map((t) => {
+                    const name = userName(t.assigneeId);
+                    return (
+                      <div
+                        key={t.id}
+                        className="relative flex items-start justify-between gap-3 rounded-lg border bg-card p-3.5 text-sm shadow-2xs"
+                      >
+                        <span
+                          className={
+                            t.status === 'approved'
+                              ? 'absolute -left-5 top-4 h-3 w-3 rounded-full border-2 border-background bg-emerald-500'
+                              : t.status === 'rejected'
+                                ? 'absolute -left-5 top-4 h-3 w-3 rounded-full border-2 border-background bg-destructive'
+                                : t.status === 'pending'
+                                  ? 'absolute -left-5 top-4 h-3 w-3 rounded-full border-2 border-background bg-amber-500'
+                                  : 'absolute -left-5 top-4 h-3 w-3 rounded-full border-2 border-background bg-muted-foreground/40'
+                          }
+                        />
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">
+                            {name.slice(0, 1)}
+                          </div>
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="font-medium">
+                              {name}
+                              <span className="ml-2 text-xs font-normal text-muted-foreground">
+                                {t.stageId}
+                              </span>
+                            </div>
+                            {t.transferredFrom && (
+                              <div className="text-xs text-muted-foreground">
+                                由 {userName(t.transferredFrom)} 转交
+                              </div>
+                            )}
+                            {t.comment && (
+                              <div className="rounded bg-muted/50 px-2 py-1 text-xs text-foreground/85">
+                                意见：{t.comment}
+                              </div>
+                            )}
+                            {t.handledAt && (
+                              <div className="text-[11px] text-muted-foreground">
+                                {new Date(t.handledAt).toLocaleString('zh-CN')}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <StatusBadge status={t.status} />
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <Separator />
+
+              <section className="space-y-3">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  评论与沟通 ({detail.comments.length})
+                </h4>
+                <div className="space-y-2">
+                  {detail.comments.map((c) => (
+                    <div key={c.id} className="rounded-md bg-muted/40 p-3 text-sm">
+                      <div className="flex items-center justify-between text-xs text-muted-foreground">
+                        <span className="font-medium text-foreground">
+                          {userName(c.authorId)}
+                        </span>
+                        <span>
+                          {new Date(c.createdAt).toLocaleString('zh-CN')}
                         </span>
                       </div>
-                      {t.transferredFrom && (
-                        <div className="text-xs text-muted-foreground">
-                          由 {userName(t.transferredFrom)} 转交
-                        </div>
-                      )}
-                      {t.comment && (
-                        <div className="text-xs text-foreground/80">
-                          意见：{t.comment}
-                        </div>
-                      )}
+                      <p className="mt-1">{c.content}</p>
                     </div>
-                    <StatusBadge status={t.status} />
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            {myPendingTask && (
-              <>
-                <Separator />
-                <section className="space-y-3 rounded-lg border bg-card p-4">
-                  <h4 className="text-sm font-semibold">审批处理</h4>
+                  ))}
+                </div>
+                <div className="flex gap-2">
                   <Textarea
-                    placeholder="填写审批意见（可选）"
-                    value={decisionComment}
-                    onChange={(e) => setDecisionComment(e.target.value)}
+                    placeholder="发表评论…"
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
                   />
-                  {showTransfer && (
-                    <div className="flex items-center gap-2">
-                      <Select value={transferTarget} onValueChange={setTransferTarget}>
-                        <SelectTrigger className="h-9 flex-1 text-sm">
-                          <SelectValue placeholder="选择转交人…" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {(usersQuery.data?.users ?? [])
-                            .filter((u) => u.id !== currentUserId)
-                            .map((u) => (
-                              <SelectItem key={u.id} value={u.id}>
-                                {u.displayName}
-                              </SelectItem>
-                            ))}
-                        </SelectContent>
-                      </Select>
-                      <Button
-                        size="sm"
-                        disabled={!transferTarget || transferMutation.isPending}
-                        onClick={() => transferMutation.mutate()}
-                      >
-                        确认转交
-                      </Button>
-                    </div>
-                  )}
+                  <Button
+                    variant="secondary"
+                    className="shrink-0 self-end"
+                    disabled={!commentText.trim() || commentMutation.isPending}
+                    onClick={() => commentMutation.mutate()}
+                  >
+                    <MessageSquare className="h-4 w-4" />
+                    发送
+                  </Button>
+                </div>
+              </section>
+            </div>
+
+            {(myPendingTask || canWithdraw) && (
+              <div className="border-t bg-card/95 p-4 space-y-3">
+                {myPendingTask && (
+                  <>
+                    <Textarea
+                      rows={2}
+                      placeholder="填写审批意见（驳回时必填）"
+                      value={decisionComment}
+                      onChange={(e) => {
+                        setDecisionComment(e.target.value);
+                        if (actionError) setActionError(null);
+                      }}
+                    />
+                    {showTransfer && (
+                      <div className="flex items-center gap-2">
+                        <Select
+                          value={transferTarget}
+                          onValueChange={setTransferTarget}
+                        >
+                          <SelectTrigger className="h-9 flex-1 text-sm">
+                            <SelectValue placeholder="选择转交人…" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {(usersQuery.data?.users ?? [])
+                              .filter((u) => u.id !== currentUserId)
+                              .map((u) => (
+                                <SelectItem key={u.id} value={u.id}>
+                                  {u.displayName}
+                                </SelectItem>
+                              ))}
+                          </SelectContent>
+                        </Select>
+                        <Button
+                          size="sm"
+                          disabled={!transferTarget || transferMutation.isPending}
+                          onClick={() => transferMutation.mutate()}
+                        >
+                          确认转交
+                        </Button>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap gap-2">
-                    <Button
-                      data-testid="approve-btn"
-                      disabled={decideMutation.isPending}
-                      onClick={() => decideMutation.mutate('approved')}
-                    >
-                      <Check className="h-4 w-4" />
-                      同意
-                    </Button>
-                    <Button
-                      data-testid="reject-btn"
-                      variant="destructive"
-                      disabled={decideMutation.isPending}
-                      onClick={() => decideMutation.mutate('rejected')}
-                    >
-                      <X className="h-4 w-4" />
-                      驳回
-                    </Button>
+                    {myPendingTask && (
+                      <>
+                        <Button
+                          data-testid="approve-btn"
+                          disabled={decideMutation.isPending}
+                          onClick={() => decideMutation.mutate('approved')}
+                        >
+                          <Check className="h-4 w-4" />
+                          同意
+                        </Button>
+                        <Button
+                          data-testid="reject-btn"
+                          variant="destructive"
+                          disabled={decideMutation.isPending}
+                          onClick={handleRejectClick}
+                        >
+                          <X className="h-4 w-4" />
+                          驳回
+                        </Button>
+                        <Button
+                          variant="outline"
+                          onClick={() => setShowTransfer((v) => !v)}
+                        >
+                          <ArrowRightLeft className="h-4 w-4" />
+                          转交
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                  {canWithdraw && (
                     <Button
                       variant="outline"
-                      onClick={() => setShowTransfer((v) => !v)}
+                      size="sm"
+                      disabled={withdrawMutation.isPending}
+                      onClick={() => setConfirmAction('withdraw')}
                     >
-                      <ArrowRightLeft className="h-4 w-4" />
-                      转交
+                      <RotateCcw className="h-4 w-4" />
+                      撤回申请
                     </Button>
-                  </div>
-                </section>
-              </>
-            )}
-
-            {canWithdraw && (
-              <div className="flex justify-end">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={withdrawMutation.isPending}
-                  onClick={() => withdrawMutation.mutate()}
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  撤回申请
-                </Button>
+                  )}
+                </div>
               </div>
             )}
-
-            <Separator />
-
-            <section className="space-y-3">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                评论与沟通 ({detail.comments.length})
-              </h4>
-              <div className="space-y-2">
-                {detail.comments.map((c) => (
-                  <div key={c.id} className="rounded-md bg-muted/40 p-3 text-sm">
-                    <div className="flex items-center justify-between text-xs text-muted-foreground">
-                      <span className="font-medium text-foreground">
-                        {userName(c.authorId)}
-                      </span>
-                      <span>
-                        {new Date(c.createdAt).toLocaleString('zh-CN')}
-                      </span>
-                    </div>
-                    <p className="mt-1">{c.content}</p>
-                  </div>
-                ))}
-              </div>
-              <div className="flex gap-2">
-                <Textarea
-                  placeholder="发表评论…"
-                  value={commentText}
-                  onChange={(e) => setCommentText(e.target.value)}
-                />
-                <Button
-                  variant="secondary"
-                  className="shrink-0 self-end"
-                  disabled={!commentText.trim() || commentMutation.isPending}
-                  onClick={() => commentMutation.mutate()}
-                >
-                  <MessageSquare className="h-4 w-4" />
-                  发送
-                </Button>
-              </div>
-            </section>
-          </div>
+          </>
         )}
       </SheetContent>
+
+      <ConfirmDialog
+        open={confirmAction === 'reject'}
+        onOpenChange={(open) => !open && setConfirmAction(null)}
+        title="确认驳回审批"
+        description={`驳回后流程将终止。驳回原因：「${decisionComment.trim()}」`}
+        confirmLabel="确认驳回"
+        variant="destructive"
+        loading={decideMutation.isPending}
+        onConfirm={() => decideMutation.mutate('rejected')}
+      />
+
+      <ConfirmDialog
+        open={confirmAction === 'withdraw'}
+        onOpenChange={(open) => !open && setConfirmAction(null)}
+        title="确认撤回申请"
+        description="撤回后当前审批流程将立即终止，待办任务将被取消。"
+        confirmLabel="确认撤回"
+        variant="destructive"
+        loading={withdrawMutation.isPending}
+        onConfirm={() => withdrawMutation.mutate()}
+      />
     </Sheet>
   );
 }
