@@ -1,10 +1,13 @@
+import { lazy, Suspense } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/AppShell';
 import { NewApprovalPage } from '@/pages/NewApprovalPage';
 import { NotificationsPage } from '@/pages/NotificationsPage';
-import { TemplatesPage } from '@/pages/TemplatesPage';
+import { TemplatesListPage } from '@/pages/TemplatesListPage';
 import { WorkbenchPage } from '@/pages/WorkbenchPage';
+
+const TemplateStudioPage = lazy(() => import('@/pages/TemplateStudioPage'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -24,7 +27,21 @@ export function App() {
             <Route index element={<WorkbenchPage />} />
             <Route path="new" element={<NewApprovalPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
-            <Route path="templates" element={<TemplatesPage />} />
+            <Route path="templates" element={<TemplatesListPage />} />
+            <Route
+              path="templates/:id/studio"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="p-8 text-center text-sm text-muted-foreground">
+                      正在加载设计器...
+                    </div>
+                  }
+                >
+                  <TemplateStudioPage />
+                </Suspense>
+              }
+            />
           </Route>
         </Routes>
       </BrowserRouter>

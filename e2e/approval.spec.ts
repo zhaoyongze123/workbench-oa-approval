@@ -80,35 +80,38 @@ test.describe('OA Approval Full-Stack E2E', () => {
     await expect(page.getByText('已通过').first()).toBeVisible();
     await page.keyboard.press('Escape');
 
-    // 4. Switch to Admin -> test 4-tab template studio (Basic, Form 3-panel, Flow vertical nodes, Versions)
+    // 4. Switch to Admin -> test 2-level Template Management + 4-tab Template Studio
     await switchDevUser(page, /系统管理员/);
     await page.getByRole('link', { name: '模板管理' }).click();
-    await expect(page.getByRole('heading', { name: '模板管理' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '审批模板管理' })).toBeVisible();
+    await page.getByRole('button', { name: '进入设计' }).first().click();
 
     // Form Design 3-panel tab (default)
-    await expect(page.getByText('表单实时预览')).toBeVisible();
+    await expect(page.getByText('控件库')).toBeVisible();
+    await expect(page.getByText('属性配置')).toBeVisible();
+    await page.getByRole('button', { name: '真实预览' }).click();
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, 'templates-form-builder.png'),
       fullPage: true,
     });
 
-    // Flow Designer vertical node tab
-    await page.getByRole('tab', { name: '审批流程' }).click();
-    await expect(page.getByText('员工提交申请')).toBeVisible();
+    // Flow Designer tab
+    await page.getByRole('tab', { name: '2. 流程设计' }).click();
+    await expect(page.getByText(/可视化流程工作台/)).toBeVisible();
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, 'templates-flow-designer.png'),
       fullPage: true,
     });
 
-    // Basic tab -> edit draft name without publishing
-    await page.getByRole('tab', { name: '基础信息' }).click();
+    // Settings tab -> edit draft name without publishing
+    await page.getByRole('tab', { name: '3. 高级设置' }).click();
     await page.getByTestId('tpl-name-input').fill('未发布草稿名称');
     await page.getByTestId('save-draft-btn').click();
     await expect(page.getByText(/草稿已保存/)).toBeVisible();
 
     // Versions tab
     await page.getByRole('tab', { name: '版本历史' }).click();
-    await expect(page.getByText('版本 v1')).toBeVisible();
+    await expect(page.getByText('v1')).toBeVisible();
 
     // Switch back to Requester -> draft name must NOT leak into /new
     await switchDevUser(page, /李四/);
