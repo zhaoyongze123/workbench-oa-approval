@@ -18,6 +18,9 @@ export interface TaskRow {
   instanceId: string;
   stageId: string;
   assigneeId: string;
+  taskType?: string;
+  stepOrder?: number;
+  dueAt?: string | null;
   status: string;
   decision: string | null;
   comment: string | null;
@@ -49,8 +52,11 @@ export interface TemplateRow {
   code: string;
   name: string;
   description: string;
+  category: string;
+  enabled: number;
   status: string;
   draftFormSchemaJson: string;
+  draftUiSchemaJson: string;
   draftFlowConfigJson: string;
   latestVersionNo: number;
   lockVersion: number;
@@ -63,6 +69,8 @@ export interface TemplateVersionRow {
   templateId: string;
   versionNo: number;
   formSchemaJson: string;
+  uiSchemaJson: string;
+  flowSchemaVersion: number;
   flowRulesJson: string;
   bpmnXml: string;
   publishedAt: string;
@@ -109,14 +117,18 @@ export function toTemplateDto(row: TemplateRow) {
   const flowConfig = JSON.parse(row.draftFlowConfigJson) as Record<string, unknown> & {
     draftName?: string;
     draftDescription?: string;
+    draftCategory?: string;
   };
   return {
     id: row.id,
     code: row.code,
     name: flowConfig.draftName ?? row.name,
     description: flowConfig.draftDescription ?? row.description,
+    category: flowConfig.draftCategory ?? row.category ?? '通用',
+    enabled: row.enabled === 1,
     status: row.status,
     formSchema: JSON.parse(row.draftFormSchemaJson) as Record<string, unknown>,
+    uiSchema: JSON.parse(row.draftUiSchemaJson || '{}') as Record<string, unknown>,
     flowConfig,
     latestVersionNo: row.latestVersionNo,
     lockVersion: row.lockVersion,
@@ -135,10 +147,14 @@ export function toPublishedTemplateDto(
     code: row.code,
     name: row.name,
     description: row.description,
+    category: row.category ?? '通用',
+    enabled: row.enabled === 1,
     status: row.status,
     versionNo: version.versionNo,
     latestVersionNo: row.latestVersionNo,
     formSchema: JSON.parse(version.formSchemaJson) as Record<string, unknown>,
+    uiSchema: JSON.parse(version.uiSchemaJson || '{}') as Record<string, unknown>,
+    flowSchemaVersion: version.flowSchemaVersion ?? 1,
     flowRules: JSON.parse(version.flowRulesJson) as Record<string, unknown>,
     publishedAt: version.publishedAt,
   };

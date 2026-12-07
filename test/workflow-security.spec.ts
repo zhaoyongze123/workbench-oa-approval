@@ -85,9 +85,7 @@ describe('Workflow Security & Compiler', () => {
           <endEvent id="e" />
         </process>
       </definitions>`;
-    await expect(assertSafeBpmnXml(parallelGatewayXml)).rejects.toThrow(
-      /Disallowed BPMN element type: bpmn:ParallelGateway/,
-    );
+    await expect(assertSafeBpmnXml(parallelGatewayXml)).resolves.toBeUndefined();
   });
 
   it('rejects unsafe JS expressions and invalid FEEL syntax', () => {

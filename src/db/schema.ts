@@ -23,8 +23,11 @@ export const approvalTemplates = sqliteTable('approval_templates', {
   code: text('code').notNull().unique(),
   name: text('name').notNull(),
   description: text('description').notNull().default(''),
+  category: text('category').notNull().default('通用'),
+  enabled: integer('enabled').notNull().default(1),
   status: text('status').notNull().default('draft'),
   draftFormSchemaJson: text('draft_form_schema_json').notNull(),
+  draftUiSchemaJson: text('draft_ui_schema_json').notNull().default('{}'),
   draftFlowConfigJson: text('draft_flow_config_json').notNull(),
   latestVersionNo: integer('latest_version_no').notNull().default(0),
   lockVersion: integer('lock_version').notNull().default(0),
@@ -41,6 +44,8 @@ export const approvalTemplateVersions = sqliteTable(
       .references(() => approvalTemplates.id),
     versionNo: integer('version_no').notNull(),
     formSchemaJson: text('form_schema_json').notNull(),
+    uiSchemaJson: text('ui_schema_json').notNull().default('{}'),
+    flowSchemaVersion: integer('flow_schema_version').notNull().default(1),
     flowRulesJson: text('flow_rules_json').notNull(),
     bpmnXml: text('bpmn_xml').notNull(),
     publishedAt: text('published_at').notNull(),
@@ -97,6 +102,9 @@ export const approvalTasks = sqliteTable(
     assigneeId: text('assignee_id')
       .notNull()
       .references(() => users.id),
+    taskType: text('task_type').notNull().default('approval'), // approval | handling
+    stepOrder: integer('step_order').notNull().default(0),
+    dueAt: text('due_at'),
     status: text('status').notNull(), // pending | approved | rejected | canceled | transferred
     decision: text('decision'),
     comment: text('comment'),
@@ -140,6 +148,7 @@ export const notifications = sqliteTable(
     title: text('title').notNull(),
     content: text('content').notNull(),
     isRead: integer('is_read').notNull().default(0),
+    dedupeKey: text('dedupe_key'),
     createdAt: text('created_at').notNull(),
   },
   (table) => [
@@ -148,6 +157,7 @@ export const notifications = sqliteTable(
       table.isRead,
       table.createdAt,
     ),
+    uniqueIndex('uq_notifications_dedupe').on(table.userId, table.dedupeKey),
   ],
 );
 

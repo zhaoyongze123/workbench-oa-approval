@@ -10,13 +10,22 @@ export interface WorkflowStepResult {
   stateJson: string;
 }
 
+export interface WorkflowStepV2Result {
+  status: 'waiting' | 'completed';
+  waitingStageIds: string[];
+  ccTriggeredIds: string[];
+  stateJson: string;
+}
+
 const ALLOWED_BPMN_TYPES = new Set([
   'bpmn:Definitions',
   'bpmn:Process',
   'bpmn:StartEvent',
   'bpmn:EndEvent',
   'bpmn:UserTask',
+  'bpmn:Task',
   'bpmn:ExclusiveGateway',
+  'bpmn:ParallelGateway',
   'bpmn:SequenceFlow',
   'bpmn:FormalExpression',
 ]);
@@ -292,6 +301,210 @@ export class BpmnWorkflowAdapter {
       engine.once('error', fail);
 
       trigger(listener, arm).catch(fail);
+    });
+  }
+
+  async startProcessV2(
+    bpmnXml: string,
+    variables: Record<string, unknown>,
+    timeoutMs = 15000,
+  ): Promise<WorkflowStepV2Result> {
+    await assertSafeBpmnXml(bpmnXml);
+    const ccTriggeredIds: string[] = [];
+
+    const engine = new Engine({
+      name: 'oa-approval-v2',
+      source: bpmnXml,
+      expressions: createFeelExpressions(),
+      variables,
+      extensions: {
+        ccCapture(activity: {
+          id: string;
+          type: string;
+          on: (event: string, cb: () => void) => void;
+        }) {
+          if (activity.type === 'bpmn:Task' && activity.id.startsWith('cc_')) {
+            activity.on('end', () => {
+              ccTriggeredIds.push(activity.id);
+            });
+          }
+        },
+      },
+    });
+
+    return this.runV2UntilSettled(
+      engine,
+      ccTriggeredIds,
+      async (listener, arm, waitingIds) => {
+        arm(true);
+        await engine.execute({ variables, listener });
+        void waitingIds;
+      },
+      timeoutMs,
+    );
+  }
+
+  async signalStageV2(
+    stateJson: string,
+    stageId: string,
+    variables: Record<string, unknown>,
+    timeoutMs = 15000,
+  ): Promise<WorkflowStepV2Result> {
+    const parsedState = JSON.parse(stateJson) as Record<string, unknown>;
+    if (parsedState?.terminated === true) {
+      throw new Error(
+        `Cannot signal terminated BPMN snapshot (reason=${String(parsedState.reason ?? 'unknown')})`,
+      );
+    }
+
+    const ccTriggeredIds: string[] = [];
+    const engine = new Engine({
+      expressions: createFeelExpressions(),
+      extensions: {
+        ccCapture(activity: {
+          id: string;
+          type: string;
+          on: (event: string, cb: () => void) => void;
+        }) {
+          if (activity.type === 'bpmn:Task' && activity.id.startsWith('cc_')) {
+            activity.on('end', () => {
+              ccTriggeredIds.push(activity.id);
+            });
+          }
+        },
+      },
+    }).recover(parsedState as never);
+
+    return this.runV2UntilSettled(
+      engine,
+      ccTriggeredIds,
+      async (listener, arm, waitingIds, scheduleCheck) => {
+        arm(false);
+        const resumed = await engine.resume({ listener });
+        resumed.environment.assignVariables(variables);
+        for (const def of resumed.definitions ?? []) {
+          def.environment?.assignVariables?.(variables);
+          for (const proc of def.getProcesses?.() ?? []) {
+            proc.environment?.assignVariables?.(variables);
+          }
+        }
+        const waiting = resumed.getPostponed().find((api) => api.id === stageId);
+        if (!waiting) {
+          throw new Error(`No waiting BPMN UserTask found for stageId=${stageId}`);
+        }
+        waitingIds.delete(stageId);
+        arm(true);
+        waiting.signal(variables);
+        scheduleCheck(false);
+      },
+      timeoutMs,
+    );
+  }
+
+  private async runV2UntilSettled(
+    engine: Engine,
+    ccTriggeredIds: string[],
+    trigger: (
+      listener: EventEmitter,
+      arm: (v: boolean) => void,
+      waitingIds: Set<string>,
+      scheduleCheck: (forceEnd?: boolean) => void,
+    ) => Promise<void>,
+    timeoutMs: number,
+  ): Promise<WorkflowStepV2Result> {
+    const listener = new EventEmitter();
+
+    return new Promise<WorkflowStepV2Result>((resolve, reject) => {
+      let settled = false;
+      let armed = true;
+      let completed = false;
+      let inFlight = 0;
+      let immediateHandle: ReturnType<typeof setImmediate> | null = null;
+      const waitingIds = new Set<string>();
+
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        if (immediateHandle) clearImmediate(immediateHandle);
+        void engine.stop();
+        reject(new Error(`BPMN v2 execution timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+
+      const fail = (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (immediateHandle) clearImmediate(immediateHandle);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      };
+
+      const finish = async () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (immediateHandle) clearImmediate(immediateHandle);
+        try {
+          if (!completed) {
+            await engine.stop();
+          }
+          const state = await engine.getState();
+          resolve({
+            status: completed ? 'completed' : 'waiting',
+            waitingStageIds: completed ? [] : [...waitingIds],
+            ccTriggeredIds,
+            stateJson: JSON.stringify(state),
+          });
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      };
+
+      const scheduleCheck = (forceEnd = false) => {
+        if (settled) return;
+        if (immediateHandle) clearImmediate(immediateHandle);
+        immediateHandle = setImmediate(() => {
+          if (settled) return;
+          if (forceEnd || completed || inFlight === 0) {
+            void finish();
+          }
+        });
+      };
+
+      listener.on('activity.enter', () => {
+        if (armed) inFlight += 1;
+      });
+
+      listener.on('activity.wait', (elementApi: { id: string; type: string }) => {
+        if (elementApi.type === 'bpmn:UserTask') {
+          waitingIds.add(elementApi.id);
+        }
+        if (armed) {
+          inFlight = Math.max(0, inFlight - 1);
+          if (inFlight === 0) scheduleCheck(false);
+        }
+      });
+
+      listener.on('activity.leave', () => {
+        if (armed) {
+          inFlight = Math.max(0, inFlight - 1);
+          if (inFlight === 0) scheduleCheck(false);
+        }
+      });
+
+      listener.on('activity.error', (err: unknown) => {
+        fail(err);
+      });
+
+      engine.once('end', () => {
+        completed = true;
+        scheduleCheck(true);
+      });
+
+      engine.once('error', fail);
+
+      trigger(listener, (v) => {
+        armed = v;
+      }, waitingIds, scheduleCheck).catch(fail);
     });
   }
 }

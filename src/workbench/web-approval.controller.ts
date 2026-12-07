@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { ApprovalService } from '../approval/approval.service.js';
 import { TemplateService } from '../approval/template.service.js';
 import { FlowDefinitionSchema } from '../workflow/flow-compiler.js';
+import { FlowDefinitionV2Schema } from '../workflow/flow-model.js';
 import {
   BrowserIdentityGuard,
   type MemberRequest,
@@ -24,8 +25,14 @@ const saveTemplateSchema = z.object({
   code: z.string().min(1).max(60),
   name: z.string().min(1).max(100),
   description: z.string().max(300).optional(),
+  category: z.string().max(40).optional(),
   formSchema: z.record(z.unknown()),
-  flowDefinition: FlowDefinitionSchema,
+  uiSchema: z.record(z.unknown()).optional(),
+  flowDefinition: z.union([FlowDefinitionV2Schema, FlowDefinitionSchema]),
+});
+
+const toggleTemplateStatusSchema = z.object({
+  enabled: z.boolean(),
 });
 
 const listQuerySchema = z.object({
@@ -39,6 +46,7 @@ const listQuerySchema = z.object({
 const createInstanceSchema = z.object({
   templateId: z.string().min(1),
   formData: z.record(z.unknown()),
+  selectedApprovers: z.record(z.array(z.string().min(1))).optional(),
   idempotencyKey: z.string().min(1).max(128).optional(),
 });
 
@@ -46,6 +54,7 @@ const decideTaskSchema = z.object({
   taskId: z.string().min(1),
   decision: z.enum(['approved', 'rejected']),
   comment: z.string().max(1000).optional(),
+  formDataPatch: z.record(z.unknown()).optional(),
 });
 
 const transferTaskSchema = z.object({
@@ -103,6 +112,21 @@ export class WebApprovalController {
   @Post('templates/:id/publish')
   publishTemplate(@Req() req: MemberRequest, @Param('id') id: string) {
     return this.templates.publishTemplate(req.member.role, id);
+  }
+
+  @Post('admin/templates/:id/duplicate')
+  duplicateTemplate(@Req() req: MemberRequest, @Param('id') id: string) {
+    return this.templates.duplicateTemplate(req.member.role, id);
+  }
+
+  @Patch('admin/templates/:id/status')
+  setTemplateStatus(
+    @Req() req: MemberRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = toggleTemplateStatusSchema.parse(body);
+    return this.templates.setTemplateEnabled(req.member.role, id, parsed.enabled);
   }
 
   @Get('approvals')

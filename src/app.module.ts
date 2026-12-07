@@ -4,6 +4,8 @@ import type { WorkbenchOptions } from '@basilos-ai/workbench-sdk';
 import { WorkbenchModule } from '@basilos-ai/workbench-sdk/nestjs';
 import { ApprovalAccessPolicy } from './approval/approval.policy.js';
 import { ApprovalService } from './approval/approval.service.js';
+import { ApproverResolver } from './approval/approver-resolver.js';
+import { FieldPermissionService } from './approval/field-permission.service.js';
 import { DB_CONTEXT, TemplateService } from './approval/template.service.js';
 import { ZodExceptionFilter } from './common/zod-exception.filter.js';
 import { createDatabase, type DatabaseContext } from './db/database.js';
@@ -53,6 +55,8 @@ export class AppModule {
         { provide: APPLICATION_ID, useValue: config.applicationId },
         BpmnWorkflowAdapter,
         ApprovalAccessPolicy,
+        ApproverResolver,
+        FieldPermissionService,
         TemplateService,
         ApprovalService,
         UserService,
@@ -62,6 +66,8 @@ export class AppModule {
         DB_CONTEXT,
         BpmnWorkflowAdapter,
         ApprovalAccessPolicy,
+        ApproverResolver,
+        FieldPermissionService,
         TemplateService,
         ApprovalService,
         UserService,
