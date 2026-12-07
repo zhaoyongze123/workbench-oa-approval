@@ -87,6 +87,13 @@ export class WebApprovalController {
     return { templates: this.templates.listAllTemplatesForAdmin(req.member.role) };
   }
 
+  @Get('admin/templates/:id/versions')
+  listTemplateVersions(@Req() req: MemberRequest, @Param('id') id: string) {
+    return {
+      versions: this.templates.listTemplateVersions(req.member.role, id),
+    };
+  }
+
   @Post('templates')
   saveTemplate(@Req() req: MemberRequest, @Body() body: unknown) {
     const parsed = saveTemplateSchema.parse(body);

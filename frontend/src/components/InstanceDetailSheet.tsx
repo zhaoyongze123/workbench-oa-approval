@@ -3,6 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRightLeft, Check, MessageSquare, RotateCcw, X } from 'lucide-react';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import {
   Sheet,
@@ -183,17 +190,28 @@ export function InstanceDetailSheet({
               <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 审批任务轨迹
               </h4>
-              <div className="space-y-2">
+              <div className="relative pl-5 space-y-3 before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-px before:bg-border">
                 {detail.tasks.map((t) => (
                   <div
                     key={t.id}
-                    className="flex items-start justify-between rounded-md border p-3 text-sm"
+                    className="relative flex items-start justify-between rounded-lg border bg-card p-3.5 text-sm shadow-2xs"
                   >
+                    <span
+                      className={
+                        t.status === 'approved'
+                          ? 'absolute -left-5 top-4 h-3 w-3 rounded-full border-2 border-background bg-emerald-500'
+                          : t.status === 'rejected'
+                            ? 'absolute -left-5 top-4 h-3 w-3 rounded-full border-2 border-background bg-destructive'
+                            : t.status === 'pending'
+                              ? 'absolute -left-5 top-4 h-3 w-3 rounded-full border-2 border-background bg-amber-500'
+                              : 'absolute -left-5 top-4 h-3 w-3 rounded-full border-2 border-background bg-muted-foreground/40'
+                      }
+                    />
                     <div className="space-y-0.5">
                       <div className="font-medium">
                         {userName(t.assigneeId)}
-                        <span className="ml-2 text-xs text-muted-foreground">
-                          ({t.stageId})
+                        <span className="ml-2 text-xs font-normal text-muted-foreground">
+                          {t.stageId}
                         </span>
                       </div>
                       {t.transferredFrom && (
@@ -225,20 +243,20 @@ export function InstanceDetailSheet({
                   />
                   {showTransfer && (
                     <div className="flex items-center gap-2">
-                      <select
-                        value={transferTarget}
-                        onChange={(e) => setTransferTarget(e.target.value)}
-                        className="h-9 flex-1 rounded-md border border-input bg-background px-3 text-sm"
-                      >
-                        <option value="">选择转交人…</option>
-                        {(usersQuery.data?.users ?? [])
-                          .filter((u) => u.id !== currentUserId)
-                          .map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.displayName}
-                            </option>
-                          ))}
-                      </select>
+                      <Select value={transferTarget} onValueChange={setTransferTarget}>
+                        <SelectTrigger className="h-9 flex-1 text-sm">
+                          <SelectValue placeholder="选择转交人…" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(usersQuery.data?.users ?? [])
+                            .filter((u) => u.id !== currentUserId)
+                            .map((u) => (
+                              <SelectItem key={u.id} value={u.id}>
+                                {u.displayName}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
                       <Button
                         size="sm"
                         disabled={!transferTarget || transferMutation.isPending}

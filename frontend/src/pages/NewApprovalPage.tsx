@@ -68,8 +68,8 @@ export function NewApprovalPage() {
                 className={cn(
                   'w-full rounded-lg border p-3.5 text-left transition-colors cursor-pointer',
                   isSelected
-                    ? 'border-primary bg-accent/60'
-                    : 'bg-card hover:bg-accent/30',
+                    ? 'border-foreground/25 bg-accent/70 shadow-2xs'
+                    : 'bg-card hover:bg-muted/50',
                 )}
               >
                 <div className="flex items-center justify-between">

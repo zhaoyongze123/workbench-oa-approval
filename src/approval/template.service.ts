@@ -339,4 +339,31 @@ export class TemplateService {
       .all()
       .map(toTemplateDto);
   }
+
+  listTemplateVersions(actorRole: string, templateId: string) {
+    this.policy.assertCanManageTemplate(actorRole);
+    this.getTemplateById(templateId);
+    return this.dbCtx.db
+      .select()
+      .from(approvalTemplateVersions)
+      .where(eq(approvalTemplateVersions.templateId, templateId))
+      .orderBy(desc(approvalTemplateVersions.versionNo))
+      .all()
+      .map((v) => {
+        const schema = JSON.parse(v.formSchemaJson) as {
+          properties?: Record<string, unknown>;
+        };
+        const rules = JSON.parse(v.flowRulesJson) as Record<string, unknown>;
+        return {
+          id: v.id,
+          templateId: v.templateId,
+          versionNo: v.versionNo,
+          publishedAt: v.publishedAt,
+          fieldCount: Object.keys(schema.properties ?? {}).length,
+          stageCount: Object.keys(rules).length,
+          formSchema: schema,
+          flowRules: rules,
+        };
+      });
+  }
 }

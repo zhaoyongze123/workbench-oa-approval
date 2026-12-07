@@ -76,8 +76,11 @@ export function NotificationsPage() {
             >
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
+                  {n.isRead === 0 && (
+                    <span className="h-2 w-2 rounded-full bg-primary" />
+                  )}
                   <span className="text-sm font-medium">{n.title}</span>
-                  {n.isRead === 0 && <Badge variant="default">未读</Badge>}
+                  {n.isRead === 0 && <Badge variant="secondary">未读</Badge>}
                 </div>
                 <p className="text-xs text-muted-foreground">{n.content}</p>
               </div>

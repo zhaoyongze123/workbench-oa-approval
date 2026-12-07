@@ -13,6 +13,14 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
   Table,
   TableBody,
   TableCell,
@@ -159,20 +167,24 @@ export function WorkbenchPage() {
               className="pl-8"
             />
           </div>
-          <select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
+          <Select
+            value={statusFilter || 'all'}
+            onValueChange={(v) => {
+              setStatusFilter(v === 'all' ? '' : v);
               setPage(0);
             }}
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
           >
-            <option value="">全部状态</option>
-            <option value="pending">审批中</option>
-            <option value="approved">已通过</option>
-            <option value="rejected">已驳回</option>
-            <option value="withdrawn">已撤回</option>
-          </select>
+            <SelectTrigger className="h-9 w-32 text-sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">全部状态</SelectItem>
+              <SelectItem value="pending">审批中</SelectItem>
+              <SelectItem value="approved">已通过</SelectItem>
+              <SelectItem value="rejected">已驳回</SelectItem>
+              <SelectItem value="withdrawn">已撤回</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
@@ -193,11 +205,13 @@ export function WorkbenchPage() {
         </TableHeader>
         <TableBody>
           {listQuery.isLoading ? (
-            <TableRow>
-              <TableCell colSpan={columns.length} className="text-center text-muted-foreground">
-                加载中…
-              </TableCell>
-            </TableRow>
+            Array.from({ length: 3 }).map((_, idx) => (
+              <TableRow key={idx}>
+                <TableCell colSpan={columns.length}>
+                  <Skeleton className="h-5 w-full" />
+                </TableCell>
+              </TableRow>
+            ))
           ) : table.getRowModel().rows.length === 0 ? (
             <TableRow>
               <TableCell colSpan={columns.length} className="text-center text-muted-foreground">

@@ -125,6 +125,17 @@ export interface NotificationItem {
   createdAt: string;
 }
 
+export interface TemplateVersionSummary {
+  id: string;
+  templateId: string;
+  versionNo: number;
+  publishedAt: string;
+  fieldCount: number;
+  stageCount: number;
+  formSchema: Record<string, unknown>;
+  flowRules: Record<string, unknown>;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (!headers.has('Content-Type') && init.body) {
@@ -150,6 +161,10 @@ export const api = {
     request<{ templates: PublishedTemplate[] }>('/api/templates'),
   listAdminTemplates: () =>
     request<{ templates: AdminTemplate[] }>('/api/admin/templates'),
+  listTemplateVersions: (templateId: string) =>
+    request<{ versions: TemplateVersionSummary[] }>(
+      `/api/admin/templates/${templateId}/versions`,
+    ),
   saveTemplate: (payload: {
     code: string;
     name: string;
