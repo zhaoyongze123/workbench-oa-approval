@@ -255,34 +255,38 @@ export class BpmnWorkflowAdapter {
         reject(err instanceof Error ? err : new Error(String(err)));
       };
 
-      listener.on('activity.wait', async (elementApi) => {
+      listener.on('activity.wait', (elementApi) => {
         if (!armed) return;
         if (elementApi.type === 'bpmn:UserTask') {
+          void (async () => {
+            try {
+              await engine.stop();
+              const state = await engine.getState();
+              finish({
+                status: 'waiting',
+                waitingStageId: elementApi.id,
+                stateJson: JSON.stringify(state),
+              });
+            } catch (err) {
+              fail(err);
+            }
+          })();
+        }
+      });
+
+      engine.once('end', () => {
+        void (async () => {
           try {
-            await engine.stop();
             const state = await engine.getState();
             finish({
-              status: 'waiting',
-              waitingStageId: elementApi.id,
+              status: 'completed',
+              waitingStageId: null,
               stateJson: JSON.stringify(state),
             });
           } catch (err) {
             fail(err);
           }
-        }
-      });
-
-      engine.once('end', async () => {
-        try {
-          const state = await engine.getState();
-          finish({
-            status: 'completed',
-            waitingStageId: null,
-            stateJson: JSON.stringify(state),
-          });
-        } catch (err) {
-          fail(err);
-        }
+        })();
       });
 
       engine.once('error', fail);

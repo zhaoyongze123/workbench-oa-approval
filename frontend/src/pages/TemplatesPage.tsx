@@ -32,11 +32,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { api, type AdminTemplate } from '@/lib/api';
 import {
+  createEmptyFieldDraft,
   fieldsToSchema,
   formatFeelHuman,
   OP_LABELS,
   parseSimpleFeel,
   schemaToFields,
+  type EditableFieldType,
   type FieldDraft,
 } from '@/lib/form-schema';
 import { cn } from '@/lib/utils';
@@ -354,15 +356,7 @@ export function TemplatesPage() {
                         const nextIdx = fields.length;
                         setFields((prev) => [
                           ...prev,
-                          {
-                            key: `field_${prev.length + 1}`,
-                            title: '新字段',
-                            type: 'string',
-                            required: false,
-                            enumCsv: '',
-                            format: '',
-                            rawExtra: {},
-                          },
+                          createEmptyFieldDraft(prev.length + 1),
                         ]);
                         setSelectedFieldIdx(nextIdx);
                       }}
@@ -538,83 +532,109 @@ export function TemplatesPage() {
                           }
                         />
                       </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="space-y-1">
-                          <label className="text-xs text-muted-foreground">
-                            类型
-                          </label>
-                          <Select
-                            value={activeField.type}
-                            onValueChange={(v) =>
-                              setFields((prev) =>
-                                prev.map((item, i) =>
-                                  i === selectedFieldIdx
-                                    ? {
-                                        ...item,
-                                        type: v as 'string' | 'number' | 'boolean',
-                                      }
-                                    : item,
-                                ),
-                              )
-                            }
-                          >
-                            <SelectTrigger className="h-8 text-xs">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="string">文本</SelectItem>
-                              <SelectItem value="number">数字</SelectItem>
-                              <SelectItem value="boolean">开关</SelectItem>
-                            </SelectContent>
-                          </Select>
+                      {!activeField.editable ? (
+                        <div className="rounded-md border bg-muted/40 p-2.5 text-xs text-muted-foreground">
+                          字段类型 <span className="font-mono font-medium text-foreground">{activeField.type}</span>{' '}
+                          包含复杂结构，已原样保留。请切换「JSON 源码」模式编辑。
                         </div>
-                        <div className="space-y-1">
-                          <label className="text-xs text-muted-foreground">
-                            格式
-                          </label>
-                          <Select
-                            value={activeField.format || 'none'}
-                            onValueChange={(v) =>
-                              setFields((prev) =>
-                                prev.map((item, i) =>
-                                  i === selectedFieldIdx
-                                    ? {
-                                        ...item,
-                                        format: v === 'date' ? 'date' : '',
-                                      }
-                                    : item,
-                                ),
-                              )
-                            }
-                          >
-                            <SelectTrigger className="h-8 text-xs">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">默认</SelectItem>
-                              <SelectItem value="date">日期</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-xs text-muted-foreground">
-                          可选项（逗号分隔）
-                        </label>
-                        <Input
-                          placeholder="如：年假, 病假, 事假"
-                          value={activeField.enumCsv}
-                          onChange={(e) =>
-                            setFields((prev) =>
-                              prev.map((item, i) =>
-                                i === selectedFieldIdx
-                                  ? { ...item, enumCsv: e.target.value }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                      </div>
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-1">
+                              <label className="text-xs text-muted-foreground">
+                                类型
+                              </label>
+                              <Select
+                                value={activeField.type}
+                                onValueChange={(v) =>
+                                  setFields((prev) =>
+                                    prev.map((item, i) =>
+                                      i === selectedFieldIdx
+                                        ? {
+                                            ...item,
+                                            type: v as EditableFieldType,
+                                          }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              >
+                                <SelectTrigger className="h-8 text-xs">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="string">文本</SelectItem>
+                                  <SelectItem value="number">数字</SelectItem>
+                                  <SelectItem value="integer">整数</SelectItem>
+                                  <SelectItem value="boolean">开关</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-xs text-muted-foreground">
+                                格式
+                              </label>
+                              {activeField.format && activeField.format !== 'date' ? (
+                                <Input
+                                  className="h-8 text-xs font-mono"
+                                  disabled
+                                  value={activeField.format}
+                                  title="保留非日期 format，请在 JSON 源码模式编辑"
+                                />
+                              ) : (
+                                <Select
+                                  value={activeField.format || 'none'}
+                                  onValueChange={(v) =>
+                                    setFields((prev) =>
+                                      prev.map((item, i) =>
+                                        i === selectedFieldIdx
+                                          ? {
+                                              ...item,
+                                              format: v === 'date' ? 'date' : '',
+                                            }
+                                          : item,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger className="h-8 text-xs">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="none">默认</SelectItem>
+                                    <SelectItem value="date">日期</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              )}
+                            </div>
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-xs text-muted-foreground">
+                              可选项（逗号分隔）
+                            </label>
+                            {!activeField.enumEditable ? (
+                              <Input
+                                disabled
+                                value="包含数字或含逗号枚举项（已原样保留，请在 JSON 源码编辑）"
+                              />
+                            ) : (
+                              <Input
+                                placeholder="如：年假, 病假, 事假"
+                                value={activeField.enumCsv}
+                                onChange={(e) =>
+                                  setFields((prev) =>
+                                    prev.map((item, i) =>
+                                      i === selectedFieldIdx
+                                        ? { ...item, enumCsv: e.target.value }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              />
+                            )}
+                          </div>
+                        </>
+                      )}
                       <label className="flex items-center gap-2 pt-1 text-sm cursor-pointer">
                         <Checkbox
                           checked={activeField.required}

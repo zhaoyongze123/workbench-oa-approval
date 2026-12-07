@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import AjvModule from 'ajv';
 import addFormatsModule from 'ajv-formats';
-import { and, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
+import { and, desc, eq, like, or, sql } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
 import {
   approvalComments,
@@ -817,42 +817,18 @@ export class ApprovalService {
     const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
     const offset = Math.max(query.offset ?? 0, 0);
 
-    const taskInstanceRows = this.dbCtx.db
-      .selectDistinct({ instanceId: approvalTasks.instanceId })
-      .from(approvalTasks)
-      .where(
-        scope === 'todo'
-          ? and(
-              eq(approvalTasks.assigneeId, actorUserId),
-              eq(approvalTasks.status, 'pending'),
-            )
-          : scope === 'done'
-            ? and(
-                eq(approvalTasks.assigneeId, actorUserId),
-                inArray(approvalTasks.status, ['approved', 'rejected', 'transferred']),
-              )
-            : eq(approvalTasks.assigneeId, actorUserId),
-      )
-      .all();
-
-    const taskInstanceIds = taskInstanceRows.map((r) => r.instanceId);
-
     let scopeCond;
     if (scope === 'initiated') {
       scopeCond = eq(approvalInstances.requesterId, actorUserId);
-    } else if (scope === 'todo' || scope === 'done') {
-      if (taskInstanceIds.length === 0) {
-        return { items: [], total: 0, limit, offset };
-      }
-      scopeCond = inArray(approvalInstances.id, taskInstanceIds);
+    } else if (scope === 'todo') {
+      scopeCond = sql`${approvalInstances.id} IN (SELECT t.instance_id FROM approval_tasks t WHERE t.assignee_id = ${actorUserId} AND t.status = 'pending')`;
+    } else if (scope === 'done') {
+      scopeCond = sql`${approvalInstances.id} IN (SELECT t.instance_id FROM approval_tasks t WHERE t.assignee_id = ${actorUserId} AND t.status IN ('approved', 'rejected', 'transferred'))`;
     } else {
-      scopeCond =
-        taskInstanceIds.length > 0
-          ? or(
-              eq(approvalInstances.requesterId, actorUserId),
-              inArray(approvalInstances.id, taskInstanceIds),
-            )
-          : eq(approvalInstances.requesterId, actorUserId);
+      scopeCond = or(
+        eq(approvalInstances.requesterId, actorUserId),
+        sql`${approvalInstances.id} IN (SELECT t.instance_id FROM approval_tasks t WHERE t.assignee_id = ${actorUserId})`,
+      )!;
     }
 
     const filters = [scopeCond];

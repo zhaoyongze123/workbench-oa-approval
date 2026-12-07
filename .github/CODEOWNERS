@@ -1,7 +1,12 @@
-# Protected Engineering Governance & Guardrail Files
-# Pair with GitHub Branch Rulesets (require review from code owners + required status checks).
+# Protected Engineering Governance, Check Entrypoints & Guardrail Files
+# Pair with GitHub Branch Rulesets (required status checks + code owner review) where supported.
 /.github/ @zhaoyongze123
 /AGENTS.md @zhaoyongze123
+/package.json @zhaoyongze123
+/package-lock.json @zhaoyongze123
+/frontend/package.json @zhaoyongze123
+/frontend/package-lock.json @zhaoyongze123
+/scripts/ @zhaoyongze123
 /eslint.config.mjs @zhaoyongze123
 /frontend/eslint.config.mjs @zhaoyongze123
 /frontend/scripts/check-design-system.mjs @zhaoyongze123
@@ -10,3 +15,7 @@
 /knip.json @zhaoyongze123
 /.semgrep/ @zhaoyongze123
 /docs/governance/ @zhaoyongze123
+/test/query-budget.spec.ts @zhaoyongze123
+/test/form-schema-roundtrip.spec.ts @zhaoyongze123
+/test/guardrails-negative.spec.ts @zhaoyongze123
+/test/workflow-security.spec.ts @zhaoyongze123

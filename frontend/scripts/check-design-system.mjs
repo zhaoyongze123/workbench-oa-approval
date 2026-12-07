@@ -5,11 +5,16 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FRONTEND_ROOT = path.resolve(__dirname, '..');
+const customRootIdx = process.argv.indexOf('--root');
+const SCAN_ROOT =
+  customRootIdx !== -1 && process.argv[customRootIdx + 1]
+    ? path.resolve(process.argv[customRootIdx + 1])
+    : FRONTEND_ROOT;
 const SCAN_TARGETS = [
-  path.join(FRONTEND_ROOT, 'src', 'pages'),
-  path.join(FRONTEND_ROOT, 'src', 'components'),
+  path.join(SCAN_ROOT, 'src', 'pages'),
+  path.join(SCAN_ROOT, 'src', 'components'),
 ];
-const EXCLUDED_DIRS = new Set([path.join(FRONTEND_ROOT, 'src', 'components', 'ui')]);
+const EXCLUDED_DIRS = new Set([path.join(SCAN_ROOT, 'src', 'components', 'ui')]);
 
 /**
  * Per-file, per-rule allowlist. Every entry MUST document a specific reason.
@@ -76,7 +81,7 @@ const files = SCAN_TARGETS.flatMap((dir) => collectFiles(dir)).sort();
 const violations = [];
 
 for (const file of files) {
-  const relPath = path.relative(FRONTEND_ROOT, file).replace(/\\/g, '/');
+  const relPath = path.relative(SCAN_ROOT, file).replace(/\\/g, '/');
   const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
 
   lines.forEach((line, index) => {

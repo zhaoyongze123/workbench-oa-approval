@@ -7,47 +7,89 @@ import {
 } from '../frontend/src/lib/form-schema.js';
 
 describe('Form Builder JSON Schema Lossless Round-Trip', () => {
-  it('preserves root metadata and advanced per-field JSON Schema keywords', () => {
+  it('preserves integer, array, object, numeric/comma enums, and non-date formats verbatim', () => {
     const originalSchema: Record<string, unknown> = {
       $schema: 'https://json-schema.org/draft/2020-12/schema',
-      title: '费用报销单',
+      title: '综合采购与报销单',
       additionalProperties: false,
       type: 'object',
-      required: ['amount', 'costCenter', 'expenseDate'],
+      required: ['days', 'contactEmail', 'items', 'meta'],
       properties: {
-        amount: {
-          type: 'number',
-          title: '报销金额',
+        days: {
+          type: 'integer',
+          title: '天数',
           minimum: 1,
-          maximum: 50000,
-          multipleOf: 0.01,
-          description: '请填写含税总金额',
+          maximum: 30,
         },
-        costCenter: {
+        priorityLevel: {
+          type: 'integer',
+          title: '优先级',
+          enum: [1, 2, 3],
+          default: 2,
+        },
+        region: {
           type: 'string',
-          title: '成本中心',
-          enum: ['研发部', '市场部', '行政部'],
-          default: '研发部',
-          pattern: '^[\\u4e00-\\u9fa5]+$',
+          title: '区域',
+          enum: ['Shanghai, Pudong', 'Beijing, Haidian'],
         },
-        expenseDate: {
+        contactEmail: {
           type: 'string',
-          title: '发生日期',
-          format: 'date',
-          'x-custom-hint': 'keep-me',
+          title: '联系邮箱',
+          format: 'email',
         },
-        urgent: {
-          type: 'boolean',
-          title: '是否加急',
-          default: false,
+        docUrl: {
+          type: 'string',
+          title: '附件链接',
+          format: 'uri',
+        },
+        items: {
+          type: 'array',
+          title: '明细项',
+          minItems: 1,
+          items: {
+            type: 'object',
+            required: ['sku', 'qty'],
+            properties: {
+              sku: { type: 'string' },
+              qty: { type: 'integer', minimum: 1 },
+            },
+          },
+        },
+        meta: {
+          type: 'object',
+          title: '扩展信息',
+          properties: {
+            projectCode: { type: 'string' },
+          },
         },
       },
     };
 
     const fields = schemaToFields(originalSchema);
-    const roundTripped = fieldsToSchema(fields, originalSchema);
+    expect(fields.find((f) => f.key === 'days')?.type).toBe('integer');
+    expect(fields.find((f) => f.key === 'priorityLevel')?.enumEditable).toBe(false);
+    expect(fields.find((f) => f.key === 'region')?.enumEditable).toBe(false);
+    expect(fields.find((f) => f.key === 'items')?.editable).toBe(false);
+    expect(fields.find((f) => f.key === 'meta')?.editable).toBe(false);
 
-    expect(roundTripped).toEqual(originalSchema);
+    // Edit an editable sibling field and verify unsupported/non-editable fields remain intact
+    const updatedFields = fields.map((f) =>
+      f.key === 'days' ? { ...f, title: '请假天数' } : f,
+    );
+    const roundTripped = fieldsToSchema(updatedFields, originalSchema);
+
+    expect(roundTripped).toEqual({
+      ...originalSchema,
+      properties: {
+        ...(originalSchema.properties as Record<string, unknown>),
+        days: {
+          type: 'integer',
+          title: '请假天数',
+          minimum: 1,
+          maximum: 30,
+        },
+      },
+    });
   });
 
   it('parses and formats simple FEEL conditions cleanly', () => {
@@ -61,7 +103,11 @@ describe('Form Builder JSON Schema Lossless Round-Trip', () => {
       op: '>=',
       value: '5000',
     });
-    expect(formatFeelHuman('form.amount >= 5000', fields)).toBe('报销金额 >= 5000'.replace('>=', '大于等于'));
-    expect(parseSimpleFeel('form.amount > 100 and form.urgent = true')).toBeNull();
+    expect(formatFeelHuman('form.amount >= 5000', fields)).toBe(
+      '报销金额 大于等于 5000',
+    );
+    expect(
+      parseSimpleFeel('form.amount > 100 and form.urgent = true'),
+    ).toBeNull();
   });
 });
