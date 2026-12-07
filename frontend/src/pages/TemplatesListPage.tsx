@@ -31,12 +31,11 @@ import { api, type AdminTemplate } from '@/lib/api';
 
 const CATEGORIES = [
   { value: 'all', label: '全部分类' },
-  { value: '考勤休假', label: '考勤休假' },
-  { value: '财务费控', label: '财务费控' },
-  { value: '采购资产', label: '采购资产' },
-  { value: '法务合同', label: '法务合同' },
   { value: '人事行政', label: '人事行政' },
-  { value: '通用审批', label: '通用审批' },
+  { value: '财务管理', label: '财务管理' },
+  { value: '采购资产', label: '采购资产' },
+  { value: '法务综合', label: '法务综合' },
+  { value: '通用', label: '通用' },
 ];
 
 export function TemplatesListPage() {
@@ -47,7 +46,7 @@ export function TemplatesListPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newCode, setNewCode] = useState('');
-  const [newCategory, setNewCategory] = useState('通用审批');
+  const [newCategory, setNewCategory] = useState('通用');
   const [newDescription, setNewDescription] = useState('');
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -101,12 +100,24 @@ export function TemplatesListPage() {
           schemaVersion: 2,
           nodes: [
             {
+              id: 'start_0',
+              kind: 'start',
+              data: { title: '发起人' },
+            },
+            {
               id: 'stage_manager',
-              type: 'approval',
-              name: '直属主管审批',
-              mode: 'any',
-              assigneeType: 'manager',
-              emptyApproverPolicy: 'admin',
+              kind: 'approval',
+              data: {
+                title: '直属主管审批',
+                mode: 'any',
+                assigneeType: 'manager',
+                emptyApproverPolicy: 'admin',
+              },
+            },
+            {
+              id: 'end_0',
+              kind: 'end',
+              data: { title: '流程结束' },
             },
           ],
         },

@@ -5,22 +5,41 @@ import validator from '@rjsf/validator-ajv8';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Search, UserCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { RjsfDateWidget } from '@/components/RjsfDateWidget';
+import {
+  OA_RJSF_FIELDS,
+  OA_RJSF_TEMPLATES,
+  OA_RJSF_WIDGETS,
+} from '@/components/rjsf-widgets';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { api, type DirectoryUser, type PublishedTemplate } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import {
+  applyFormulasAndLinkage,
+  buildVisibleSchemaAndUi,
+} from '@/studio/form/linkage-engine';
 
 interface FlowRulePreview {
-  mode: 'all' | 'any';
-  assigneeType?: 'users' | 'manager' | 'role';
+  mode: 'all' | 'any' | 'sequential';
+  assigneeType?: string;
   assigneeIds?: string[];
   assigneeRole?: string;
+  nodeType?: 'approval' | 'handling';
 }
+
+const TEMPLATE_CATEGORIES = [
+  '全部',
+  '人事行政',
+  '财务管理',
+  '采购资产',
+  '法务综合',
+  '通用',
+];
 
 function hasFormContent(data: Record<string, unknown>): boolean {
   return Object.values(data).some(
@@ -36,8 +55,12 @@ export function NewApprovalPage() {
     null,
   );
   const [tplSearch, setTplSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('全部');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [formData, setFormData] = useState<Record<string, unknown>>({});
+  const [selectedApprovers, setSelectedApprovers] = useState<
+    Record<string, string[]>
+  >({});
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
     crypto.randomUUID(),
   );
@@ -65,15 +88,34 @@ export function NewApprovalPage() {
   );
   const filteredTemplates = useMemo(() => {
     const q = tplSearch.trim().toLowerCase();
-    if (!q) return templates;
-    return templates.filter(
-      (t) =>
+    return templates.filter((t) => {
+      if (categoryFilter !== '全部' && t.category !== categoryFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         t.name.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q),
-    );
-  }, [templates, tplSearch]);
+        t.description.toLowerCase().includes(q)
+      );
+    });
+  }, [templates, tplSearch, categoryFilter]);
 
-  const activeTemplate = selected ?? templates[0] ?? null;
+  const activeTemplate = selected ?? filteredTemplates[0] ?? templates[0] ?? null;
+
+  const { visibleSchema, visibleUiSchema } = useMemo(() => {
+    if (!activeTemplate) {
+      return { visibleSchema: {}, visibleUiSchema: {} };
+    }
+    const { hiddenKeys } = applyFormulasAndLinkage(
+      activeTemplate.formSchema,
+      formData,
+    );
+    return buildVisibleSchemaAndUi(
+      activeTemplate.formSchema,
+      activeTemplate.uiSchema ?? {},
+      hiddenKeys,
+    );
+  }, [activeTemplate, formData]);
 
   const flowEntries = useMemo(
     () =>
@@ -86,6 +128,7 @@ export function NewApprovalPage() {
   const applyTemplateSwitch = (tpl: PublishedTemplate) => {
     setSelected(tpl);
     setFormData({});
+    setSelectedApprovers({});
     setIdempotencyKey(crypto.randomUUID());
     setSubmitError(null);
   };
@@ -102,9 +145,11 @@ export function NewApprovalPage() {
   const createMutation = useMutation({
     mutationFn: (payload: Record<string, unknown>) => {
       if (!activeTemplate) throw new Error('请选择审批模板');
+      const hasSelfSelect = Object.keys(selectedApprovers).length > 0;
       return api.createInstance({
         templateId: activeTemplate.id,
         formData: payload,
+        selectedApprovers: hasSelfSelect ? selectedApprovers : undefined,
         idempotencyKey,
       });
     },
@@ -130,6 +175,21 @@ export function NewApprovalPage() {
               onChange={(e) => setTplSearch(e.target.value)}
               className="pl-8"
             />
+          </div>
+
+          <div className="flex flex-wrap gap-1">
+            {TEMPLATE_CATEGORIES.map((cat) => (
+              <Button
+                key={cat}
+                type="button"
+                variant={categoryFilter === cat ? 'secondary' : 'ghost'}
+                size="sm"
+                className="h-7 px-2 text-xs"
+                onClick={() => setCategoryFilter(cat)}
+              >
+                {cat}
+              </Button>
+            ))}
           </div>
 
           <div className="space-y-2">
@@ -186,12 +246,20 @@ export function NewApprovalPage() {
               {activeTemplate ? (
                 <Form
                   key={activeTemplate.versionId}
-                  schema={activeTemplate.formSchema as RJSFSchema}
+                  schema={visibleSchema as RJSFSchema}
+                  uiSchema={visibleUiSchema}
                   formData={formData}
                   validator={validator}
-                  widgets={{ date: RjsfDateWidget, DateWidget: RjsfDateWidget }}
+                  widgets={OA_RJSF_WIDGETS}
+                  fields={OA_RJSF_FIELDS}
+                  templates={OA_RJSF_TEMPLATES}
                   onChange={(evt) => {
-                    setFormData((evt.formData ?? {}) as Record<string, unknown>);
+                    const raw = (evt.formData ?? {}) as Record<string, unknown>;
+                    const { nextData } = applyFormulasAndLinkage(
+                      activeTemplate.formSchema,
+                      raw,
+                    );
+                    setFormData(nextData);
                     if (submitError) {
                       setIdempotencyKey(crypto.randomUUID());
                       setSubmitError(null);
@@ -203,6 +271,43 @@ export function NewApprovalPage() {
                     )
                   }
                 >
+                  {flowEntries
+                    .filter(([, r]) => r.assigneeType === 'self_select')
+                    .map(([stageId]) => {
+                      const picked = selectedApprovers[stageId] ?? [];
+                      return (
+                        <div
+                          key={stageId}
+                          className="mb-4 space-y-2 rounded-lg border bg-muted/20 p-3 text-xs"
+                        >
+                          <div className="font-medium text-foreground">
+                            自选审批人（{stageId}）
+                          </div>
+                          <div className="flex flex-wrap gap-3">
+                            {(usersQuery.data?.users ?? []).map((u) => (
+                              <label
+                                key={u.id}
+                                className="flex cursor-pointer items-center gap-1.5"
+                              >
+                                <Checkbox
+                                  checked={picked.includes(u.id)}
+                                  onCheckedChange={(checked) => {
+                                    setSelectedApprovers((prev) => {
+                                      const cur = prev[stageId] ?? [];
+                                      const next = checked
+                                        ? [...cur, u.id]
+                                        : cur.filter((x) => x !== u.id);
+                                      return { ...prev, [stageId]: next };
+                                    });
+                                  }}
+                                />
+                                <span>{u.displayName}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
                   <div className="pt-2">
                     <Button
                       type="submit"
@@ -233,11 +338,25 @@ export function NewApprovalPage() {
                     const approverLabel =
                       rule.assigneeType === 'manager'
                         ? '直属主管'
-                        : rule.assigneeType === 'role'
-                          ? `角色：${rule.assigneeRole ?? '未指定'}`
-                          : (rule.assigneeIds ?? [])
-                              .map((id) => userMap.get(id)?.displayName ?? id)
-                              .join('、') || '指定成员';
+                        : rule.assigneeType === 'multi_manager'
+                          ? '多级主管'
+                          : rule.assigneeType === 'dept_head'
+                            ? '部门负责人'
+                            : rule.assigneeType === 'form_user'
+                              ? '表单内联系人'
+                              : rule.assigneeType === 'self_select'
+                                ? '发起人自选'
+                                : rule.assigneeType === 'role'
+                                  ? `角色：${rule.assigneeRole ?? '未指定'}`
+                                  : (rule.assigneeIds ?? [])
+                                      .map((id) => userMap.get(id)?.displayName ?? id)
+                                      .join('、') || '指定成员';
+                    const modeLabel =
+                      rule.mode === 'all'
+                        ? '会签'
+                        : rule.mode === 'sequential'
+                          ? '依次审批'
+                          : '或签';
                     return (
                       <div key={stageId} className="relative flex items-center justify-between gap-2 text-sm">
                         <span className="absolute -left-5 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-background bg-foreground/70" />
@@ -250,9 +369,16 @@ export function NewApprovalPage() {
                             {approverLabel}
                           </span>
                         </div>
-                        <Badge variant="outline" className="shrink-0 text-[11px]">
-                          {rule.mode === 'all' ? '会签' : '或签'}
-                        </Badge>
+                        <div className="flex items-center gap-1">
+                          {rule.nodeType === 'handling' && (
+                            <Badge variant="secondary" className="shrink-0 text-[11px]">
+                              办理
+                            </Badge>
+                          )}
+                          <Badge variant="outline" className="shrink-0 text-[11px]">
+                            {modeLabel}
+                          </Badge>
+                        </div>
                       </div>
                     );
                   })}

@@ -68,11 +68,7 @@ export function OaNodeCard() {
     if (kind === 'parallel_split') return '所有分支同时审批，汇合后继续';
     if (kind === 'parallel_branch') return '并行执行路径';
     if (kind === 'condition_branch') {
-      if (data.isDefault) return '默认分支（其他条件不满足时）';
-      if (data.conditionGroup?.rules?.length) {
-        return `已配置 ${data.conditionGroup.rules.length} 条条件`;
-      }
-      return data.conditionFeel || '请配置分支条件';
+      return data.conditionFeel || '默认分支（其他条件不满足时）';
     }
     const who = ASSIGNEE_LABELS[data.assigneeType ?? 'users'] ?? '指定成员';
     if (kind === 'cc') return `抄送：${who}`;
@@ -100,7 +96,7 @@ export function OaNodeCard() {
         <div className="flex min-w-0 items-center gap-1.5">
           <Icon className="h-3.5 w-3.5 shrink-0 text-primary" />
           <span className="truncate text-xs font-semibold text-foreground">
-            {data.name || meta.label}
+            {data.title || meta.label}
           </span>
         </div>
         <div className="flex items-center gap-1">

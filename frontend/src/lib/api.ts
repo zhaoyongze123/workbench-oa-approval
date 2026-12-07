@@ -36,48 +36,46 @@ export type ApproverAssigneeTypeV2 =
   | 'form_user'
   | 'self_select';
 
-export interface FlowConditionRuleV2 {
-  field: string;
-  op: 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'in' | 'contains';
-  value: unknown;
+export type FlowNodeKindV2 =
+  | 'start'
+  | 'approval'
+  | 'cc'
+  | 'handling'
+  | 'condition_split'
+  | 'condition_branch'
+  | 'parallel_split'
+  | 'parallel_branch'
+  | 'end';
+
+export interface FlowActionPermissionsV2 {
+  approve: boolean;
+  reject: boolean;
+  transfer: boolean;
+  comment: boolean;
 }
 
-export interface FlowConditionGroupV2 {
-  logic: 'and' | 'or';
-  rules: FlowConditionRuleV2[];
-}
-
-export interface FlowBranchV2 {
-  id: string;
-  name: string;
-  isDefault?: boolean;
-  priority?: number;
-  conditionGroup?: FlowConditionGroupV2;
+export interface FlowNodeDataV2 {
+  title: string;
+  assigneeType?: ApproverAssigneeTypeV2;
+  assigneeIds?: string[];
+  assigneeRole?: string;
+  managerLevel?: number;
+  formFieldKey?: string;
+  mode?: 'all' | 'any' | 'sequential';
+  emptyApproverPolicy?: 'admin' | 'fallback_user' | 'auto_pass';
+  fallbackUserId?: string;
+  duplicatePolicy?: 'keep' | 'auto_pass';
+  timeoutHours?: number;
   conditionFeel?: string;
-  nodes: FlowNodeV2[];
+  actionPermissions?: FlowActionPermissionsV2;
+  fieldPermissions?: Record<string, FieldPermissionLevel>;
 }
 
 export interface FlowNodeV2 {
   id: string;
-  type: 'approval' | 'handling' | 'cc' | 'condition_split' | 'parallel_split';
-  name: string;
-  mode?: 'all' | 'any' | 'sequential';
-  assigneeType?: ApproverAssigneeTypeV2;
-  assigneeIds?: string[];
-  assigneeRole?: string;
-  formFieldKey?: string;
-  managerLevel?: number;
-  emptyApproverPolicy?: 'admin' | 'fallback_user' | 'auto_pass';
-  fallbackUserId?: string;
-  duplicatePolicy?: 'keep' | 'auto_pass';
-  actionPermissions?: {
-    allowTransfer?: boolean;
-    allowComment?: boolean;
-    allowWithdraw?: boolean;
-  };
-  fieldPermissions?: Record<string, FieldPermissionLevel>;
-  timeoutHours?: number;
-  branches?: FlowBranchV2[];
+  kind: FlowNodeKindV2;
+  data: FlowNodeDataV2;
+  branches?: FlowNodeV2[];
 }
 
 export interface FlowDefinitionV2 {
@@ -193,12 +191,7 @@ export interface InstanceDetail {
   comments: ApprovalComment[];
   auditLogs: AuditLog[];
   fieldPermissions?: Record<string, FieldPermissionLevel>;
-  actionPermissions?: {
-    allowTransfer?: boolean;
-    allowComment?: boolean;
-    allowWithdraw?: boolean;
-    allowEditForm?: boolean;
-  };
+  actionPermissions?: FlowActionPermissionsV2;
 }
 
 export interface NotificationItem {
