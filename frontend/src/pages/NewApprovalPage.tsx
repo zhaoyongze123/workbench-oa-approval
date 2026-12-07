@@ -41,7 +41,7 @@ export function NewApprovalPage() {
     onSuccess: async () => {
       setIdempotencyKey(crypto.randomUUID());
       await queryClient.invalidateQueries({ queryKey: ['instances'] });
-      navigate('/');
+      void navigate('/');
     },
     onError: (err) => setSubmitError(err.message),
   });

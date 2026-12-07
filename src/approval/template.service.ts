@@ -27,7 +27,7 @@ import { toPublishedTemplateDto, toTemplateDto } from './dto.js';
 
 export const DB_CONTEXT = Symbol('DB_CONTEXT');
 
-export type StageRule = CompiledStageRule;
+type StageRule = CompiledStageRule;
 
 export type FlowRulesMap = Record<string, StageRule>;
 

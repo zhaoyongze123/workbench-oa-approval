@@ -39,12 +39,29 @@ This document defines the non-negotiable engineering standards for `workbench-oa
 | Layer | Tool | Command | Required For |
 |---|---|---|---|
 | Backend Lint & Types | ESLint + TypeScript | `npm run lint && npm run typecheck` | Every PR |
-| Backend Unit/Integration | Vitest + Supertest | `npm test` | Every PR |
+| Architecture & Dead Code | `dependency-cruiser` + `knip` | `npm run lint:arch && npm run lint:deadcode` | Every PR |
+| Security & OA Rules | Gitleaks + Semgrep | CI `security-and-guardrails` (`.semgrep/oa-guardrails.yml`) | Every PR |
+| Backend Unit/Integration/Perf | Vitest + Supertest + Query Budget | `npm test` | Every PR |
 | OpenAPI & App Package | `export-contract.mjs` / `build-app-zip.mjs` | `npm run app:zip` | Every PR |
 | Frontend Code & Design | ESLint + `check-design-system.mjs` | `cd frontend && npm run lint` | Every PR |
 | Frontend Build & Types | TypeScript + Vite | `cd frontend && npm run typecheck && npm run build` | Every PR |
 | Browser E2E | Playwright (Chromium) | `npx playwright test` | Every PR touching UI/API |
 
-## 5. Backup & Deployment Redlines
+> **Governance Protection & Honest Status**: `.github/CODEOWNERS` covers `.github/`, `AGENTS.md`, `package.json`/`package-lock.json` (root & `frontend/`), `scripts/`, ESLint/TS/Depcruise/Knip/Semgrep configs, and guardrail/security tests. Branch `main` is protected by active GitHub Ruleset `main-guardrails` (`id: 28920234`, `enforcement: active`, `bypass_actors: []`) requiring PRs + strict required status checks matching exact CI job names (`source-checks / backend-checks`, `source-checks / frontend-and-e2e`, `source-checks / security-and-guardrails`). Mandatory 1-reviewer / Code-Owner approval is **not** enabled while operating as a solo developer (GitHub blocks self-approval); enable `required_approving_review_count: 1` + `require_code_owner_review: true` when a second reviewer is added.
+
+## 5. Governance Coverage Matrix
+
+| Dimension | Enforcement Tier | Mechanism / Exact Check | Uncovered Risk / Limitation |
+|---|---|---|---|
+| Type Safety & Async Hygiene | **Hard Gate (CI)** | `tsc --noEmit` + Type-aware ESLint (`no-explicit-any`, `no-floating-promises`, `no-misused-promises`, `await-thenable`) | Dynamic `JSON.parse` payloads still rely on runtime Zod / AJV validation |
+| Architecture & Import Boundaries | **Hard Gate (CI)** | `dependency-cruiser` (`npm run lint:arch`) + ESLint `no-restricted-globals: fetch` in `frontend/src/pages/` | Does not inspect runtime DI bindings inside NestJS `@Module` decorators |
+| Dead Code & Unused Deps | **Hard Gate (CI)** | `knip` (`npm run lint:deadcode`) | Frontend dead exports are not scanned by root `knip` config |
+| Design System & UI Primitives | **Hard Gate (CI)** | `frontend/scripts/check-design-system.mjs` (`npm run lint:design`) | Subjective layout spacing, copy tone, and visual polish require human UI review |
+| React Compiler / Hook Advisories | **Warning** | `react-hooks/incompatible-library` (TanStack Table) | Non-blocking warning; verified at runtime via Playwright E2E |
+| Secret & Custom OA Safety Rules | **Hard Gate (CI)** | Gitleaks `v8.30.1` + Semgrep `1.187.0` (`.semgrep/oa-guardrails.yml` + `--test`) | Custom rules catch known patterns only, not novel business-logic flaws |
+| Core Domain, Schema & Query Budget | **Hard Gate (CI)** | Vitest (`approval-domain`, `workflow-security`, `form-schema-roundtrip`, `query-budget`, `guardrails-negative`) + Playwright E2E | In-memory/temp SQLite only; does not replace Docker volume or live Workbench staging tests |
+| Protected Governance Files | **Partial (Ruleset + CODEOWNERS)** | GitHub Ruleset `main-guardrails` (`main` requires PR + 3 CI checks) + `.github/CODEOWNERS` | Solo-developer mode: `require_code_owner_review` is `false` (self-approval impossible) |
+
+## 6. Backup & Deployment Redlines
 - **SQLite Backup**: Always use consistent SQLite backup (`sqlite3.backup` or SQLite `.backup` command) before upgrading or migrating a live database. Never copy a hot `.sqlite` file without checkpointing/excluding inconsistent `-wal`/`-shm` pairs.
 - **Verification Honesty**: Local dev-auth (`OA_DEV_AUTH=true`), `docker compose config`, and `npm run app:zip` do NOT constitute production Docker runtime or live Workbench staging verification. Report each verification tier separately.

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { validateFeelSyntax } from './bpmn-workflow.adapter.js';
 
-export const StageConfigSchema = z
+const StageConfigSchema = z
   .object({
     id: z
       .string()
@@ -34,7 +34,6 @@ export const FlowDefinitionSchema = z.object({
   stages: z.array(StageConfigSchema).min(1, '审批流程至少需要 1 个审批环节').max(20),
 });
 
-export type StageConfig = z.infer<typeof StageConfigSchema>;
 export type FlowDefinition = z.infer<typeof FlowDefinitionSchema>;
 
 export interface CompiledStageRule {

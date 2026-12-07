@@ -31,107 +31,17 @@ import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { api, type AdminTemplate } from '@/lib/api';
+import {
+  createEmptyFieldDraft,
+  fieldsToSchema,
+  formatFeelHuman,
+  OP_LABELS,
+  parseSimpleFeel,
+  schemaToFields,
+  type EditableFieldType,
+  type FieldDraft,
+} from '@/lib/form-schema';
 import { cn } from '@/lib/utils';
-
-interface FieldDraft {
-  key: string;
-  title: string;
-  type: 'string' | 'number' | 'boolean';
-  required: boolean;
-  enumCsv: string;
-  format: '' | 'date';
-  rawExtra: Record<string, unknown>;
-}
-
-const OP_LABELS: Record<string, string> = {
-  '>': '大于',
-  '>=': '大于等于',
-  '=': '等于',
-  '<': '小于',
-  '<=': '小于等于',
-};
-
-function parseSimpleFeel(
-  expr: string | undefined,
-): { field: string; op: string; value: string } | null {
-  if (!expr) return null;
-  const match = expr
-    .trim()
-    .match(/^form\.([a-zA-Z0-9_]+)\s*(>=|<=|>|<|=)\s*(.+)$/);
-  if (!match) return null;
-  const rawVal = match[3].trim();
-  const unquoted =
-    (rawVal.startsWith('"') && rawVal.endsWith('"')) ||
-    (rawVal.startsWith("'") && rawVal.endsWith("'"))
-      ? rawVal.slice(1, -1)
-      : rawVal;
-  return { field: match[1], op: match[2], value: unquoted };
-}
-
-function formatFeelHuman(
-  expr: string | undefined,
-  fields: FieldDraft[],
-): string | null {
-  if (!expr?.trim()) return null;
-  const parsed = parseSimpleFeel(expr);
-  if (!parsed) return expr;
-  const fieldTitle =
-    fields.find((f) => f.key === parsed.field)?.title ?? parsed.field;
-  const opLabel = OP_LABELS[parsed.op] ?? parsed.op;
-  return `${fieldTitle} ${opLabel} ${parsed.value}`;
-}
-
-function schemaToFields(schema: Record<string, unknown>): FieldDraft[] {
-  const props = (schema.properties ?? {}) as Record<
-    string,
-    Record<string, unknown>
-  >;
-  const reqSet = new Set((schema.required as string[] | undefined) ?? []);
-  return Object.entries(props).map(([key, def]) => {
-    const { title, type, enum: enumList, format, ...rest } = def;
-    return {
-      key,
-      title: typeof title === 'string' ? title : key,
-      type:
-        type === 'number' || type === 'integer'
-          ? 'number'
-          : type === 'boolean'
-            ? 'boolean'
-            : 'string',
-      required: reqSet.has(key),
-      enumCsv: Array.isArray(enumList) ? enumList.join(', ') : '',
-      format: format === 'date' ? 'date' : '',
-      rawExtra: rest,
-    };
-  });
-}
-
-function fieldsToSchema(
-  fields: FieldDraft[],
-  baseSchema: Record<string, unknown>,
-): Record<string, unknown> {
-  const properties: Record<string, unknown> = {};
-  const required: string[] = [];
-  for (const f of fields) {
-    if (!f.key.trim()) continue;
-    const enumValues = f.enumCsv
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const fieldDef: Record<string, unknown> = {
-      ...f.rawExtra,
-      type: f.type,
-      title: f.title || f.key,
-    };
-    if (enumValues.length > 0) fieldDef.enum = enumValues;
-    else delete fieldDef.enum;
-    if (f.format) fieldDef.format = f.format;
-    else delete fieldDef.format;
-    properties[f.key] = fieldDef;
-    if (f.required) required.push(f.key);
-  }
-  return { ...baseSchema, type: 'object', required, properties };
-}
 
 export function TemplatesPage() {
   const queryClient = useQueryClient();
@@ -446,15 +356,7 @@ export function TemplatesPage() {
                         const nextIdx = fields.length;
                         setFields((prev) => [
                           ...prev,
-                          {
-                            key: `field_${prev.length + 1}`,
-                            title: '新字段',
-                            type: 'string',
-                            required: false,
-                            enumCsv: '',
-                            format: '',
-                            rawExtra: {},
-                          },
+                          createEmptyFieldDraft(prev.length + 1),
                         ]);
                         setSelectedFieldIdx(nextIdx);
                       }}
@@ -630,83 +532,109 @@ export function TemplatesPage() {
                           }
                         />
                       </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="space-y-1">
-                          <label className="text-xs text-muted-foreground">
-                            类型
-                          </label>
-                          <Select
-                            value={activeField.type}
-                            onValueChange={(v) =>
-                              setFields((prev) =>
-                                prev.map((item, i) =>
-                                  i === selectedFieldIdx
-                                    ? {
-                                        ...item,
-                                        type: v as 'string' | 'number' | 'boolean',
-                                      }
-                                    : item,
-                                ),
-                              )
-                            }
-                          >
-                            <SelectTrigger className="h-8 text-xs">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="string">文本</SelectItem>
-                              <SelectItem value="number">数字</SelectItem>
-                              <SelectItem value="boolean">开关</SelectItem>
-                            </SelectContent>
-                          </Select>
+                      {!activeField.editable ? (
+                        <div className="rounded-md border bg-muted/40 p-2.5 text-xs text-muted-foreground">
+                          字段类型 <span className="font-mono font-medium text-foreground">{activeField.type}</span>{' '}
+                          包含复杂结构，已原样保留。请切换「JSON 源码」模式编辑。
                         </div>
-                        <div className="space-y-1">
-                          <label className="text-xs text-muted-foreground">
-                            格式
-                          </label>
-                          <Select
-                            value={activeField.format || 'none'}
-                            onValueChange={(v) =>
-                              setFields((prev) =>
-                                prev.map((item, i) =>
-                                  i === selectedFieldIdx
-                                    ? {
-                                        ...item,
-                                        format: v === 'date' ? 'date' : '',
-                                      }
-                                    : item,
-                                ),
-                              )
-                            }
-                          >
-                            <SelectTrigger className="h-8 text-xs">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">默认</SelectItem>
-                              <SelectItem value="date">日期</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-xs text-muted-foreground">
-                          可选项（逗号分隔）
-                        </label>
-                        <Input
-                          placeholder="如：年假, 病假, 事假"
-                          value={activeField.enumCsv}
-                          onChange={(e) =>
-                            setFields((prev) =>
-                              prev.map((item, i) =>
-                                i === selectedFieldIdx
-                                  ? { ...item, enumCsv: e.target.value }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                      </div>
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-1">
+                              <label className="text-xs text-muted-foreground">
+                                类型
+                              </label>
+                              <Select
+                                value={activeField.type}
+                                onValueChange={(v) =>
+                                  setFields((prev) =>
+                                    prev.map((item, i) =>
+                                      i === selectedFieldIdx
+                                        ? {
+                                            ...item,
+                                            type: v as EditableFieldType,
+                                          }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              >
+                                <SelectTrigger className="h-8 text-xs">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="string">文本</SelectItem>
+                                  <SelectItem value="number">数字</SelectItem>
+                                  <SelectItem value="integer">整数</SelectItem>
+                                  <SelectItem value="boolean">开关</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-xs text-muted-foreground">
+                                格式
+                              </label>
+                              {activeField.format && activeField.format !== 'date' ? (
+                                <Input
+                                  className="h-8 text-xs font-mono"
+                                  disabled
+                                  value={activeField.format}
+                                  title="保留非日期 format，请在 JSON 源码模式编辑"
+                                />
+                              ) : (
+                                <Select
+                                  value={activeField.format || 'none'}
+                                  onValueChange={(v) =>
+                                    setFields((prev) =>
+                                      prev.map((item, i) =>
+                                        i === selectedFieldIdx
+                                          ? {
+                                              ...item,
+                                              format: v === 'date' ? 'date' : '',
+                                            }
+                                          : item,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger className="h-8 text-xs">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="none">默认</SelectItem>
+                                    <SelectItem value="date">日期</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              )}
+                            </div>
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-xs text-muted-foreground">
+                              可选项（逗号分隔）
+                            </label>
+                            {!activeField.enumEditable ? (
+                              <Input
+                                disabled
+                                value="包含数字或含逗号枚举项（已原样保留，请在 JSON 源码编辑）"
+                              />
+                            ) : (
+                              <Input
+                                placeholder="如：年假, 病假, 事假"
+                                value={activeField.enumCsv}
+                                onChange={(e) =>
+                                  setFields((prev) =>
+                                    prev.map((item, i) =>
+                                      i === selectedFieldIdx
+                                        ? { ...item, enumCsv: e.target.value }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              />
+                            )}
+                          </div>
+                        </>
+                      )}
                       <label className="flex items-center gap-2 pt-1 text-sm cursor-pointer">
                         <Checkbox
                           checked={activeField.required}

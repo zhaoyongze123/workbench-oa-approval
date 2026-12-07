@@ -12,7 +12,7 @@ import { UserService } from './user.service.js';
 
 export const APPLICATION_ID = Symbol('APPLICATION_ID');
 
-export interface AuthenticatedMember {
+interface AuthenticatedMember {
   localUserId: string;
   workbenchUserId: string;
   role: string;
