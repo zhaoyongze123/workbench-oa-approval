@@ -358,6 +358,14 @@ export interface AnalyticsDashboardResponse {
     count: number;
     avgHours: number;
   }>;
+  approverLeaderboard?: Array<{
+    userId: string;
+    displayName: string;
+    handledCount: number;
+    approvedCount: number;
+    rejectedCount: number;
+    avgHandleHours: number;
+  }>;
   businessMetric: {
     templateId: string;
     fieldKey: string;
@@ -603,11 +611,15 @@ export const api = {
   deleteAttachment: (id: string) =>
     request<{ ok: boolean }>(`/api/attachments/${id}`, { method: 'DELETE' }),
   getAnalytics: (params: {
+    from?: string;
+    to?: string;
     granularity?: 'day' | 'week' | 'month';
     templateId?: string;
     metricField?: string;
   }) => {
     const qs = new URLSearchParams();
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
     if (params.granularity) qs.set('granularity', params.granularity);
     if (params.templateId && params.templateId !== 'all') {
       qs.set('templateId', params.templateId);
@@ -616,6 +628,26 @@ export const api = {
     return request<AnalyticsDashboardResponse>(
       `/api/admin/analytics?${qs.toString()}`,
     );
+  },
+  exportAnalyticsCsv: async (params: {
+    from?: string;
+    to?: string;
+    templateId?: string;
+  }) => {
+    const qs = new URLSearchParams({ format: 'csv' });
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    if (params.templateId && params.templateId !== 'all') {
+      qs.set('templateId', params.templateId);
+    }
+    const res = await fetch(`/api/admin/analytics/export?${qs.toString()}`, {
+      headers: { 'x-dev-user-id': getDevUserId() },
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { message?: string };
+      throw new Error(body.message || `导出失败 (${res.status})`);
+    }
+    return res.blob();
   },
   getSettings: () => request<SystemSettingsBundle>('/api/admin/settings'),
   updateSettingsCategory: (
@@ -767,10 +799,32 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ content }),
     }),
-  listNotifications: (unreadOnly = false) =>
-    request<{ notifications: NotificationItem[] }>(
-      `/api/notifications?unreadOnly=${unreadOnly ? 'true' : 'false'}`,
-    ),
+  listNotifications: (
+    arg:
+      | boolean
+      | {
+          unreadOnly?: boolean;
+          category?: string;
+          limit?: number;
+          offset?: number;
+        } = false,
+  ) => {
+    const opts = typeof arg === 'boolean' ? { unreadOnly: arg } : arg;
+    const qs = new URLSearchParams();
+    qs.set('unreadOnly', opts.unreadOnly ? 'true' : 'false');
+    if (opts.category && opts.category !== 'all') {
+      qs.set('category', opts.category);
+    }
+    if (opts.limit !== undefined) qs.set('limit', String(opts.limit));
+    if (opts.offset !== undefined) qs.set('offset', String(opts.offset));
+    return request<{
+      notifications: NotificationItem[];
+      total: number;
+      unreadCount: number;
+      limit: number;
+      offset: number;
+    }>(`/api/notifications?${qs.toString()}`);
+  },
   markNotificationRead: (id: string) =>
     request<{ ok: boolean }>(`/api/notifications/${id}/read`, {
       method: 'PATCH',

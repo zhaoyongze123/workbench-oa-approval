@@ -17,6 +17,7 @@ import { EmptyState } from '@/components/composite/EmptyState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { DatePicker } from '@/components/ui/date-picker';
 import {
   Select,
   SelectContent,
@@ -38,6 +39,24 @@ import { buildStageTitleMap, formatStageTitle } from '@/lib/stage-formatter';
 export function AnalyticsPage() {
   const [granularity, setGranularity] = useState<'day' | 'week' | 'month'>('day');
   const [templateId, setTemplateId] = useState('all');
+  const [rangePreset, setRangePreset] = useState<'all' | '7d' | '30d' | 'custom'>('all');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [exporting, setExporting] = useState(false);
+
+  const { fromIso, toIso } = useMemo(() => {
+    if (rangePreset === 'all') return { fromIso: undefined, toIso: undefined };
+    if (rangePreset === 'custom') {
+      return {
+        fromIso: customFrom ? `${customFrom}T00:00:00.000Z` : undefined,
+        toIso: customTo ? `${customTo}T23:59:59.999Z` : undefined,
+      };
+    }
+    const days = rangePreset === '7d' ? 7 : 30;
+    const d = new Date();
+    d.setDate(d.getDate() - days);
+    return { fromIso: d.toISOString(), toIso: undefined };
+  }, [rangePreset, customFrom, customTo]);
 
   const templatesQuery = useQuery({
     queryKey: ['admin-templates'],
@@ -45,9 +64,11 @@ export function AnalyticsPage() {
   });
 
   const analyticsQuery = useQuery({
-    queryKey: ['admin-analytics', granularity, templateId],
+    queryKey: ['admin-analytics', granularity, templateId, fromIso, toIso],
     queryFn: () =>
       api.getAnalytics({
+        from: fromIso,
+        to: toIso,
         granularity,
         templateId,
       }),
@@ -67,15 +88,73 @@ export function AnalyticsPage() {
     (item) => item.total > 0,
   );
 
-  const exportUrl = `/api/admin/analytics/export?format=csv${
-    templateId !== 'all' ? `&templateId=${encodeURIComponent(templateId)}` : ''
-  }`;
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const blob = await api.exportAnalyticsCsv({
+        from: fromIso,
+        to: toIso,
+        templateId,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `oa-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success('统计报表已导出');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '导出失败');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold tracking-tight">统计分析</h1>
         <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={rangePreset}
+            onValueChange={(v) => setRangePreset(v as typeof rangePreset)}
+          >
+            <SelectTrigger
+              className="h-9 w-32 text-xs"
+              data-testid="analytics-range-select"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">全部时间</SelectItem>
+              <SelectItem value="7d">近 7 天</SelectItem>
+              <SelectItem value="30d">近 30 天</SelectItem>
+              <SelectItem value="custom">自定义区间</SelectItem>
+            </SelectContent>
+          </Select>
+
+          {rangePreset === 'custom' && (
+            <div className="flex items-center gap-1.5">
+              <div className="w-36">
+                <DatePicker
+                  value={customFrom}
+                  onChange={(v) => setCustomFrom(v ?? '')}
+                  placeholder="开始日期"
+                />
+              </div>
+              <span className="text-xs text-muted-foreground">至</span>
+              <div className="w-36">
+                <DatePicker
+                  value={customTo}
+                  onChange={(v) => setCustomTo(v ?? '')}
+                  placeholder="结束日期"
+                />
+              </div>
+            </div>
+          )}
+
           <Select
             value={granularity}
             onValueChange={(v) => setGranularity(v as 'day' | 'week' | 'month')}
@@ -104,16 +183,16 @@ export function AnalyticsPage() {
             </SelectContent>
           </Select>
 
-          <Button asChild variant="outline" size="sm" className="gap-1.5">
-            <a
-              href={exportUrl}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => toast.success('正在导出统计报表 CSV')}
-            >
-              <Download className="h-3.5 w-3.5" />
-              导出 CSV
-            </a>
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            data-testid="export-csv-btn"
+            disabled={exporting}
+            onClick={() => void handleExportCsv()}
+          >
+            <Download className="h-3.5 w-3.5" />
+            {exporting ? '导出中…' : '导出 CSV'}
           </Button>
         </div>
       </div>
@@ -329,6 +408,58 @@ export function AnalyticsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Card data-testid="approver-leaderboard-card">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold">
+            审批人处理效率排行
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-16">排名</TableHead>
+                <TableHead>审批人</TableHead>
+                <TableHead className="text-right">已处理数</TableHead>
+                <TableHead className="text-right">同意 / 驳回</TableHead>
+                <TableHead className="text-right">平均耗时 (h)</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {(data?.approverLeaderboard ?? []).map((item, idx) => (
+                <TableRow key={item.userId}>
+                  <TableCell className="tabular-nums font-medium">
+                    #{idx + 1}
+                  </TableCell>
+                  <TableCell className="font-medium">
+                    {item.displayName}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {item.handledCount}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums text-xs text-muted-foreground">
+                    {item.approvedCount} / {item.rejectedCount}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {item.avgHandleHours}
+                  </TableCell>
+                </TableRow>
+              ))}
+              {(data?.approverLeaderboard ?? []).length === 0 && (
+                <TableRow>
+                  <TableCell
+                    colSpan={5}
+                    className="py-6 text-center text-xs text-muted-foreground"
+                  >
+                    暂无已处理审批任务数据
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
     </div>
   );
 }

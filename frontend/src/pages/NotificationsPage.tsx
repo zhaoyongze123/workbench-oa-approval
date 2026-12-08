@@ -3,31 +3,52 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, Check, CheckCheck, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { InstanceDetailSheet } from '@/components/InstanceDetailSheet';
+import { DataTablePagination } from '@/components/composite/DataTablePagination';
 import { EmptyState } from '@/components/composite/EmptyState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api } from '@/lib/api';
 
+function getNotifCategoryLabel(type: string): string {
+  if (type === 'cc') return '抄送';
+  if (type === 'reminder' || type === 'task_overdue_reminder') return '催办';
+  if (type === 'instance_approved' || type === 'instance_rejected') return '结果';
+  return '待办';
+}
+
 export function NotificationsPage() {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [category, setCategory] = useState<'all' | 'task' | 'result' | 'cc' | 'reminder'>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(
     null,
   );
 
   const listQuery = useQuery({
-    queryKey: ['notifications', filter],
-    queryFn: () => api.listNotifications(filter === 'unread'),
+    queryKey: ['notifications', filter, category, page, pageSize],
+    queryFn: () =>
+      api.listNotifications({
+        unreadOnly: filter === 'unread',
+        category,
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
+      }),
   });
 
-  const unreadCountQuery = useQuery({
-    queryKey: ['notifications', 'unread'],
-    queryFn: () => api.listNotifications(true),
-  });
-  const unreadCount = unreadCountQuery.data?.notifications.length ?? 0;
+  const unreadCount = listQuery.data?.unreadCount ?? 0;
+  const total = listQuery.data?.total ?? 0;
 
   const markReadMutation = useMutation({
     mutationFn: (id: string) => api.markNotificationRead(id),
@@ -60,25 +81,52 @@ export function NotificationsPage() {
         </Button>
       </div>
 
-      <Tabs
-        value={filter}
-        onValueChange={(v) => setFilter(v as 'all' | 'unread')}
-      >
-        <TabsList>
-          <TabsTrigger value="all">全部消息</TabsTrigger>
-          <TabsTrigger value="unread" className="gap-1.5">
-            <span>仅未读</span>
-            {unreadCount > 0 && (
-              <Badge
-                variant="secondary"
-                className="h-4 min-w-4 px-1 text-[10px]"
-              >
-                {unreadCount}
-              </Badge>
-            )}
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Tabs
+          value={filter}
+          onValueChange={(v) => {
+            setFilter(v as 'all' | 'unread');
+            setPage(1);
+          }}
+        >
+          <TabsList>
+            <TabsTrigger value="all">全部消息</TabsTrigger>
+            <TabsTrigger value="unread" className="gap-1.5">
+              <span>仅未读</span>
+              {unreadCount > 0 && (
+                <Badge
+                  variant="secondary"
+                  className="h-4 min-w-4 px-1 text-[10px]"
+                >
+                  {unreadCount}
+                </Badge>
+              )}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        <Select
+          value={category}
+          onValueChange={(v) => {
+            setCategory(v as typeof category);
+            setPage(1);
+          }}
+        >
+          <SelectTrigger
+            className="h-9 w-36 text-xs"
+            data-testid="notification-category-filter"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">全部类型</SelectItem>
+            <SelectItem value="task">待办与流转</SelectItem>
+            <SelectItem value="result">审批结果</SelectItem>
+            <SelectItem value="cc">抄送知悉</SelectItem>
+            <SelectItem value="reminder">催办提醒</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
 
       <div className="space-y-2">
         {listQuery.isLoading ? (
@@ -124,6 +172,9 @@ export function NotificationsPage() {
                   {n.isRead === 0 && (
                     <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
                   )}
+                  <Badge variant="outline" className="h-4 px-1.5 text-[10px] font-normal">
+                    {getNotifCategoryLabel(n.type)}
+                  </Badge>
                   <span className="text-sm font-medium truncate">{n.title}</span>
                   {n.isRead === 0 && <Badge variant="secondary">未读</Badge>}
                 </div>
@@ -153,6 +204,17 @@ export function NotificationsPage() {
           ))
         )}
       </div>
+
+      <DataTablePagination
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+      />
 
       <InstanceDetailSheet
         instanceId={selectedInstanceId}
