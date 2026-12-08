@@ -17,7 +17,7 @@
 
 ## 2. List + Filter + Detail Drawer (`WorkbenchPage`)
 - Top filter toolbar: scope tabs (`待我审批` / `我已审批` / `我发起的` / `全部可见`), server-side search `Input`, status `Select`.
-- Main content: `TanStack Table` wrapped in `shadcn/ui` `Table` with skeleton loading state and `EmptyState` with CTA.
+- Main content: `TanStack Table` wrapped in `shadcn/ui` `Table` with skeleton loading state, `EmptyState` with CTA, and `DataTablePagination` below the table.
 - Row click opens `InstanceDetailSheet` on the right without losing list scroll or filter state.
 
 ## 3. Multi-Tab Configuration Workbench (`TemplateStudioPage`)

@@ -10,6 +10,7 @@ import { Plus, RefreshCw, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { InstanceDetailSheet } from '@/components/InstanceDetailSheet';
 import { StatusBadge } from '@/components/StatusBadge';
+import { DataTablePagination } from '@/components/composite/DataTablePagination';
 import { EmptyState } from '@/components/composite/EmptyState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -34,8 +35,6 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, type DirectoryUser, type InstanceSummary } from '@/lib/api';
 import { buildStageTitleMap, formatStageTitle } from '@/lib/stage-formatter';
 
-const PAGE_SIZE = 10;
-
 const EMPTY_SCOPE_MESSAGES: Record<string, string> = {
   todo: '暂无待你审批的任务',
   done: '暂无已处理的审批记录',
@@ -48,7 +47,8 @@ export function WorkbenchPage() {
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -70,14 +70,14 @@ export function WorkbenchPage() {
   });
 
   const listQuery = useQuery({
-    queryKey: ['instances', scope, statusFilter, debouncedSearch, page],
+    queryKey: ['instances', scope, statusFilter, debouncedSearch, page, pageSize],
     queryFn: () =>
       api.listInstances({
         scope,
         status: statusFilter || undefined,
         search: debouncedSearch || undefined,
-        limit: PAGE_SIZE,
-        offset: page * PAGE_SIZE,
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
       }),
   });
 
@@ -153,7 +153,6 @@ export function WorkbenchPage() {
   });
 
   const total = listQuery.data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <div className="space-y-5">
@@ -172,7 +171,7 @@ export function WorkbenchPage() {
           value={scope}
           onValueChange={(v) => {
             setScope(v as typeof scope);
-            setPage(0);
+            setPage(1);
           }}
         >
           <TabsList>
@@ -201,7 +200,7 @@ export function WorkbenchPage() {
               value={searchInput}
               onChange={(e) => {
                 setSearchInput(e.target.value);
-                setPage(0);
+                setPage(1);
               }}
               className="pl-8 pr-8"
             />
@@ -212,7 +211,7 @@ export function WorkbenchPage() {
                 onClick={() => {
                   setSearchInput('');
                   setDebouncedSearch('');
-                  setPage(0);
+                  setPage(1);
                 }}
                 className="absolute right-2 top-2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
               >
@@ -224,7 +223,7 @@ export function WorkbenchPage() {
             value={statusFilter || 'all'}
             onValueChange={(v) => {
               setStatusFilter(v === 'all' ? '' : v);
-              setPage(0);
+              setPage(1);
             }}
           >
             <SelectTrigger className="h-9 w-32 text-sm">
@@ -319,29 +318,16 @@ export function WorkbenchPage() {
         </Table>
       )}
 
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>
-          第 {page + 1} / {totalPages} 页 · 共 {total} 条记录
-        </span>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={page === 0}
-            onClick={() => setPage((p) => Math.max(0, p - 1))}
-          >
-            上一页
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={(page + 1) * PAGE_SIZE >= total}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            下一页
-          </Button>
-        </div>
-      </div>
+      <DataTablePagination
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+      />
 
       <InstanceDetailSheet
         instanceId={selectedId}
