@@ -1,5 +1,6 @@
 import { evaluate } from '@bpmn-io/feelin';
 import type { FormControlItem } from './control-catalog';
+import { preprocessSubtableFormulas } from './linkage-engine';
 
 export interface FormValidationIssue {
   fieldKey?: string;
@@ -11,7 +12,11 @@ export function validateFeelSyntax(expr: string): boolean {
   const trimmed = expr.trim();
   if (!trimmed) return true;
   try {
-    evaluate(trimmed, {});
+    const { rewrittenExpr, extraContext } = preprocessSubtableFormulas(
+      trimmed,
+      {},
+    );
+    evaluate(rewrittenExpr, extraContext);
     return true;
   } catch {
     // @bpmn-io/feelin throws on syntax errors; runtime missing-var warnings don't throw
@@ -106,6 +111,17 @@ export function validateFormDesign(
         fieldKey: key,
         fieldTitle: label,
         message: `「${label}」的自动计算公式存在语法错误。`,
+      });
+    }
+
+    if (
+      item.controlType === 'subtable' &&
+      (item.subtableColumns ?? []).length === 0
+    ) {
+      issues.push({
+        fieldKey: key,
+        fieldTitle: label,
+        message: `明细子表「${label}」至少需要配置 1 列。`,
       });
     }
 

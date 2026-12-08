@@ -33,6 +33,17 @@ export interface OaLinkageRule {
   action: 'show' | 'hide';
 }
 
+export type SubTableColumnType = 'text' | 'number' | 'currency' | 'date' | 'select';
+
+export interface SubTableColumn {
+  key: string;
+  title: string;
+  type: SubTableColumnType;
+  required?: boolean;
+  enumValues?: string[];
+  sum?: boolean;
+}
+
 export interface FormControlItem {
   key: string;
   controlType: OaControlType;
@@ -55,6 +66,7 @@ export interface FormControlItem {
   defaultCurrentUser?: boolean;
   showUppercaseRmb?: boolean;
   decimalPlaces?: number;
+  subtableColumns?: SubTableColumn[];
   formula?: string;
   linkage?: OaLinkageRule;
   rawSchemaExtras: Record<string, unknown>;
@@ -186,17 +198,56 @@ export function createControlItem(
   };
 
   if (type === 'subtable') {
-    base.rawSchemaExtras = {
-      items: {
-        type: 'object',
-        properties: {
-          itemName: { type: 'string', title: '项目名称' },
-          amount: { type: 'number', title: '金额', minimum: 0 },
-        },
-      },
-    };
+    base.subtableColumns = [
+      { key: 'itemName', title: '项目名称', type: 'text', required: true },
+      { key: 'amount', title: '金额', type: 'currency', required: true, sum: true },
+    ];
   }
   return base;
+}
+
+function parseSubtableColumns(
+  prop: Record<string, unknown>,
+  propUi: Record<string, unknown>,
+): SubTableColumn[] {
+  const items = (prop.items ?? {}) as Record<string, unknown>;
+  const itemProps = (items.properties ?? {}) as Record<
+    string,
+    Record<string, unknown>
+  >;
+  const itemReq = new Set<string>(
+    Array.isArray(items.required)
+      ? items.required.filter((x): x is string => typeof x === 'string')
+      : [],
+  );
+  const itemUi = ((propUi.items ?? {}) as Record<string, Record<string, unknown>>) || {};
+  const xOa = (prop['x-oa'] ?? {}) as Record<string, unknown>;
+  const sumKeys = new Set<string>(
+    Array.isArray(xOa.subtableSummaryKeys)
+      ? xOa.subtableSummaryKeys.filter((x): x is string => typeof x === 'string')
+      : [],
+  );
+
+  return Object.entries(itemProps).map(([colKey, colDef]) => {
+    const colUi = itemUi[colKey] ?? {};
+    const widget = colUi['ui:widget'];
+    let type: SubTableColumnType = 'text';
+    if (widget === 'CurrencyWidget') type = 'currency';
+    else if (widget === 'DateWidget' || colDef.format === 'date') type = 'date';
+    else if (Array.isArray(colDef.enum)) type = 'select';
+    else if (colDef.type === 'number' || colDef.type === 'integer') type = 'number';
+
+    return {
+      key: colKey,
+      title: typeof colDef.title === 'string' ? colDef.title : colKey,
+      type,
+      required: itemReq.has(colKey) || undefined,
+      enumValues: Array.isArray(colDef.enum)
+        ? colDef.enum.map((v) => String(v))
+        : undefined,
+      sum: sumKeys.has(colKey) || undefined,
+    };
+  });
 }
 
 export function schemaToControls(
@@ -277,6 +328,8 @@ export function schemaToControls(
     }
 
     const rawSchemaExtras = pickExtras(prop, KNOWN_SCHEMA_KEYS);
+    const subtableColumns =
+      controlType === 'subtable' ? parseSubtableColumns(prop, propUi) : undefined;
     if (controlType === 'subtable' && prop.items) {
       rawSchemaExtras.items = prop.items;
     }
@@ -336,6 +389,7 @@ export function schemaToControls(
             ? uiOptions.decimalPlaces
             : 2
           : undefined,
+      subtableColumns,
       formula: typeof formulas[key] === 'string' ? formulas[key] : undefined,
       linkage: linkageMap[key],
       rawSchemaExtras,
@@ -511,9 +565,58 @@ export function controlsToSchema(
         };
         propUi['ui:widget'] = 'AttachmentWidget';
         break;
-      case 'subtable':
+      case 'subtable': {
         prop.type = 'array';
-        if (!prop.items) {
+        const cols = item.subtableColumns ?? [];
+        if (cols.length > 0) {
+          const itemProperties: Record<string, Record<string, unknown>> = {};
+          const itemRequired: string[] = [];
+          const itemUi: Record<string, Record<string, unknown>> = {};
+          const summaryKeys: string[] = [];
+
+          for (const col of cols) {
+            const cKey = col.key.trim();
+            if (!cKey) continue;
+            const cProp: Record<string, unknown> = {
+              title: col.title || cKey,
+            };
+            if (col.required) itemRequired.push(cKey);
+            if (col.type === 'number') {
+              cProp.type = 'number';
+              if (col.sum) summaryKeys.push(cKey);
+            } else if (col.type === 'currency') {
+              cProp.type = 'number';
+              cProp.minimum = 0;
+              itemUi[cKey] = { 'ui:widget': 'CurrencyWidget' };
+              if (col.sum) summaryKeys.push(cKey);
+            } else if (col.type === 'date') {
+              cProp.type = 'string';
+              cProp.format = 'date';
+              itemUi[cKey] = { 'ui:widget': 'DateWidget' };
+            } else if (col.type === 'select') {
+              cProp.type = 'string';
+              cProp.enum =
+                col.enumValues && col.enumValues.length > 0
+                  ? col.enumValues
+                  : ['选项一', '选项二'];
+            } else {
+              cProp.type = 'string';
+            }
+            itemProperties[cKey] = cProp;
+          }
+
+          prop.items = {
+            type: 'object',
+            properties: itemProperties,
+            ...(itemRequired.length > 0 ? { required: itemRequired } : {}),
+          };
+          if (Object.keys(itemUi).length > 0) {
+            propUi.items = itemUi;
+          }
+          if (summaryKeys.length > 0) {
+            xOaMeta.subtableSummaryKeys = summaryKeys;
+          }
+        } else if (!prop.items) {
           prop.items = {
             type: 'object',
             properties: {
@@ -523,6 +626,7 @@ export function controlsToSchema(
           };
         }
         break;
+      }
       case 'divider':
         prop.type = 'string';
         propUi['ui:field'] = 'DividerField';

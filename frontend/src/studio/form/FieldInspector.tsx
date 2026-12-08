@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Code2, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Code2, Plus, Trash2 } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -23,7 +24,10 @@ import {
   CONTROL_CATALOG,
   type FormControlItem,
   type OaLinkageRule,
+  type SubTableColumn,
+  type SubTableColumnType,
 } from './control-catalog';
+import { validateFeelSyntax } from './form-validator';
 
 interface FieldInspectorProps {
   selected: FormControlItem | null;
@@ -81,6 +85,28 @@ export function FieldInspector({
             : selected.pattern
               ? 'custom'
               : 'none';
+  const numericFields = allControls.filter(
+    (c) =>
+      c.key !== selected.key &&
+      (c.controlType === 'number' || c.controlType === 'currency'),
+  );
+  const subtableSumOptions = allControls.flatMap((c) => {
+    if (c.controlType !== 'subtable') return [];
+    const cols = (c.subtableColumns ?? []).filter(
+      (col) => col.type === 'number' || col.type === 'currency',
+    );
+    return cols.map((col) => ({
+      label: `求和：${c.title}.${col.title}`,
+      expr: `sum(${c.key}.${col.key})`,
+    }));
+  });
+  const subtableCountOptions = allControls
+    .filter((c) => c.controlType === 'subtable')
+    .map((c) => ({
+      label: `行数：${c.title}`,
+      expr: `count(${c.key})`,
+    }));
+  const formulaValid = validateFeelSyntax(selected.formula ?? '');
   const otherFields = allControls.filter(
     (c) =>
       c.key !== selected.key &&
@@ -478,20 +504,272 @@ export function FieldInspector({
               </div>
             )}
 
-            <div className="space-y-1.5 pt-1">
-              <label className="font-medium text-foreground">
-                自动计算公式（FEEL）
-              </label>
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between">
+                <label className="font-medium text-foreground">
+                  自动计算公式
+                </label>
+                {selected.formula?.trim() && (
+                  <div className="flex items-center gap-1.5">
+                    <Badge
+                      variant={formulaValid ? 'secondary' : 'destructive'}
+                      className="h-5 px-1.5 text-[10px] font-normal"
+                    >
+                      {formulaValid ? '语法正确' : '语法有误'}
+                    </Badge>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-5 px-1.5 text-[10px] text-muted-foreground"
+                      onClick={() => onUpdate({ formula: undefined })}
+                    >
+                      清空
+                    </Button>
+                  </div>
+                )}
+              </div>
+
               <Input
                 value={selected.formula ?? ''}
                 onChange={(e) =>
                   onUpdate({ formula: e.target.value || undefined })
                 }
-                placeholder="例如：unitPrice * quantity"
+                placeholder="点击下方字段或运算符拼接公式"
               />
+
+              {(numericFields.length > 0 ||
+                subtableSumOptions.length > 0 ||
+                subtableCountOptions.length > 0) && (
+                <div className="space-y-1.5 rounded-md border bg-muted/20 p-2">
+                  <div className="text-[11px] text-muted-foreground">
+                    点击插入字段或子表汇总：
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {numericFields.map((nf) => (
+                      <Button
+                        key={nf.key}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-6 px-2 text-[11px]"
+                        onClick={() =>
+                          onUpdate({
+                            formula: `${selected.formula ? `${selected.formula} ` : ''}${nf.key}`,
+                          })
+                        }
+                      >
+                        {nf.title}
+                      </Button>
+                    ))}
+                    {subtableSumOptions.map((opt) => (
+                      <Button
+                        key={opt.expr}
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="h-6 px-2 text-[11px]"
+                        onClick={() =>
+                          onUpdate({
+                            formula: `${selected.formula ? `${selected.formula} ` : ''}${opt.expr}`,
+                          })
+                        }
+                      >
+                        {opt.label}
+                      </Button>
+                    ))}
+                    {subtableCountOptions.map((opt) => (
+                      <Button
+                        key={opt.expr}
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="h-6 px-2 text-[11px]"
+                        onClick={() =>
+                          onUpdate({
+                            formula: `${selected.formula ? `${selected.formula} ` : ''}${opt.expr}`,
+                          })
+                        }
+                      >
+                        {opt.label}
+                      </Button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {['+', '-', '*', '/', '(', ')'].map((op) => (
+                      <Button
+                        key={op}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-6 w-7 p-0 font-mono text-xs"
+                        onClick={() =>
+                          onUpdate({
+                            formula: `${selected.formula ? `${selected.formula} ` : ''}${op}`,
+                          })
+                        }
+                      >
+                        {op}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <p className="text-[11px] text-muted-foreground">
-                填写公式后该字段将自动计算并设为只读
+                配置公式后，表单填写时将自动计算结果并设为只读
               </p>
+            </div>
+          </div>
+        )}
+
+        {selected.controlType === 'subtable' && (
+          <div className="space-y-2">
+            <Separator />
+            <div className="flex items-center justify-between">
+              <span className="font-medium text-foreground">子表列配置</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1 px-2 text-[11px]"
+                onClick={() => {
+                  const cols = selected.subtableColumns ?? [];
+                  const nextIdx = cols.length + 1;
+                  const newCol: SubTableColumn = {
+                    key: `col_${nextIdx}`,
+                    title: `列 ${nextIdx}`,
+                    type: 'text',
+                  };
+                  onUpdate({ subtableColumns: [...cols, newCol] });
+                }}
+              >
+                <Plus className="h-3 w-3" />
+                添加列
+              </Button>
+            </div>
+            <div className="space-y-2">
+              {(selected.subtableColumns ?? []).map((col, idx) => {
+                const cols = selected.subtableColumns ?? [];
+                const updateCol = (patch: Partial<SubTableColumn>) => {
+                  onUpdate({
+                    subtableColumns: cols.map((c, i) =>
+                      i === idx ? { ...c, ...patch } : c,
+                    ),
+                  });
+                };
+                return (
+                  <div
+                    key={`${col.key}-${idx}`}
+                    className="space-y-2 rounded-md border bg-muted/20 p-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <Input
+                        className="h-7 text-xs"
+                        value={col.title}
+                        onChange={(e) => updateCol({ title: e.target.value })}
+                        placeholder="列标题"
+                      />
+                      <div className="flex items-center gap-0.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 w-6 p-0"
+                          disabled={idx === 0}
+                          onClick={() => {
+                            const next = [...cols];
+                            const [moved] = next.splice(idx, 1);
+                            next.splice(idx - 1, 0, moved);
+                            onUpdate({ subtableColumns: next });
+                          }}
+                        >
+                          <ArrowUp className="h-3 w-3" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 w-6 p-0"
+                          disabled={idx === cols.length - 1}
+                          onClick={() => {
+                            const next = [...cols];
+                            const [moved] = next.splice(idx, 1);
+                            next.splice(idx + 1, 0, moved);
+                            onUpdate({ subtableColumns: next });
+                          }}
+                        >
+                          <ArrowDown className="h-3 w-3" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 w-6 p-0 text-muted-foreground hover:text-destructive"
+                          disabled={cols.length <= 1}
+                          onClick={() =>
+                            onUpdate({
+                              subtableColumns: cols.filter((_, i) => i !== idx),
+                            })
+                          }
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <Select
+                        value={col.type}
+                        onValueChange={(v) =>
+                          updateCol({ type: v as SubTableColumnType })
+                        }
+                      >
+                        <SelectTrigger className="h-7 text-[11px]">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="text">单行文本</SelectItem>
+                          <SelectItem value="number">数字</SelectItem>
+                          <SelectItem value="currency">金额</SelectItem>
+                          <SelectItem value="date">日期</SelectItem>
+                          <SelectItem value="select">单选</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <div className="flex items-center gap-2 px-1">
+                        <Checkbox
+                          id={`col-req-${idx}`}
+                          checked={Boolean(col.required)}
+                          onCheckedChange={(checked) =>
+                            updateCol({ required: Boolean(checked) || undefined })
+                          }
+                        />
+                        <label
+                          htmlFor={`col-req-${idx}`}
+                          className="cursor-pointer text-[11px]"
+                        >
+                          必填
+                        </label>
+                        {(col.type === 'number' || col.type === 'currency') && (
+                          <>
+                            <Checkbox
+                              id={`col-sum-${idx}`}
+                              checked={Boolean(col.sum)}
+                              onCheckedChange={(checked) =>
+                                updateCol({ sum: Boolean(checked) || undefined })
+                              }
+                            />
+                            <label
+                              htmlFor={`col-sum-${idx}`}
+                              className="cursor-pointer text-[11px]"
+                            >
+                              合计
+                            </label>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

@@ -117,3 +117,15 @@
 .rjsf .form-group {
   margin-bottom: 1rem;
 }
+
+/* Subtable horizontal row layout inside RJSF ArrayFieldTemplate */
+.oa-subtable-row .rjsf .form-group,
+.oa-subtable-row .form-group {
+  margin-bottom: 0;
+}
+.oa-subtable-row fieldset > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 0.5rem;
+  align-items: start;
+}
