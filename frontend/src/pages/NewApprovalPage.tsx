@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Form from '@rjsf/shadcn';
 import type { RJSFSchema } from '@rjsf/utils';
 import validator from '@rjsf/validator-ajv8';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileText, Search, UserCheck } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { FileText, Loader2, RotateCcw, Search, Trash2, UserCheck } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
 import {
@@ -51,6 +51,8 @@ function hasFormContent(data: Record<string, unknown>): boolean {
 
 export function NewApprovalPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const relaunchFromId = searchParams.get('relaunchFrom');
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<PublishedTemplate | null>(null);
   const [pendingSwitch, setPendingSwitch] = useState<PublishedTemplate | null>(
@@ -66,7 +68,16 @@ export function NewApprovalPage() {
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
     crypto.randomUUID(),
   );
+  const [dismissedDraftKeys, setDismissedDraftKeys] = useState<Record<string, boolean>>({});
+  const [hasUserEdited, setHasUserEdited] = useState(false);
+  const [debouncedPreviewInput, setDebouncedPreviewInput] = useState<{
+    templateId: string;
+    formData: Record<string, unknown>;
+    selectedApprovers: Record<string, string[]>;
+  } | null>(null);
 
+  const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const currentUserId = meQuery.data?.user.localUserId ?? 'anonymous';
   const templatesQuery = useQuery({
     queryKey: ['templates'],
     queryFn: api.listTemplates,
@@ -74,6 +85,11 @@ export function NewApprovalPage() {
   const usersQuery = useQuery({
     queryKey: ['users'],
     queryFn: api.listUsers,
+  });
+  const relaunchQuery = useQuery({
+    queryKey: ['relaunch-instance', relaunchFromId],
+    queryFn: () => api.getInstance(relaunchFromId!),
+    enabled: Boolean(relaunchFromId),
   });
 
   const userMap = useMemo(
@@ -102,7 +118,23 @@ export function NewApprovalPage() {
     });
   }, [templates, tplSearch, categoryFilter]);
 
-  const activeTemplate = selected ?? filteredTemplates[0] ?? templates[0] ?? null;
+  const relaunchTemplate = useMemo(() => {
+    if (!relaunchFromId || !relaunchQuery.data) return null;
+    return (
+      templates.find((t) => t.id === relaunchQuery.data.instance.templateId) ??
+      null
+    );
+  }, [relaunchFromId, relaunchQuery.data, templates]);
+
+  const activeTemplate =
+    selected ?? relaunchTemplate ?? filteredTemplates[0] ?? templates[0] ?? null;
+
+  const effectiveFormData = useMemo(() => {
+    if (!hasUserEdited && relaunchFromId && relaunchQuery.data?.instance.formData) {
+      return relaunchQuery.data.instance.formData;
+    }
+    return formData;
+  }, [hasUserEdited, relaunchFromId, relaunchQuery.data, formData]);
 
   const stageTitleMap = useMemo(
     () => buildStageTitleMap(templates),
@@ -116,9 +148,9 @@ export function NewApprovalPage() {
     return buildRuntimeSchemaAndUi(
       activeTemplate.formSchema,
       activeTemplate.uiSchema ?? {},
-      formData,
+      effectiveFormData,
     );
-  }, [activeTemplate, formData]);
+  }, [activeTemplate, effectiveFormData]);
 
   const flowEntries = useMemo(
     () =>
@@ -128,9 +160,90 @@ export function NewApprovalPage() {
     [activeTemplate],
   );
 
+  const draftKey = activeTemplate
+    ? `oa_draft_${currentUserId}_${activeTemplate.id}`
+    : null;
+
+  const draftBanner = useMemo(() => {
+    if (!draftKey || relaunchFromId || dismissedDraftKeys[draftKey]) {
+      return null;
+    }
+    if (hasFormContent(effectiveFormData)) return null;
+    try {
+      const raw = window.localStorage.getItem(draftKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as {
+        savedAt?: string;
+        formData?: Record<string, unknown>;
+      };
+      if (parsed.formData && hasFormContent(parsed.formData)) {
+        return {
+          savedAt: parsed.savedAt ?? new Date().toISOString(),
+          formData: parsed.formData,
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }, [draftKey, relaunchFromId, dismissedDraftKeys, effectiveFormData]);
+
+  useEffect(() => {
+    if (!draftKey || !hasFormContent(effectiveFormData)) return;
+    const timer = setTimeout(() => {
+      try {
+        window.localStorage.setItem(
+          draftKey,
+          JSON.stringify({
+            savedAt: new Date().toISOString(),
+            formData: effectiveFormData,
+          }),
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [draftKey, effectiveFormData]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (!activeTemplate) {
+        setDebouncedPreviewInput(null);
+        return;
+      }
+      setDebouncedPreviewInput({
+        templateId: activeTemplate.id,
+        formData: effectiveFormData,
+        selectedApprovers,
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [activeTemplate, effectiveFormData, selectedApprovers]);
+
+  const previewFlowQuery = useQuery({
+    queryKey: [
+      'preview-flow',
+      debouncedPreviewInput?.templateId,
+      JSON.stringify(debouncedPreviewInput?.formData ?? {}),
+      JSON.stringify(debouncedPreviewInput?.selectedApprovers ?? {}),
+    ],
+    queryFn: () =>
+      api.previewTemplateFlow(debouncedPreviewInput!.templateId, {
+        formData: debouncedPreviewInput!.formData,
+        selectedApprovers:
+          Object.keys(debouncedPreviewInput!.selectedApprovers).length > 0
+            ? debouncedPreviewInput!.selectedApprovers
+            : undefined,
+      }),
+    enabled: Boolean(debouncedPreviewInput),
+    placeholderData: (prev) => prev,
+  });
+
   const applyTemplateSwitch = (tpl: PublishedTemplate) => {
     setSelected(tpl);
     setFormData({});
+    setHasUserEdited(true);
     setSelectedApprovers({});
     setIdempotencyKey(crypto.randomUUID());
     setSubmitError(null);
@@ -138,7 +251,7 @@ export function NewApprovalPage() {
 
   const handleSelectTemplate = (tpl: PublishedTemplate) => {
     if (tpl.id === activeTemplate?.id) return;
-    if (hasFormContent(formData)) {
+    if (hasFormContent(effectiveFormData)) {
       setPendingSwitch(tpl);
       return;
     }
@@ -157,6 +270,13 @@ export function NewApprovalPage() {
       });
     },
     onSuccess: async () => {
+      if (draftKey) {
+        try {
+          window.localStorage.removeItem(draftKey);
+        } catch {
+          // ignore
+        }
+      }
       setIdempotencyKey(crypto.randomUUID());
       await queryClient.invalidateQueries({ queryKey: ['instances'] });
       toast.success('审批申请已提交');
@@ -246,6 +366,68 @@ export function NewApprovalPage() {
               <CardTitle>{activeTemplate?.name ?? '选择审批模板'}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
+              {relaunchFromId && Boolean(relaunchQuery.data) && (
+                <div
+                  data-testid="relaunch-banner"
+                  className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    已载入原审批单内容，可修改后重新发起
+                  </span>
+                </div>
+              )}
+              {draftBanner && (
+                <div
+                  data-testid="draft-restore-banner"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs"
+                >
+                  <span className="text-foreground/85">
+                    检测到上次未提交的草稿（保存于{' '}
+                    {new Date(draftBanner.savedAt).toLocaleTimeString('zh-CN')}）
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="h-6 px-2 text-xs"
+                      data-testid="restore-draft-btn"
+                      onClick={() => {
+                        setFormData(draftBanner.formData);
+                        setHasUserEdited(true);
+                        if (draftKey) {
+                          setDismissedDraftKeys((prev) => ({
+                            ...prev,
+                            [draftKey]: true,
+                          }));
+                        }
+                        toast.success('已恢复草稿内容');
+                      }}
+                    >
+                      恢复草稿
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-xs text-muted-foreground"
+                      onClick={() => {
+                        if (draftKey) {
+                          window.localStorage.removeItem(draftKey);
+                          setDismissedDraftKeys((prev) => ({
+                            ...prev,
+                            [draftKey]: true,
+                          }));
+                        }
+                      }}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      丢弃
+                    </Button>
+                  </div>
+                </div>
+              )}
               {submitError && (
                 <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                   提交审批失败：{submitError}（请检查填写内容后重试）
@@ -256,7 +438,7 @@ export function NewApprovalPage() {
                   key={activeTemplate.versionId}
                   schema={visibleSchema as RJSFSchema}
                   uiSchema={visibleUiSchema}
-                  formData={formData}
+                  formData={effectiveFormData}
                   validator={validator}
                   widgets={OA_RJSF_WIDGETS}
                   fields={OA_RJSF_FIELDS}
@@ -267,6 +449,7 @@ export function NewApprovalPage() {
                       activeTemplate.formSchema,
                       raw,
                     );
+                    setHasUserEdited(true);
                     setFormData(nextData);
                     if (submitError) {
                       setIdempotencyKey(crypto.randomUUID());
@@ -322,58 +505,90 @@ export function NewApprovalPage() {
             </CardContent>
           </Card>
 
-          {activeTemplate && flowEntries.length > 0 && (
+          {activeTemplate && (previewFlowQuery.data?.stages?.length || flowEntries.length > 0) && (
             <Card>
-              <CardHeader className="pb-3">
+              <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
                 <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                   <UserCheck className="h-4 w-4 text-muted-foreground" />
                   审批流程预览
                 </CardTitle>
+                {previewFlowQuery.isFetching && (
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    路径计算中…
+                  </span>
+                )}
               </CardHeader>
               <CardContent>
-                <div className="relative pl-5 space-y-3 before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-px before:bg-border">
-                  {flowEntries.map(([stageId, rule], idx) => {
+                <div
+                  data-testid="dynamic-flow-preview"
+                  className="relative pl-5 space-y-3 before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-px before:bg-border"
+                >
+                  {(previewFlowQuery.data?.stages ??
+                    flowEntries.map(([stageId, rule]) => ({
+                      id: stageId,
+                      name: formatStageTitle(stageId, stageTitleMap),
+                      kind: (rule.nodeType ?? 'approval') as 'approval' | 'handling' | 'cc',
+                      mode: rule.mode,
+                      assigneeIds: rule.assigneeIds ?? [],
+                      autoPassedReason: undefined,
+                      unresolved: rule.assigneeType === 'self_select',
+                    }))).map((stage, idx) => {
                     const approverLabel =
-                      rule.assigneeType === 'manager'
-                        ? '直属主管'
-                        : rule.assigneeType === 'multi_manager'
-                          ? '多级主管'
-                          : rule.assigneeType === 'dept_head'
-                            ? '部门负责人'
-                            : rule.assigneeType === 'form_user'
-                              ? '表单内联系人'
-                              : rule.assigneeType === 'self_select'
-                                ? '发起人自选'
-                                : rule.assigneeType === 'role'
-                                  ? `角色：${rule.assigneeRole ?? '未指定'}`
-                                  : (rule.assigneeIds ?? [])
-                                      .map((id) => userMap.get(id)?.displayName ?? id)
-                                      .join('、') || '指定成员';
+                      stage.assigneeIds.length > 0
+                        ? stage.assigneeIds
+                            .map((id) => userMap.get(id)?.displayName ?? id)
+                            .join('、')
+                        : stage.unresolved
+                          ? '待选择或根据表单计算'
+                          : '未匹配到人员';
                     const modeLabel =
-                      rule.mode === 'all'
-                        ? '会签'
-                        : rule.mode === 'sequential'
-                          ? '依次审批'
-                          : '或签';
+                      stage.kind === 'cc'
+                        ? '抄送'
+                        : stage.mode === 'all'
+                          ? '会签'
+                          : stage.mode === 'sequential'
+                            ? '依次审批'
+                            : '或签';
                     return (
-                      <div key={stageId} className="relative flex items-center justify-between gap-2 text-sm">
-                        <span className="absolute -left-5 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-background bg-foreground/70" />
+                      <div
+                        key={stage.id}
+                        data-testid={`preview-stage-${stage.id}`}
+                        className="relative flex items-center justify-between gap-2 text-sm"
+                      >
+                        <span
+                          className={cn(
+                            'absolute -left-5 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-background',
+                            stage.kind === 'cc'
+                              ? 'bg-sky-500'
+                              : stage.autoPassedReason
+                                ? 'bg-muted-foreground/40'
+                                : 'bg-foreground/70',
+                          )}
+                        />
                         <div className="min-w-0">
                           <span className="font-medium">
-                            第 {idx + 1} 级 · {formatStageTitle(stageId, stageTitleMap)}
+                            {stage.kind === 'cc'
+                              ? `抄送 · ${stage.name}`
+                              : `第 ${idx + 1} 级 · ${stage.name}`}
                           </span>
                           <Separator orientation="vertical" className="mx-2 inline-block h-3" />
                           <span className="text-xs text-muted-foreground">
                             {approverLabel}
                           </span>
                         </div>
-                        <div className="flex items-center gap-1">
-                          {rule.nodeType === 'handling' && (
-                            <Badge variant="secondary" className="shrink-0 text-[11px]">
+                        <div className="flex items-center gap-1 shrink-0">
+                          {stage.autoPassedReason && (
+                            <Badge variant="secondary" className="text-[11px]">
+                              自动跳过
+                            </Badge>
+                          )}
+                          {stage.kind === 'handling' && (
+                            <Badge variant="secondary" className="text-[11px]">
                               办理
                             </Badge>
                           )}
-                          <Badge variant="outline" className="shrink-0 text-[11px]">
+                          <Badge variant="outline" className="text-[11px]">
                             {modeLabel}
                           </Badge>
                         </div>

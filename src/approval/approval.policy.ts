@@ -15,8 +15,10 @@ export class ApprovalAccessPolicy {
     actorUserId: string,
     instance: PolicyInstance,
     tasks: PolicyTask[],
+    isCcRecipient = false,
   ): boolean {
     if (instance.requesterId === actorUserId) return true;
+    if (isCcRecipient) return true;
     return tasks.some((t) => t.assigneeId === actorUserId);
   }
 
@@ -24,8 +26,9 @@ export class ApprovalAccessPolicy {
     actorUserId: string,
     instance: PolicyInstance,
     tasks: PolicyTask[],
+    isCcRecipient = false,
   ): void {
-    if (!this.canViewInstance(actorUserId, instance, tasks)) {
+    if (!this.canViewInstance(actorUserId, instance, tasks, isCcRecipient)) {
       throw new ForbiddenException('无权查看该审批实例');
     }
   }

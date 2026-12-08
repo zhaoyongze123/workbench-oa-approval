@@ -1,25 +1,30 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import Form from '@rjsf/shadcn';
+import type { RJSFSchema } from '@rjsf/utils';
+import validator from '@rjsf/validator-ajv8';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRightLeft,
+  BellRing,
   Check,
+  CopyPlus,
   MessageSquare,
   RotateCcw,
   X,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
+import {
+  OA_RJSF_FIELDS,
+  OA_RJSF_TEMPLATES,
+  OA_RJSF_WIDGETS,
+} from '@/components/rjsf-widgets';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import {
   Sheet,
@@ -110,6 +115,7 @@ export function InstanceDetailSheet({
   instanceId,
   onClose,
 }: InstanceDetailSheetProps) {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [decisionComment, setDecisionComment] = useState('');
   const [editedFields, setEditedFields] = useState<Record<string, unknown>>({});
@@ -269,6 +275,16 @@ export function InstanceDetailSheet({
     },
   });
 
+  const remindMutation = useMutation({
+    mutationFn: () => api.remindInstance(instanceId!),
+    onSuccess: (res) => {
+      toast.success(`已向 ${res.remindedUserIds.length} 位待审批人发送催办提醒`);
+    },
+    onError: (err) => {
+      toast.error(err.message);
+    },
+  });
+
   const currentUserId = meQuery.data?.user.localUserId;
   const myPendingTask = detail?.tasks.find(
     (t) => t.status === 'pending' && t.assigneeId === currentUserId,
@@ -276,6 +292,61 @@ export function InstanceDetailSheet({
   const canWithdraw =
     detail?.instance.status === 'pending' &&
     detail.instance.requesterId === currentUserId;
+  const canRelaunch = detail?.instance.requesterId === currentUserId;
+
+  const detailFieldPermissions = detail?.fieldPermissions;
+  const editableKeys = useMemo(() => {
+    if (!myPendingTask || !detailFieldPermissions) return [] as string[];
+    return Object.entries(detailFieldPermissions)
+      .filter(([, perm]) => perm === 'editable')
+      .map(([k]) => k);
+  }, [myPendingTask, detailFieldPermissions]);
+
+  const editableRjsf = useMemo(() => {
+    const schemaProps = (activeTemplate?.formSchema?.properties ?? {}) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const uiSchema = (activeTemplate?.uiSchema ?? {}) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const rjsfKeys = editableKeys.filter((k) => Boolean(schemaProps[k]));
+    const fallbackKeys = editableKeys.filter((k) => !schemaProps[k]);
+    const properties: Record<string, unknown> = {};
+    const scopedUi: Record<string, unknown> = {
+      'ui:submitButtonOptions': { norender: true },
+    };
+    const initialData: Record<string, unknown> = {};
+    for (const k of rjsfKeys) {
+      properties[k] = schemaProps[k];
+      if (uiSchema[k]) scopedUi[k] = uiSchema[k];
+      const val = k in editedFields ? editedFields[k] : detail?.instance.formData[k];
+      if (val !== undefined) initialData[k] = val;
+    }
+    return {
+      rjsfKeys,
+      fallbackKeys,
+      schema: { type: 'object', properties } as RJSFSchema,
+      uiSchema: scopedUi,
+      formData: initialData,
+    };
+  }, [activeTemplate, editableKeys, editedFields, detail?.instance.formData]);
+
+  useEffect(() => {
+    if (editableRjsf.rjsfKeys.length === 0) return;
+    const timer = setTimeout(() => {
+      for (const k of editableRjsf.rjsfKeys) {
+        const el = document.querySelector(
+          `[data-testid="editable-rjsf-section"] #root_${k}`,
+        );
+        if (el && !el.getAttribute('data-testid')) {
+          el.setAttribute('data-testid', `editable-field-${k}`);
+        }
+      }
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [editableRjsf.rjsfKeys, instanceId]);
 
   const handleRejectClick = () => {
     if (!decisionComment.trim()) {
@@ -327,21 +398,15 @@ export function InstanceDetailSheet({
                 </h4>
                 <div className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/20 p-4 text-sm">
                   {Array.from(
-                    new Set([
-                      ...Object.keys(detail.instance.formData),
-                      ...Object.entries(detail.fieldPermissions ?? {})
-                        .filter(([, perm]) => perm === 'editable')
-                        .map(([key]) => key),
-                    ]),
+                    new Set(Object.keys(detail.instance.formData)),
                   )
-                    .filter((k) => detail.fieldPermissions?.[k] !== 'hidden')
+                    .filter(
+                      (k) =>
+                        detail.fieldPermissions?.[k] !== 'hidden' &&
+                        !editableKeys.includes(k),
+                    )
                     .map((k) => {
                       const v = detail.instance.formData[k];
-                      const isEditable =
-                        Boolean(myPendingTask) &&
-                        detail.fieldPermissions?.[k] === 'editable';
-                      const currentVal =
-                        k in editedFields ? editedFields[k] : v;
                       const schemaProps = (activeTemplate?.formSchema
                         ?.properties ?? {}) as Record<string, unknown>;
                       const propDef = (schemaProps[k] ?? {}) as Record<
@@ -370,34 +435,8 @@ export function InstanceDetailSheet({
                         >
                           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                             <span>{fieldLabelMap.get(k) ?? k}</span>
-                            {isEditable && (
-                              <Badge variant="outline" className="h-4 px-1 text-[10px]">
-                                可编辑
-                              </Badge>
-                            )}
                           </div>
-                          {isEditable ? (
-                            <Input
-                              data-testid={`editable-field-${k}`}
-                              className="h-8 text-xs"
-                              value={
-                                currentVal === null || currentVal === undefined
-                                  ? ''
-                                  : String(currentVal)
-                              }
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                const nextVal =
-                                  typeof v === 'number' && raw !== ''
-                                    ? Number(raw)
-                                    : raw;
-                                setEditedFields((prev) => ({
-                                  ...prev,
-                                  [k]: Number.isNaN(nextVal) ? raw : nextVal,
-                                }));
-                              }}
-                            />
-                          ) : isAttachmentList(v) ? (
+                          {isAttachmentList(v) ? (
                             <div className="flex flex-wrap gap-1.5">
                               {v.map((file) => (
                                 <a
@@ -470,6 +509,64 @@ export function InstanceDetailSheet({
                       );
                     })}
                 </div>
+
+                {editableKeys.length > 0 && (
+                  <div
+                    data-testid="editable-rjsf-section"
+                    className="rounded-lg border border-primary/20 bg-card p-4 space-y-3"
+                  >
+                    <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                      <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                        当前环节可编辑字段
+                      </Badge>
+                    </div>
+                    {editableRjsf.rjsfKeys.length > 0 && (
+                      <Form
+                        tagName="div"
+                        schema={editableRjsf.schema}
+                        uiSchema={editableRjsf.uiSchema}
+                        formData={editableRjsf.formData}
+                        validator={validator}
+                        widgets={OA_RJSF_WIDGETS}
+                        fields={OA_RJSF_FIELDS}
+                        templates={OA_RJSF_TEMPLATES}
+                        onChange={(evt) => {
+                          const data = (evt.formData ?? {}) as Record<
+                            string,
+                            unknown
+                          >;
+                          setEditedFields((prev) => ({ ...prev, ...data }));
+                        }}
+                      />
+                    )}
+                    {editableRjsf.fallbackKeys.map((k) => {
+                      const v = detail.instance.formData[k];
+                      const currentVal = k in editedFields ? editedFields[k] : v;
+                      return (
+                        <div key={k} className="space-y-1">
+                          <div className="text-xs text-muted-foreground">
+                            {fieldLabelMap.get(k) ?? k}
+                          </div>
+                          <Input
+                            data-testid={`editable-field-${k}`}
+                            className="h-8 text-xs"
+                            value={
+                              currentVal === null || currentVal === undefined
+                                ? ''
+                                : String(currentVal)
+                            }
+                            onChange={(e) =>
+                              setEditedFields((prev) => ({
+                                ...prev,
+                                [k]: e.target.value,
+                              }))
+                            }
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
 
               <Separator />
@@ -534,6 +631,34 @@ export function InstanceDetailSheet({
                       </div>
                     );
                   })}
+                  {(detail.upcomingStages ?? []).map((stage, idx) => {
+                    const assigneeText =
+                      stage.assigneeIds.length > 0
+                        ? stage.assigneeIds.map((id) => userName(id)).join('、')
+                        : stage.unresolved
+                          ? '待定'
+                          : '未匹配';
+                    return (
+                      <div
+                        key={`upcoming-${stage.id}-${idx}`}
+                        data-testid={`upcoming-stage-${stage.id}`}
+                        className="relative flex items-center justify-between gap-3 rounded-lg border border-dashed bg-muted/20 p-3 text-sm"
+                      >
+                        <span className="absolute -left-5 top-4 h-3 w-3 rounded-full border-2 border-dashed border-muted-foreground/50 bg-background" />
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5 font-medium text-muted-foreground">
+                            <span>{stage.name}</span>
+                            <span className="text-xs font-normal">
+                              ({assigneeText})
+                            </span>
+                          </div>
+                        </div>
+                        <Badge variant="outline" className="text-[11px] text-muted-foreground">
+                          {stage.kind === 'cc' ? '预计抄送' : '待流转'}
+                        </Badge>
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
 
@@ -579,7 +704,7 @@ export function InstanceDetailSheet({
               </section>
             </div>
 
-            {(myPendingTask || canWithdraw) && (
+            {(myPendingTask || canWithdraw || canRelaunch) && (
               <div className="border-t bg-card/95 p-4 space-y-3">
                 {myPendingTask && (
                   <>
@@ -594,23 +719,19 @@ export function InstanceDetailSheet({
                     />
                     {showTransfer && (
                       <div className="flex items-center gap-2">
-                        <Select
-                          value={transferTarget}
-                          onValueChange={setTransferTarget}
-                        >
-                          <SelectTrigger className="h-9 flex-1 text-sm">
-                            <SelectValue placeholder="选择转交人…" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {(usersQuery.data?.users ?? [])
-                              .filter((u) => u.id !== currentUserId)
-                              .map((u) => (
-                                <SelectItem key={u.id} value={u.id}>
-                                  {u.displayName}
-                                </SelectItem>
-                              ))}
-                          </SelectContent>
-                        </Select>
+                        <div className="flex-1 min-w-0">
+                          <MemberGroupPicker
+                            mode="users-only"
+                            users={(usersQuery.data?.users ?? []).filter(
+                              (u) => u.id !== currentUserId,
+                            )}
+                            selectedUserIds={transferTarget ? [transferTarget] : []}
+                            onChangeUsers={(ids) =>
+                              setTransferTarget(ids[ids.length - 1] ?? '')
+                            }
+                            searchPlaceholder="搜索转交人…"
+                          />
+                        </div>
                         <Button
                           size="sm"
                           disabled={!transferTarget || transferMutation.isPending}
@@ -662,17 +783,46 @@ export function InstanceDetailSheet({
                       </>
                     )}
                   </div>
-                  {canWithdraw && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={withdrawMutation.isPending}
-                      onClick={() => setConfirmAction('withdraw')}
-                    >
-                      <RotateCcw className="h-4 w-4" />
-                      撤回申请
-                    </Button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canWithdraw && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        data-testid="remind-btn"
+                        disabled={remindMutation.isPending}
+                        onClick={() => remindMutation.mutate()}
+                      >
+                        <BellRing className="h-4 w-4" />
+                        催办
+                      </Button>
+                    )}
+                    {canRelaunch && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        data-testid="relaunch-btn"
+                        onClick={() => {
+                          const targetId = detail.instance.id;
+                          onClose();
+                          void navigate(`/new?relaunchFrom=${targetId}`);
+                        }}
+                      >
+                        <CopyPlus className="h-4 w-4" />
+                        重新发起
+                      </Button>
+                    )}
+                    {canWithdraw && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={withdrawMutation.isPending}
+                        onClick={() => setConfirmAction('withdraw')}
+                      >
+                        <RotateCcw className="h-4 w-4" />
+                        撤回申请
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
             )}

@@ -1,19 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   flexRender,
   getCoreRowModel,
   useReactTable,
   type ColumnDef,
 } from '@tanstack/react-table';
-import { Plus, RefreshCw, Search, X } from 'lucide-react';
+import { CheckCheck, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { toast } from 'sonner';
 import { InstanceDetailSheet } from '@/components/InstanceDetailSheet';
 import { StatusBadge } from '@/components/StatusBadge';
 import { DataTablePagination } from '@/components/composite/DataTablePagination';
 import { EmptyState } from '@/components/composite/EmptyState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -39,17 +42,22 @@ const EMPTY_SCOPE_MESSAGES: Record<string, string> = {
   todo: '暂无待你审批的任务',
   done: '暂无已处理的审批记录',
   initiated: '你还没有发起过审批',
+  cc: '暂无抄送给你的审批单',
   all: '暂无符合条件的审批记录',
 };
 
 export function WorkbenchPage() {
-  const [scope, setScope] = useState<'todo' | 'done' | 'initiated' | 'all'>('todo');
+  const queryClient = useQueryClient();
+  const [scope, setScope] = useState<'todo' | 'done' | 'initiated' | 'cc' | 'all'>('todo');
+  const [templateFilter, setTemplateFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedItems, setSelectedItems] = useState<Record<string, string>>({});
+  const [batchConfirmOpen, setBatchConfirmOpen] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -70,15 +78,54 @@ export function WorkbenchPage() {
   });
 
   const listQuery = useQuery({
-    queryKey: ['instances', scope, statusFilter, debouncedSearch, page, pageSize],
+    queryKey: [
+      'instances',
+      scope,
+      templateFilter,
+      statusFilter,
+      debouncedSearch,
+      page,
+      pageSize,
+    ],
     queryFn: () =>
       api.listInstances({
         scope,
+        templateId: templateFilter || undefined,
         status: statusFilter || undefined,
         search: debouncedSearch || undefined,
         limit: pageSize,
         offset: (page - 1) * pageSize,
       }),
+  });
+
+  useEffect(() => {
+    setSelectedItems({});
+  }, [scope, templateFilter, statusFilter, debouncedSearch, page, pageSize]);
+
+  const batchApproveMutation = useMutation({
+    mutationFn: () => {
+      const items = Object.entries(selectedItems).map(([instanceId, taskId]) => ({
+        instanceId,
+        taskId,
+      }));
+      return api.batchApprove({ items, comment: '批量同意' });
+    },
+    onSuccess: async (res) => {
+      setBatchConfirmOpen(false);
+      setSelectedItems({});
+      if (res.failedCount === 0) {
+        toast.success(`已批量同意 ${res.succeededCount} 条审批`);
+      } else {
+        toast.warning(
+          `批量处理完成：成功 ${res.succeededCount} 条，失败 ${res.failedCount} 条`,
+        );
+      }
+      await queryClient.invalidateQueries({ queryKey: ['instances'] });
+    },
+    onError: (err) => {
+      setBatchConfirmOpen(false);
+      toast.error(`批量审批失败：${err.message}`);
+    },
   });
 
   const userMap = useMemo(
@@ -101,8 +148,20 @@ export function WorkbenchPage() {
   const filteredRows = listQuery.data?.items ?? [];
   const todoCount = todoCountQuery.data?.total ?? 0;
 
-  const columns = useMemo<ColumnDef<InstanceSummary>[]>(
-    () => [
+  const selectableTodoRows = useMemo(
+    () =>
+      scope === 'todo'
+        ? filteredRows.filter((r) => Boolean(r.myPendingTaskId))
+        : [],
+    [scope, filteredRows],
+  );
+  const allTodoSelected =
+    selectableTodoRows.length > 0 &&
+    selectableTodoRows.every((r) => Boolean(selectedItems[r.id]));
+  const selectedCount = Object.keys(selectedItems).length;
+
+  const columns = useMemo<ColumnDef<InstanceSummary>[]>(() => {
+    const baseCols: ColumnDef<InstanceSummary>[] = [
       {
         header: '申请标题',
         accessorFn: (row) =>
@@ -142,9 +201,69 @@ export function WorkbenchPage() {
           </span>
         ),
       },
-    ],
-    [tplMap, userMap, stageTitleMap],
-  );
+    ];
+
+    if (scope !== 'todo') {
+      return baseCols;
+    }
+
+    const selectCol: ColumnDef<InstanceSummary> = {
+      id: 'select',
+      header: () => (
+        <div onClick={(e) => e.stopPropagation()}>
+          <Checkbox
+            aria-label="全选当前页待办"
+            checked={allTodoSelected}
+            onCheckedChange={(checked) => {
+              if (checked) {
+                const next: Record<string, string> = {};
+                for (const r of selectableTodoRows) {
+                  if (r.myPendingTaskId) next[r.id] = r.myPendingTaskId;
+                }
+                setSelectedItems(next);
+              } else {
+                setSelectedItems({});
+              }
+            }}
+          />
+        </div>
+      ),
+      cell: ({ row }) => {
+        const taskId = row.original.myPendingTaskId;
+        if (!taskId) return null;
+        return (
+          <div onClick={(e) => e.stopPropagation()}>
+            <Checkbox
+              aria-label={`选择审批单 ${row.original.id}`}
+              data-testid={`todo-checkbox-${row.original.id}`}
+              checked={Boolean(selectedItems[row.original.id])}
+              onCheckedChange={(checked) => {
+                setSelectedItems((prev) => {
+                  const next = { ...prev };
+                  if (checked) {
+                    next[row.original.id] = taskId;
+                  } else {
+                    delete next[row.original.id];
+                  }
+                  return next;
+                });
+              }}
+            />
+          </div>
+        );
+      },
+    };
+
+    return [selectCol, ...baseCols];
+  }, [
+    scope,
+    allTodoSelected,
+    selectableTodoRows,
+    selectedItems,
+    tplMap,
+    userMap,
+    stageTitleMap,
+  ]);
 
   const table = useReactTable({
     data: filteredRows,
@@ -188,12 +307,13 @@ export function WorkbenchPage() {
             </TabsTrigger>
             <TabsTrigger value="done">我已审批</TabsTrigger>
             <TabsTrigger value="initiated">我发起的</TabsTrigger>
+            <TabsTrigger value="cc" data-testid="tab-cc">抄送我的</TabsTrigger>
             <TabsTrigger value="all">全部可见</TabsTrigger>
           </TabsList>
         </Tabs>
 
-        <div className="flex items-center gap-2">
-          <div className="relative w-60">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-56">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
               placeholder="搜索标题或单号…"
@@ -220,6 +340,28 @@ export function WorkbenchPage() {
             )}
           </div>
           <Select
+            value={templateFilter || 'all'}
+            onValueChange={(v) => {
+              setTemplateFilter(v === 'all' ? '' : v);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger
+              className="h-9 w-36 text-sm"
+              data-testid="template-filter-trigger"
+            >
+              <SelectValue placeholder="全部类型" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">全部类型</SelectItem>
+              {(templatesQuery.data?.templates ?? []).map((t) => (
+                <SelectItem key={t.id} value={t.id}>
+                  {t.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
             value={statusFilter || 'all'}
             onValueChange={(v) => {
               setStatusFilter(v === 'all' ? '' : v);
@@ -239,6 +381,35 @@ export function WorkbenchPage() {
           </Select>
         </div>
       </div>
+
+      {scope === 'todo' && selectedCount > 0 && (
+        <div
+          data-testid="batch-action-bar"
+          className="flex items-center justify-between rounded-lg border bg-muted/40 px-4 py-2.5 text-sm"
+        >
+          <span className="text-muted-foreground">
+            已选择 <span className="font-medium text-foreground">{selectedCount}</span> 条待办
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setSelectedItems({})}
+            >
+              取消选择
+            </Button>
+            <Button
+              size="sm"
+              data-testid="batch-approve-btn"
+              disabled={batchApproveMutation.isPending}
+              onClick={() => setBatchConfirmOpen(true)}
+            >
+              <CheckCheck className="h-4 w-4" />
+              批量同意
+            </Button>
+          </div>
+        </div>
+      )}
 
       {listQuery.isError ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-8 text-center">
@@ -332,6 +503,15 @@ export function WorkbenchPage() {
       <InstanceDetailSheet
         instanceId={selectedId}
         onClose={() => setSelectedId(null)}
+      />
+
+      <ConfirmDialog
+        open={batchConfirmOpen}
+        onOpenChange={setBatchConfirmOpen}
+        title="确认批量同意"
+        description={`确认批量同意已选中的 ${selectedCount} 条待办审批任务吗？`}
+        confirmLabel="确认批量同意"
+        onConfirm={() => batchApproveMutation.mutate()}
       />
     </div>
   );

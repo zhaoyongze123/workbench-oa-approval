@@ -62,8 +62,19 @@ export interface TransferTaskInput {
   channel?: ActionChannel;
 }
 
+export interface PreviewFlowStageDto {
+  id: string;
+  name: string;
+  kind: 'approval' | 'handling' | 'cc';
+  mode?: 'all' | 'any' | 'sequential';
+  assigneeIds: string[];
+  autoPassedReason?: string;
+  unresolved?: boolean;
+}
+
 export interface ListInstancesQuery {
-  scope?: 'all' | 'initiated' | 'todo' | 'done';
+  scope?: 'all' | 'initiated' | 'todo' | 'done' | 'cc';
+  templateId?: string;
   status?: 'pending' | 'approved' | 'rejected' | 'withdrawn';
   search?: string;
   limit?: number;
@@ -838,7 +849,19 @@ export class ApprovalService {
       .where(eq(approvalTasks.instanceId, instanceId))
       .all();
 
-    this.policy.assertCanViewInstance(actorUserId, instance, tasks);
+    const ccRow = this.dbCtx.db
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.instanceId, instanceId),
+          eq(notifications.userId, actorUserId),
+          eq(notifications.type, 'cc'),
+        ),
+      )
+      .get();
+
+    this.policy.assertCanViewInstance(actorUserId, instance, tasks, Boolean(ccRow));
 
     const comments = this.dbCtx.db
       .select()
@@ -897,6 +920,392 @@ export class ApprovalService {
       }
     }
     return detail;
+  }
+
+  async getInstanceWithUpcoming(actorUserId: string, instanceId: string) {
+    const detail = this.getInstance(actorUserId, instanceId);
+    const upcomingStages: PreviewFlowStageDto[] = [];
+    if (detail.instance.status !== 'pending') {
+      return { ...detail, upcomingStages };
+    }
+
+    const row = this.dbCtx.db
+      .select({
+        bpmnStateJson: approvalInstances.bpmnStateJson,
+        templateVersionId: approvalInstances.templateVersionId,
+      })
+      .from(approvalInstances)
+      .where(eq(approvalInstances.id, instanceId))
+      .get();
+    if (!row?.bpmnStateJson) {
+      return { ...detail, upcomingStages };
+    }
+
+    const version = this.templates.getVersionById(row.templateVersionId);
+    if ((version.flowSchemaVersion ?? 1) !== 2) {
+      return { ...detail, upcomingStages };
+    }
+
+    try {
+      const rawRules = JSON.parse(version.flowRulesJson) as Record<string, unknown>;
+      const flowRules = rawRules as Record<string, CompiledStageRuleV2>;
+      const ccRules = (rawRules.__ccRules ?? {}) as Record<string, CompiledCcRuleV2>;
+
+      const currentWaiting = detail.tasks
+        .filter((t) => t.status === 'pending')
+        .map((t) => t.stageId);
+      const visitedStages = new Set<string>(currentWaiting);
+      const visitedCc = new Set<string>();
+      const toSignal = Array.from(visitedStages);
+      let stateJson = row.bpmnStateJson;
+
+      for (let hop = 0; hop < 15 && toSignal.length > 0; hop++) {
+        const stageId = toSignal.shift()!;
+        const step = await this.bpmn.signalStageV2(stateJson, stageId, {
+          approved: true,
+          outcome: 'approved',
+          form: detail.instance.formData,
+        });
+        for (const ccId of step.ccTriggeredIds) {
+          if (visitedCc.has(ccId)) continue;
+          visitedCc.add(ccId);
+          const ccRule = ccRules[ccId];
+          if (!ccRule) continue;
+          const recipients = this.approverResolver.resolveCcRecipients(
+            ccRule,
+            detail.instance.requesterId,
+            detail.instance.formData,
+          );
+          upcomingStages.push({
+            id: ccId,
+            name: ccRule.name,
+            kind: 'cc',
+            assigneeIds: recipients,
+          });
+        }
+        stateJson = step.stateJson;
+        if (step.status === 'completed') break;
+
+        for (const nextId of step.waitingStageIds) {
+          if (visitedStages.has(nextId)) continue;
+          visitedStages.add(nextId);
+          toSignal.push(nextId);
+          const rule = flowRules[nextId];
+          if (!rule) continue;
+          let assigneeIds: string[] = [];
+          let autoPassedReason: string | undefined;
+          let unresolved = false;
+          try {
+            const resolved = this.approverResolver.resolveStageApprovers({
+              rule,
+              requesterId: detail.instance.requesterId,
+              formData: detail.instance.formData,
+              priorApprovedUserIds: new Set(),
+            });
+            assigneeIds = resolved.assigneeIds;
+            autoPassedReason = resolved.autoPassedReason;
+          } catch {
+            unresolved = true;
+          }
+          upcomingStages.push({
+            id: nextId,
+            name: rule.name,
+            kind: rule.taskType ?? 'approval',
+            mode: rule.mode,
+            assigneeIds,
+            autoPassedReason,
+            unresolved,
+          });
+        }
+      }
+    } catch {
+      // Ignore simulation errors on historical snapshots so detail view remains available
+    }
+
+    return { ...detail, upcomingStages };
+  }
+
+  async previewFlow(
+    actorUserId: string,
+    input: {
+      templateId: string;
+      formData: Record<string, unknown>;
+      selectedApprovers?: Record<string, string[]>;
+    },
+  ): Promise<{ stages: PreviewFlowStageDto[] }> {
+    this.templates.assertCanLaunchTemplate(actorUserId, input.templateId);
+    const version = this.templates.getLatestPublishedVersion(input.templateId);
+    const parsedSchema = JSON.parse(version.formSchemaJson) as Record<string, unknown>;
+    const { formData: evaluatedFormData } =
+      this.fieldPermissions.evaluateAuthoritativeForm(
+        parsedSchema,
+        input.formData,
+        { phase: 'submit' },
+      );
+
+    const isV2 = (version.flowSchemaVersion ?? 1) === 2;
+    const rawRules = JSON.parse(version.flowRulesJson) as Record<string, unknown>;
+    const stages: PreviewFlowStageDto[] = [];
+
+    if (!isV2) {
+      const flowRules = rawRules as FlowRulesMap;
+      for (const [stageId, rule] of Object.entries(flowRules)) {
+        if (!rule) continue;
+        let assigneeIds: string[] = [];
+        let unresolved = false;
+        try {
+          assigneeIds = this.resolveStageAssignees(stageId, rule, actorUserId);
+        } catch {
+          unresolved = true;
+        }
+        stages.push({
+          id: stageId,
+          name: (rule as { name?: string }).name ?? stageId,
+          kind: 'approval',
+          mode: rule.mode,
+          assigneeIds,
+          unresolved,
+        });
+      }
+      return { stages };
+    }
+
+    const flowRules = rawRules as Record<string, CompiledStageRuleV2>;
+    const ccRules = (rawRules.__ccRules ?? {}) as Record<string, CompiledCcRuleV2>;
+    let step = await this.bpmn.startProcessV2(version.bpmnXml, {
+      form: evaluatedFormData,
+      requesterId: actorUserId,
+    });
+
+    const visitedStages = new Set<string>();
+    const visitedCc = new Set<string>();
+    const toSignal: string[] = [];
+    const priorApprovedUserIds = new Set<string>([actorUserId]);
+
+    const recordCc = (ccIds: string[]) => {
+      for (const ccId of ccIds) {
+        if (visitedCc.has(ccId)) continue;
+        visitedCc.add(ccId);
+        const ccRule = ccRules[ccId];
+        if (!ccRule) continue;
+        const recipients = this.approverResolver.resolveCcRecipients(
+          ccRule,
+          actorUserId,
+          evaluatedFormData,
+        );
+        stages.push({
+          id: ccId,
+          name: ccRule.name,
+          kind: 'cc',
+          assigneeIds: recipients,
+        });
+      }
+    };
+
+    const recordWaiting = (waitingIds: string[]) => {
+      for (const stageId of waitingIds) {
+        if (visitedStages.has(stageId)) continue;
+        visitedStages.add(stageId);
+        toSignal.push(stageId);
+        const rule = flowRules[stageId];
+        if (!rule) continue;
+        let assigneeIds: string[] = [];
+        let autoPassedReason: string | undefined;
+        let unresolved = false;
+        try {
+          const resolved = this.approverResolver.resolveStageApprovers({
+            rule,
+            requesterId: actorUserId,
+            formData: evaluatedFormData,
+            selectedApprovers: input.selectedApprovers,
+            priorApprovedUserIds,
+          });
+          assigneeIds = resolved.assigneeIds;
+          autoPassedReason = resolved.autoPassedReason;
+          if (!autoPassedReason) {
+            for (const uid of assigneeIds) priorApprovedUserIds.add(uid);
+          }
+        } catch {
+          unresolved = true;
+        }
+        stages.push({
+          id: stageId,
+          name: rule.name,
+          kind: rule.taskType ?? 'approval',
+          mode: rule.mode,
+          assigneeIds,
+          autoPassedReason,
+          unresolved,
+        });
+      }
+    };
+
+    recordCc(step.ccTriggeredIds);
+    if (step.status === 'waiting') {
+      recordWaiting(step.waitingStageIds);
+    }
+
+    for (let hop = 0; hop < 20 && step.status === 'waiting' && toSignal.length > 0; hop++) {
+      const stageId = toSignal.shift()!;
+      step = await this.bpmn.signalStageV2(step.stateJson, stageId, {
+        approved: true,
+        outcome: 'approved',
+        form: evaluatedFormData,
+      });
+      recordCc(step.ccTriggeredIds);
+      if (step.status === 'waiting') {
+        recordWaiting(step.waitingStageIds);
+      }
+    }
+
+    return { stages };
+  }
+
+  remindInstance(
+    actorUserId: string,
+    instanceId: string,
+    channel: ActionChannel = 'web',
+  ) {
+    const instance = this.dbCtx.db
+      .select()
+      .from(approvalInstances)
+      .where(eq(approvalInstances.id, instanceId))
+      .get();
+    if (!instance) {
+      throw new NotFoundException('审批实例不存在');
+    }
+    if (instance.requesterId !== actorUserId) {
+      throw new ForbiddenException('仅发起人可催办');
+    }
+    if (instance.status !== 'pending') {
+      throw new ConflictException('审批实例已结束，无法催办');
+    }
+
+    const latestRemind = this.dbCtx.db
+      .select({ createdAt: auditLogs.createdAt })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.instanceId, instanceId),
+          eq(auditLogs.action, 'instance_reminded'),
+        ),
+      )
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(1)
+      .get();
+
+    if (latestRemind) {
+      const elapsedMs = Date.now() - new Date(latestRemind.createdAt).getTime();
+      const cooldownMs = 5 * 60 * 1000;
+      if (elapsedMs < cooldownMs) {
+        const remainSec = Math.max(1, Math.ceil((cooldownMs - elapsedMs) / 1000));
+        throw new BadRequestException(
+          `催办过于频繁，请在 ${remainSec} 秒后再试`,
+        );
+      }
+    }
+
+    const pendingTasks = this.dbCtx.db
+      .select()
+      .from(approvalTasks)
+      .where(
+        and(
+          eq(approvalTasks.instanceId, instanceId),
+          eq(approvalTasks.status, 'pending'),
+        ),
+      )
+      .all();
+
+    if (pendingTasks.length === 0) {
+      throw new ConflictException('当前没有待处理的审批任务');
+    }
+
+    const remindedUserIds = Array.from(
+      new Set(pendingTasks.map((t) => t.assigneeId)),
+    );
+    const now = new Date().toISOString();
+    const formData = JSON.parse(instance.formDataJson) as Record<string, unknown>;
+    const titleText = String(
+      formData.title ?? formData.subject ?? instance.id.slice(0, 8),
+    );
+
+    const commitTx = this.dbCtx.sqlite.transaction(() => {
+      for (const userId of remindedUserIds) {
+        this.dbCtx.db
+          .insert(notifications)
+          .values({
+            id: randomUUID(),
+            userId,
+            instanceId: instance.id,
+            type: 'reminder',
+            title: '审批催办提醒',
+            content: `发起人催办审批单「${titleText}」，请尽快处理`,
+            isRead: 0,
+            createdAt: now,
+          })
+          .run();
+      }
+      this.dbCtx.db
+        .insert(auditLogs)
+        .values({
+          id: randomUUID(),
+          instanceId: instance.id,
+          actorId: actorUserId,
+          channel,
+          action: 'instance_reminded',
+          payloadJson: JSON.stringify({ remindedUserIds }),
+          createdAt: now,
+        })
+        .run();
+    });
+
+    commitTx();
+    return { ok: true, remindedUserIds };
+  }
+
+  async batchApprove(
+    actorUserId: string,
+    items: Array<{ instanceId: string; taskId: string }>,
+    comment?: string,
+    channel: ActionChannel = 'web',
+  ) {
+    const deduped: Array<{ instanceId: string; taskId: string }> = [];
+    const seen = new Set<string>();
+    for (const item of items.slice(0, 50)) {
+      if (seen.has(item.taskId)) continue;
+      seen.add(item.taskId);
+      deduped.push(item);
+    }
+
+    const results: Array<{
+      instanceId: string;
+      taskId: string;
+      ok: boolean;
+      error?: string;
+    }> = [];
+
+    for (const item of deduped) {
+      try {
+        await this.decideTask(actorUserId, {
+          instanceId: item.instanceId,
+          taskId: item.taskId,
+          decision: 'approved',
+          comment,
+          channel,
+        });
+        results.push({ ...item, ok: true });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : '审批失败';
+        results.push({ ...item, ok: false, error: message });
+      }
+    }
+
+    const succeededCount = results.filter((r) => r.ok).length;
+    return {
+      results,
+      succeededCount,
+      failedCount: results.length - succeededCount,
+    };
   }
 
   private async resolveV2AutoPasses(params: {
@@ -1514,14 +1923,20 @@ export class ApprovalService {
       scopeCond = sql`${approvalInstances.id} IN (SELECT t.instance_id FROM approval_tasks t WHERE t.assignee_id = ${actorUserId} AND t.status = 'pending')`;
     } else if (scope === 'done') {
       scopeCond = sql`${approvalInstances.id} IN (SELECT t.instance_id FROM approval_tasks t WHERE t.assignee_id = ${actorUserId} AND t.status IN ('approved', 'rejected', 'transferred'))`;
+    } else if (scope === 'cc') {
+      scopeCond = sql`${approvalInstances.id} IN (SELECT n.instance_id FROM notifications n WHERE n.user_id = ${actorUserId} AND n.type = 'cc' AND n.instance_id IS NOT NULL)`;
     } else {
       scopeCond = or(
         eq(approvalInstances.requesterId, actorUserId),
         sql`${approvalInstances.id} IN (SELECT t.instance_id FROM approval_tasks t WHERE t.assignee_id = ${actorUserId})`,
+        sql`${approvalInstances.id} IN (SELECT n.instance_id FROM notifications n WHERE n.user_id = ${actorUserId} AND n.type = 'cc' AND n.instance_id IS NOT NULL)`,
       )!;
     }
 
     const filters = [scopeCond];
+    if (query.templateId) {
+      filters.push(eq(approvalInstances.templateId, query.templateId));
+    }
     if (query.status) {
       filters.push(eq(approvalInstances.status, query.status));
     }
@@ -1548,6 +1963,10 @@ export class ApprovalService {
         instance: approvalInstances,
         flowSchemaVersion: approvalTemplateVersions.flowSchemaVersion,
         flowRulesJson: approvalTemplateVersions.flowRulesJson,
+        myPendingTaskId:
+          scope === 'todo'
+            ? sql<string | null>`(SELECT t.id FROM approval_tasks t WHERE t.instance_id = ${approvalInstances.id} AND t.assignee_id = ${actorUserId} AND t.status = 'pending' LIMIT 1)`
+            : sql<string | null>`NULL`,
       })
       .from(approvalInstances)
       .innerJoin(
@@ -1561,7 +1980,7 @@ export class ApprovalService {
       .all();
 
     return {
-      items: rows.map(({ instance, flowSchemaVersion, flowRulesJson }) => {
+      items: rows.map(({ instance, flowSchemaVersion, flowRulesJson, myPendingTaskId }) => {
         const dto = toInstanceSummaryDto(instance);
         if (
           instance.requesterId !== actorUserId &&
@@ -1586,7 +2005,10 @@ export class ApprovalService {
             dto.formData = masked;
           }
         }
-        return dto;
+        return {
+          ...dto,
+          myPendingTaskId: myPendingTaskId ?? null,
+        };
       }),
       total,
       limit,
