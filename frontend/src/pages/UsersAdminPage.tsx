@@ -11,10 +11,15 @@ import {
   UserX,
   Users,
 } from 'lucide-react';
+import { toast } from 'sonner';
+import { FormDialog } from '@/components/composite/FormDialog';
+import { FormDrawer } from '@/components/composite/FormDrawer';
+import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -24,12 +29,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
 import {
   Table,
   TableBody,
@@ -44,6 +43,13 @@ import {
   type AdminUserItem,
   type UserGroupItem,
 } from '@/lib/api';
+import {
+  formatAuditAction,
+  formatAuditDetail,
+  formatTaskStatus,
+  formatTaskType,
+} from '@/lib/audit-formatter';
+import { formatStageTitle } from '@/lib/stage-formatter';
 
 const PAGE_SIZE = 10;
 
@@ -65,11 +71,13 @@ export function UsersAdminPage() {
   const [reassignToUserId, setReassignToUserId] = useState('');
 
   // Group editor state
-  const [groupSheetOpen, setGroupSheetOpen] = useState(false);
+  const [groupDialogOpen, setGroupDialogOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<UserGroupItem | null>(null);
   const [groupName, setGroupName] = useState('');
   const [groupDesc, setGroupDesc] = useState('');
   const [groupMembers, setGroupMembers] = useState<string[]>([]);
+  const [deleteGroupTarget, setDeleteGroupTarget] = useState<UserGroupItem | null>(null);
+  const [confirmBulkDisable, setConfirmBulkDisable] = useState(false);
 
   const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me });
   const usersQuery = useQuery({
@@ -111,19 +119,27 @@ export function UsersAdminPage() {
     onSuccess: async (res) => {
       setActionError(null);
       setSyncNotice(`已同步 ${res.totalUsers} 名用户`);
+      toast.success(`已同步 ${res.totalUsers} 名用户`);
       await invalidateUsers();
     },
-    onError: (err) => setActionError(err.message),
+    onError: (err) => {
+      setActionError(err.message);
+      toast.error(err.message);
+    },
   });
 
   const roleMutation = useMutation({
     mutationFn: ({ id, role }: { id: string; role: 'admin' | 'member' }) =>
       api.updateUserRole(id, role),
-    onSuccess: async () => {
+    onSuccess: async (_, vars) => {
       setActionError(null);
+      toast.success(vars.role === 'admin' ? '已设为管理员' : '已撤销管理员权限');
       await invalidateUsers();
     },
-    onError: (err) => setActionError(err.message),
+    onError: (err) => {
+      setActionError(err.message);
+      toast.error(err.message);
+    },
   });
 
   const statusMutation = useMutation({
@@ -138,13 +154,17 @@ export function UsersAdminPage() {
         pendingTaskPolicy: payload.pendingTaskPolicy,
         reassignToUserId: payload.reassignToUserId,
       }),
-    onSuccess: async () => {
+    onSuccess: async (_, vars) => {
       setActionError(null);
       setDisableTarget(null);
       setReassignToUserId('');
+      toast.success(vars.isActive ? '已启用用户' : '已停用用户');
       await invalidateUsers();
     },
-    onError: (err) => setActionError(err.message),
+    onError: (err) => {
+      setActionError(err.message);
+      toast.error(err.message);
+    },
   });
 
   const bulkMutation = useMutation({
@@ -157,9 +177,15 @@ export function UsersAdminPage() {
     onSuccess: async () => {
       setActionError(null);
       setSelectedIds([]);
+      setConfirmBulkDisable(false);
+      toast.success('批量操作已完成');
       await invalidateUsers();
     },
-    onError: (err) => setActionError(err.message),
+    onError: (err) => {
+      setConfirmBulkDisable(false);
+      setActionError(err.message);
+      toast.error(err.message);
+    },
   });
 
   const saveGroupMutation = useMutation({
@@ -179,20 +205,30 @@ export function UsersAdminPage() {
     },
     onSuccess: async () => {
       setActionError(null);
-      setGroupSheetOpen(false);
+      setGroupDialogOpen(false);
       setEditingGroup(null);
+      toast.success(editingGroup ? '用户组已更新' : '用户组已创建');
       await invalidateUsers();
     },
-    onError: (err) => setActionError(err.message),
+    onError: (err) => {
+      setActionError(err.message);
+      toast.error(err.message);
+    },
   });
 
   const deleteGroupMutation = useMutation({
     mutationFn: api.deleteUserGroup,
     onSuccess: async () => {
       setActionError(null);
+      setDeleteGroupTarget(null);
+      toast.success('用户组已删除');
       await invalidateUsers();
     },
-    onError: (err) => setActionError(err.message),
+    onError: (err) => {
+      setDeleteGroupTarget(null);
+      setActionError(err.message);
+      toast.error(err.message);
+    },
   });
 
   const items = useMemo(() => usersQuery.data?.items ?? [], [usersQuery.data]);
@@ -220,7 +256,7 @@ export function UsersAdminPage() {
       setGroupDesc('');
       setGroupMembers([]);
     }
-    setGroupSheetOpen(true);
+    setGroupDialogOpen(true);
   };
 
   return (
@@ -379,7 +415,7 @@ export function UsersAdminPage() {
                   size="sm"
                   variant="ghost"
                   className="h-7 px-2 text-xs text-destructive"
-                  onClick={() => bulkMutation.mutate('disable')}
+                  onClick={() => setConfirmBulkDisable(true)}
                 >
                   停用
                 </Button>
@@ -628,8 +664,9 @@ export function UsersAdminPage() {
                           type="button"
                           variant="ghost"
                           size="sm"
+                          aria-label={`删除用户组 ${g.name}`}
                           className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                          onClick={() => deleteGroupMutation.mutate(g.id)}
+                          onClick={() => setDeleteGroupTarget(g)}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -653,105 +690,127 @@ export function UsersAdminPage() {
         </TabsContent>
       </Tabs>
 
-      {/* User Detail Sheet */}
-      <Sheet
+      {/* User Detail Drawer */}
+      <FormDrawer
         open={Boolean(detailUserId)}
         onOpenChange={(open) => !open && setDetailUserId(null)}
+        title={detailQuery.data?.user.displayName ?? '用户详情'}
+        subtitle={
+          detailQuery.data
+            ? `${detailQuery.data.user.email || '未配置邮箱'} · ${
+                detailQuery.data.user.role === 'admin' ? '管理员' : '普通用户'
+              }`
+            : undefined
+        }
+        className="w-[460px] sm:max-w-[460px]"
       >
-        <SheetContent className="w-[460px] overflow-y-auto sm:max-w-[460px]">
-          <SheetHeader>
-            <SheetTitle>
-              {detailQuery.data?.user.displayName ?? '用户详情'}
-            </SheetTitle>
-          </SheetHeader>
-          {detailQuery.data && (
-            <div className="mt-4 space-y-5 text-xs">
-              <div className="grid grid-cols-3 gap-2">
-                <div className="rounded-md border p-2.5">
-                  <div className="text-muted-foreground">发起审批</div>
-                  <div className="mt-1 text-lg font-semibold">
-                    {detailQuery.data.stats.initiatedCount}
-                  </div>
-                </div>
-                <div className="rounded-md border p-2.5">
-                  <div className="text-muted-foreground">当前待办</div>
-                  <div className="mt-1 text-lg font-semibold">
-                    {detailQuery.data.stats.pendingTaskCount}
-                  </div>
-                </div>
-                <div className="rounded-md border p-2.5">
-                  <div className="text-muted-foreground">已处理</div>
-                  <div className="mt-1 text-lg font-semibold">
-                    {detailQuery.data.stats.handledCount}
-                  </div>
+        {detailQuery.data && (
+          <div className="space-y-5 text-xs">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-md border p-2.5">
+                <div className="text-muted-foreground">发起审批</div>
+                <div className="mt-1 text-lg font-semibold">
+                  {detailQuery.data.stats.initiatedCount}
                 </div>
               </div>
-
-              <Separator />
-              <div className="space-y-2">
-                <div className="font-semibold">最近审批任务</div>
-                {detailQuery.data.recentTasks.length === 0 ? (
-                  <p className="text-muted-foreground">暂无任务记录</p>
-                ) : (
-                  <div className="space-y-1.5">
-                    {detailQuery.data.recentTasks.map((t) => (
-                      <div
-                        key={t.id}
-                        className="flex items-center justify-between rounded border px-2.5 py-1.5"
-                      >
-                        <span>
-                          {t.stageId} ({t.taskType})
-                        </span>
-                        <Badge variant="outline">{t.status}</Badge>
-                      </div>
-                    ))}
-                  </div>
-                )}
+              <div className="rounded-md border p-2.5">
+                <div className="text-muted-foreground">当前待办</div>
+                <div className="mt-1 text-lg font-semibold">
+                  {detailQuery.data.stats.pendingTaskCount}
+                </div>
               </div>
-
-              <Separator />
-              <div className="space-y-2">
-                <div className="font-semibold">权限与状态审计日志</div>
-                {detailQuery.data.auditLogs.length === 0 ? (
-                  <p className="text-muted-foreground">暂无变更记录</p>
-                ) : (
-                  <div className="space-y-1.5">
-                    {detailQuery.data.auditLogs.map((log) => (
-                      <div
-                        key={log.id}
-                        className="rounded border bg-muted/20 px-2.5 py-1.5"
-                      >
-                        <div className="flex items-center justify-between font-medium">
-                          <span>{log.action}</span>
-                          <span className="text-[11px] text-muted-foreground">
-                            {new Date(log.createdAt).toLocaleString('zh-CN')}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+              <div className="rounded-md border p-2.5">
+                <div className="text-muted-foreground">已处理</div>
+                <div className="mt-1 text-lg font-semibold">
+                  {detailQuery.data.stats.handledCount}
+                </div>
               </div>
             </div>
-          )}
-        </SheetContent>
-      </Sheet>
 
-      {/* Disable User Pending Task Handling Sheet */}
-      <Sheet
+            <Separator />
+            <div className="space-y-2">
+              <div className="font-semibold">最近审批任务</div>
+              {detailQuery.data.recentTasks.length === 0 ? (
+                <p className="text-muted-foreground">暂无任务记录</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {detailQuery.data.recentTasks.map((t) => (
+                    <div
+                      key={t.id}
+                      className="flex items-center justify-between rounded border px-2.5 py-1.5"
+                    >
+                      <span>
+                        {formatStageTitle(t.stageId)}（{formatTaskType(t.taskType)}）
+                      </span>
+                      <Badge variant="outline">
+                        {formatTaskStatus(t.status)}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <Separator />
+            <div className="space-y-2">
+              <div className="font-semibold">权限与状态审计日志</div>
+              {detailQuery.data.auditLogs.length === 0 ? (
+                <p className="text-muted-foreground">暂无变更记录</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {detailQuery.data.auditLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="space-y-0.5 rounded border bg-muted/20 px-2.5 py-2"
+                    >
+                      <div className="flex items-center justify-between font-medium">
+                        <span>{formatAuditAction(log.action)}</span>
+                        <span className="text-[11px] text-muted-foreground">
+                          {new Date(log.createdAt).toLocaleString('zh-CN')}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {formatAuditDetail(log.action, log.afterJson)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </FormDrawer>
+
+      {/* Disable User Pending Task Handling Dialog */}
+      <FormDialog
         open={Boolean(disableTarget)}
         onOpenChange={(open) => !open && setDisableTarget(null)}
+        title="停用用户并处置待办任务"
+        description={
+          disableTarget
+            ? `用户「${disableTarget.displayName}」当前仍有 ${disableTarget.pendingTaskCount} 条待办审批任务，请选择处置方式。`
+            : undefined
+        }
+        size="sm"
+        submitLabel="确认停用并处置待办"
+        submitVariant="destructive"
+        submitting={statusMutation.isPending}
+        submitDisabled={pendingPolicy === 'reassign' && !reassignToUserId}
+        onSubmit={() => {
+          if (!disableTarget) return;
+          statusMutation.mutate({
+            id: disableTarget.id,
+            isActive: false,
+            pendingTaskPolicy: pendingPolicy,
+            reassignToUserId:
+              pendingPolicy === 'reassign' ? reassignToUserId : undefined,
+          });
+        }}
       >
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle>停用用户并处置待办任务</SheetTitle>
-          </SheetHeader>
-          {disableTarget && (
-            <div className="mt-4 space-y-4 text-sm">
-              <p className="text-xs text-muted-foreground">
-                用户「{disableTarget.displayName}」当前仍有{' '}
-                {disableTarget.pendingTaskCount} 条待办审批任务，请选择处置方式：
-              </p>
+        {disableTarget && (
+          <div className="space-y-4 text-sm">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium">待办处置方式</label>
               <Select
                 value={pendingPolicy}
                 onValueChange={(v) =>
@@ -766,8 +825,11 @@ export function UsersAdminPage() {
                   <SelectItem value="cancel">取消该用户全部待办任务</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
 
-              {pendingPolicy === 'reassign' && (
+            {pendingPolicy === 'reassign' && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">待办承接人</label>
                 <Select
                   value={reassignToUserId}
                   onValueChange={setReassignToUserId}
@@ -785,96 +847,79 @@ export function UsersAdminPage() {
                       ))}
                   </SelectContent>
                 </Select>
-              )}
-
-              <Button
-                className="w-full"
-                variant="destructive"
-                disabled={
-                  statusMutation.isPending ||
-                  (pendingPolicy === 'reassign' && !reassignToUserId)
-                }
-                onClick={() =>
-                  statusMutation.mutate({
-                    id: disableTarget.id,
-                    isActive: false,
-                    pendingTaskPolicy: pendingPolicy,
-                    reassignToUserId:
-                      pendingPolicy === 'reassign'
-                        ? reassignToUserId
-                        : undefined,
-                  })
-                }
-              >
-                确认停用并处置待办
-              </Button>
-            </div>
-          )}
-        </SheetContent>
-      </Sheet>
-
-      {/* Group Editor Sheet */}
-      <Sheet open={groupSheetOpen} onOpenChange={setGroupSheetOpen}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle>{editingGroup ? '编辑用户组' : '新建用户组'}</SheetTitle>
-          </SheetHeader>
-          <div className="mt-4 space-y-4 text-sm">
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium">用户组名称</label>
-              <Input
-                value={groupName}
-                onChange={(e) => setGroupName(e.target.value)}
-                placeholder="例如：财务复核组"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium">说明</label>
-              <Input
-                value={groupDesc}
-                onChange={(e) => setGroupDesc(e.target.value)}
-                placeholder="可选用途说明"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium">选择组成员</label>
-              <div className="max-h-60 space-y-1 overflow-y-auto rounded-md border p-2">
-                {(allActiveUsersQuery.data?.users ?? []).map((u) => (
-                  <div
-                    key={u.id}
-                    className="flex items-center gap-2 rounded px-1 py-1 hover:bg-muted/40"
-                  >
-                    <Checkbox
-                      id={`grp-member-${u.id}`}
-                      checked={groupMembers.includes(u.id)}
-                      onCheckedChange={(checked) =>
-                        setGroupMembers((prev) =>
-                          checked
-                            ? [...prev, u.id]
-                            : prev.filter((x) => x !== u.id),
-                        )
-                      }
-                    />
-                    <label
-                      htmlFor={`grp-member-${u.id}`}
-                      className="flex-1 cursor-pointer text-xs"
-                    >
-                      {u.displayName}
-                    </label>
-                  </div>
-                ))}
               </div>
-            </div>
-            <Button
-              className="w-full"
-              disabled={!groupName.trim() || saveGroupMutation.isPending}
-              onClick={() => saveGroupMutation.mutate()}
-            >
-              保存用户组
-            </Button>
+            )}
           </div>
-        </SheetContent>
-      </Sheet>
+        )}
+      </FormDialog>
+
+      {/* Group Editor Dialog */}
+      <FormDialog
+        open={groupDialogOpen}
+        onOpenChange={setGroupDialogOpen}
+        title={editingGroup ? '编辑用户组' : '新建用户组'}
+        description="用于配置模板可见范围或审批节点的批量人员选择。"
+        size="md"
+        submitLabel="保存用户组"
+        submitting={saveGroupMutation.isPending}
+        submitDisabled={!groupName.trim()}
+        onSubmit={() => saveGroupMutation.mutate()}
+      >
+        <div className="space-y-4 text-sm">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium">用户组名称</label>
+            <Input
+              value={groupName}
+              onChange={(e) => setGroupName(e.target.value)}
+              placeholder="例如：财务复核组"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium">说明</label>
+            <Input
+              value={groupDesc}
+              onChange={(e) => setGroupDesc(e.target.value)}
+              placeholder="可选用途说明"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium">选择组成员</label>
+            <MemberGroupPicker
+              mode="users-only"
+              users={allActiveUsersQuery.data?.users ?? []}
+              selectedUserIds={groupMembers}
+              onChangeUsers={setGroupMembers}
+              searchPlaceholder="搜索成员姓名或邮箱…"
+            />
+          </div>
+        </div>
+      </FormDialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteGroupTarget)}
+        onOpenChange={(open) => !open && setDeleteGroupTarget(null)}
+        title="确认删除用户组"
+        description={`删除「${deleteGroupTarget?.name ?? ''}」后，引用该用户组的模板范围与审批规则将不再包含其成员。`}
+        confirmLabel="确认删除"
+        variant="destructive"
+        loading={deleteGroupMutation.isPending}
+        onConfirm={() => {
+          if (deleteGroupTarget) {
+            deleteGroupMutation.mutate(deleteGroupTarget.id);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmBulkDisable}
+        onOpenChange={setConfirmBulkDisable}
+        title="确认批量停用用户"
+        description={`将停用已选中的 ${selectedIds.length} 名用户，并自动取消其名下待办任务，确认继续吗？`}
+        confirmLabel="确认停用"
+        variant="destructive"
+        loading={bulkMutation.isPending}
+        onConfirm={() => bulkMutation.mutate('disable')}
+      />
     </div>
   );
 }

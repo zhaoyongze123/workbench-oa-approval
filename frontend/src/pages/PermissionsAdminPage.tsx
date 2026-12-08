@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Search, SlidersHorizontal } from 'lucide-react';
+import { Search, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { toast } from 'sonner';
+import { EmptyState } from '@/components/composite/EmptyState';
+import { FormDialog } from '@/components/composite/FormDialog';
+import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -12,12 +15,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
 import {
   Table,
   TableBody,
@@ -28,6 +25,12 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, type AdminTemplate, type TemplateLaunchPolicy } from '@/lib/api';
+import {
+  formatAuditAction,
+  formatAuditDetail,
+  formatAuditTarget,
+} from '@/lib/audit-formatter';
+import { cn } from '@/lib/utils';
 
 export function PermissionsAdminPage() {
   const queryClient = useQueryClient();
@@ -63,6 +66,21 @@ export function PermissionsAdminPage() {
     enabled: tab === 'audit',
   });
 
+  const lookupMaps = useMemo(
+    () => ({
+      users: new Map(
+        (usersQuery.data?.users ?? []).map((u) => [u.id, u.displayName]),
+      ),
+      groups: new Map(
+        (groupsQuery.data?.groups ?? []).map((g) => [g.id, g.name]),
+      ),
+      templates: new Map(
+        (templatesQuery.data?.templates ?? []).map((t) => [t.id, t.name]),
+      ),
+    }),
+    [usersQuery.data, groupsQuery.data, templatesQuery.data],
+  );
+
   const policyMutation = useMutation({
     mutationFn: ({
       templateId,
@@ -73,13 +91,17 @@ export function PermissionsAdminPage() {
     }) => api.setTemplateLaunchPolicy(templateId, policy),
     onSuccess: async () => {
       setEditingTpl(null);
+      toast.success('模板发起权限已更新');
       await queryClient.invalidateQueries({ queryKey: ['admin-templates'] });
       await queryClient.invalidateQueries({ queryKey: ['templates'] });
       await queryClient.invalidateQueries({ queryKey: ['admin-audit-logs'] });
     },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : '保存失败');
+    },
   });
 
-  const openPolicySheet = (tpl: AdminTemplate) => {
+  const openPolicyDialog = (tpl: AdminTemplate) => {
     const cur = tpl.launchPolicy ?? { mode: 'all' };
     setEditingTpl(tpl);
     setPolicyMode(cur.mode);
@@ -121,9 +143,11 @@ export function PermissionsAdminPage() {
                     <TableRow key={tpl.id}>
                       <TableCell>
                         <div className="font-medium">{tpl.name}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {tpl.code}
-                        </div>
+                        {tpl.description && (
+                          <div className="line-clamp-1 text-xs text-muted-foreground">
+                            {tpl.description}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline">{tpl.category}</Badge>
@@ -131,7 +155,7 @@ export function PermissionsAdminPage() {
                       <TableCell>
                         <Badge variant={isRestricted ? 'secondary' : 'default'}>
                           {isRestricted
-                            ? `指定范围（${(policy.allowedUserIds?.length ?? 0)} 人 / ${(policy.allowedGroupIds?.length ?? 0)} 组）`
+                            ? `指定范围（${policy.allowedUserIds?.length ?? 0} 人 / ${policy.allowedGroupIds?.length ?? 0} 组）`
                             : '全员可发起'}
                         </Badge>
                       </TableCell>
@@ -141,7 +165,7 @@ export function PermissionsAdminPage() {
                           variant="outline"
                           size="sm"
                           className="h-8 gap-1 text-xs"
-                          onClick={() => openPolicySheet(tpl)}
+                          onClick={() => openPolicyDialog(tpl)}
                         >
                           <SlidersHorizontal className="h-3.5 w-3.5" />
                           配置范围
@@ -162,7 +186,7 @@ export function PermissionsAdminPage() {
               <Input
                 value={auditSearch}
                 onChange={(e) => setAuditSearch(e.target.value)}
-                placeholder="搜索动作或目标 ID..."
+                placeholder="搜索操作人或变更记录…"
                 className="h-9 pl-8 text-sm"
               />
             </div>
@@ -201,23 +225,30 @@ export function PermissionsAdminPage() {
                       {log.actorName ?? log.actorId}
                     </TableCell>
                     <TableCell>
-                      <Badge variant="outline">{log.action}</Badge>
+                      <Badge variant="outline" className="font-normal">
+                        {formatAuditAction(log.action)}
+                      </Badge>
                     </TableCell>
                     <TableCell className="text-xs">
-                      {log.targetType}:{log.targetId.slice(0, 12)}
+                      {formatAuditTarget(
+                        log.targetType,
+                        log.targetId,
+                        lookupMaps,
+                      )}
                     </TableCell>
-                    <TableCell className="max-w-xs truncate text-xs text-muted-foreground">
-                      {log.afterJson}
+                    <TableCell className="max-w-sm truncate text-xs text-muted-foreground">
+                      {formatAuditDetail(log.action, log.afterJson)}
                     </TableCell>
                   </TableRow>
                 ))}
                 {(auditQuery.data?.items ?? []).length === 0 && (
                   <TableRow>
-                    <TableCell
-                      colSpan={5}
-                      className="py-8 text-center text-xs text-muted-foreground"
-                    >
-                      暂无审计日志
+                    <TableCell colSpan={5} className="p-0">
+                      <EmptyState
+                        icon={<ShieldCheck className="h-5 w-5" />}
+                        title="暂无审计日志"
+                        description="当管理员变更用户权限、用户组或系统设置时，操作记录将自动归档于此。"
+                      />
                     </TableCell>
                   </TableRow>
                 )}
@@ -227,112 +258,86 @@ export function PermissionsAdminPage() {
         </TabsContent>
       </Tabs>
 
-      <Sheet
+      <FormDialog
         open={Boolean(editingTpl)}
         onOpenChange={(open) => !open && setEditingTpl(null)}
+        title={`配置发起权限：${editingTpl?.name ?? ''}`}
+        description="设置哪些员工或用户组可以在「发起审批」中看到并使用此模板。"
+        size="md"
+        submitLabel="保存权限配置"
+        submitting={policyMutation.isPending}
+        onSubmit={() => {
+          if (!editingTpl) return;
+          policyMutation.mutate({
+            templateId: editingTpl.id,
+            policy: {
+              mode: policyMode,
+              allowedUserIds: allowedUsers,
+              allowedGroupIds: allowedGroups,
+            },
+          });
+        }}
       >
-        <SheetContent className="overflow-y-auto">
-          <SheetHeader>
-            <SheetTitle>配置发起权限：{editingTpl?.name}</SheetTitle>
-          </SheetHeader>
-          {editingTpl && (
-            <div className="mt-4 space-y-4 text-sm">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">权限模式</label>
-                <Select
-                  value={policyMode}
-                  onValueChange={(v) =>
-                    setPolicyMode(v as 'all' | 'restricted')
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">全员可发起</SelectItem>
-                    <SelectItem value="restricted">仅指定成员/用户组可发起</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {policyMode === 'restricted' && (
-                <>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-medium">允许的用户组</label>
-                    <div className="max-h-36 space-y-1 overflow-y-auto rounded-md border p-2">
-                      {(groupsQuery.data?.groups ?? []).map((g) => (
-                        <div key={g.id} className="flex items-center gap-2 py-0.5">
-                          <Checkbox
-                            id={`lp-grp-${g.id}`}
-                            checked={allowedGroups.includes(g.id)}
-                            onCheckedChange={(checked) =>
-                              setAllowedGroups((prev) =>
-                                checked
-                                  ? [...prev, g.id]
-                                  : prev.filter((x) => x !== g.id),
-                              )
-                            }
-                          />
-                          <label
-                            htmlFor={`lp-grp-${g.id}`}
-                            className="cursor-pointer text-xs"
-                          >
-                            {g.name}
-                          </label>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-medium">允许的个人</label>
-                    <div className="max-h-44 space-y-1 overflow-y-auto rounded-md border p-2">
-                      {(usersQuery.data?.users ?? []).map((u) => (
-                        <div key={u.id} className="flex items-center gap-2 py-0.5">
-                          <Checkbox
-                            id={`lp-usr-${u.id}`}
-                            checked={allowedUsers.includes(u.id)}
-                            onCheckedChange={(checked) =>
-                              setAllowedUsers((prev) =>
-                                checked
-                                  ? [...prev, u.id]
-                                  : prev.filter((x) => x !== u.id),
-                              )
-                            }
-                          />
-                          <label
-                            htmlFor={`lp-usr-${u.id}`}
-                            className="cursor-pointer text-xs"
-                          >
-                            {u.displayName}
-                          </label>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
-
-              <Button
-                className="w-full"
-                disabled={policyMutation.isPending}
-                onClick={() =>
-                  policyMutation.mutate({
-                    templateId: editingTpl.id,
-                    policy: {
-                      mode: policyMode,
-                      allowedUserIds: allowedUsers,
-                      allowedGroupIds: allowedGroups,
-                    },
-                  })
-                }
+        <div className="space-y-4 text-sm">
+          <div className="space-y-2">
+            <label className="text-xs font-medium text-foreground">
+              可见发起范围
+            </label>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPolicyMode('all')}
+                className={cn(
+                  'rounded-lg border p-3 text-left transition-colors cursor-pointer',
+                  policyMode === 'all'
+                    ? 'border-primary bg-accent/60'
+                    : 'hover:bg-muted/40',
+                )}
               >
-                保存权限配置
-              </Button>
+                <div className="text-xs font-semibold">全员可发起</div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">
+                  所有启用账号均可发起此审批
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPolicyMode('restricted')}
+                className={cn(
+                  'rounded-lg border p-3 text-left transition-colors cursor-pointer',
+                  policyMode === 'restricted'
+                    ? 'border-primary bg-accent/60'
+                    : 'hover:bg-muted/40',
+                )}
+              >
+                <div className="text-xs font-semibold">指定成员/用户组</div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">
+                  仅所选成员或用户组可见
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {policyMode === 'restricted' && (
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-foreground">
+                选择允许发起的成员或用户组
+              </label>
+              <MemberGroupPicker
+                users={usersQuery.data?.users ?? []}
+                groups={(groupsQuery.data?.groups ?? []).map((g) => ({
+                  id: g.id,
+                  name: g.name,
+                  memberCount: g.members.length,
+                }))}
+                selectedUserIds={allowedUsers}
+                selectedGroupIds={allowedGroups}
+                onChangeUsers={setAllowedUsers}
+                onChangeGroups={setAllowedGroups}
+              />
             </div>
           )}
-        </SheetContent>
-      </Sheet>
+        </div>
+      </FormDialog>
     </div>
   );
 }

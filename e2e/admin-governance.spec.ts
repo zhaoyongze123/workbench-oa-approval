@@ -46,7 +46,7 @@ test.describe('System Management E2E (Users, Permissions, Analytics, Settings)',
       fullPage: true,
     });
     await page.getByRole('tab', { name: '权限与操作审计' }).click();
-    await expect(page.getByText('create_group').first()).toBeVisible();
+    await expect(page.getByText('创建用户组').first()).toBeVisible();
 
     // 3. Analytics
     await page.getByRole('link', { name: '统计分析' }).click();

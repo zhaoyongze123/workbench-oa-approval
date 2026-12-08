@@ -2,6 +2,9 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, Layers, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
+import { EmptyState } from '@/components/composite/EmptyState';
+import { FormDialog } from '@/components/composite/FormDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,13 +15,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from '@/components/ui/sheet';
 import {
   Table,
   TableBody,
@@ -58,16 +54,24 @@ export function TemplatesListPage() {
   const duplicateMutation = useMutation({
     mutationFn: (id: string) => api.duplicateTemplate(id),
     onSuccess: async () => {
+      toast.success('已复制生成新模板');
       await queryClient.invalidateQueries({ queryKey: ['admin-templates'] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : '复制失败');
     },
   });
 
   const statusMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       api.setTemplateStatus(id, enabled),
-    onSuccess: async () => {
+    onSuccess: async (_, vars) => {
+      toast.success(vars.enabled ? '模板已启用' : '模板已停用');
       await queryClient.invalidateQueries({ queryKey: ['admin-templates'] });
       await queryClient.invalidateQueries({ queryKey: ['templates'] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : '状态切换失败');
     },
   });
 
@@ -130,6 +134,7 @@ export function TemplatesListPage() {
       setNewCode('');
       setNewDescription('');
       setCreateError(null);
+      toast.success('模板已创建，正在进入设计器');
       void navigate(`/templates/${created.id}/studio`);
     },
     onError: (err) => {
@@ -163,74 +168,21 @@ export function TemplatesListPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold tracking-tight">审批模板管理</h1>
 
-        <Sheet open={createOpen} onOpenChange={setCreateOpen}>
-          <SheetTrigger asChild>
-            <Button size="sm" className="gap-1.5">
-              <Plus className="h-4 w-4" />
-              新建模板
-            </Button>
-          </SheetTrigger>
-          <SheetContent>
-            <SheetHeader>
-              <SheetTitle>新建审批模板</SheetTitle>
-            </SheetHeader>
-            <div className="mt-5 space-y-4 text-sm">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">模板名称</label>
-                <Input
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="例如：出差申请"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">模板编码（可选）</label>
-                <Input
-                  value={newCode}
-                  onChange={(e) => setNewCode(e.target.value)}
-                  placeholder="例如：business_trip"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">所属分类</label>
-                <Select value={newCategory} onValueChange={setNewCategory}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {CATEGORIES.filter((c) => c.value !== 'all').map((c) => (
-                      <SelectItem key={c.value} value={c.value}>
-                        {c.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">模板说明</label>
-                <Input
-                  value={newDescription}
-                  onChange={(e) => setNewDescription(e.target.value)}
-                  placeholder="适用场景说明"
-                />
-              </div>
-              {createError && (
-                <p className="text-xs text-destructive">{createError}</p>
-              )}
-              <Button
-                className="w-full"
-                disabled={createMutation.isPending}
-                onClick={() => createMutation.mutate()}
-              >
-                {createMutation.isPending ? '创建中...' : '创建并进入设计器'}
-              </Button>
-            </div>
-          </SheetContent>
-        </Sheet>
+        <Button
+          size="sm"
+          className="gap-1.5"
+          onClick={() => {
+            setCreateError(null);
+            setCreateOpen(true);
+          }}
+        >
+          <Plus className="h-4 w-4" />
+          新建模板
+        </Button>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -253,7 +205,7 @@ export function TemplatesListPage() {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="搜索模板名称或编码..."
+            placeholder="搜索模板名称或说明…"
             className="h-9 pl-8 text-sm"
           />
         </div>
@@ -274,14 +226,21 @@ export function TemplatesListPage() {
           <TableBody>
             {templatesQuery.isLoading ? (
               <TableRow>
-                <TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">
+                <TableCell
+                  colSpan={6}
+                  className="py-10 text-center text-sm text-muted-foreground"
+                >
                   加载模板列表中...
                 </TableCell>
               </TableRow>
             ) : filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">
-                  暂无匹配的审批模板
+                <TableCell colSpan={6} className="p-0">
+                  <EmptyState
+                    icon={<Layers className="h-5 w-5" />}
+                    title="暂无匹配的审批模板"
+                    description="尝试调整搜索条件，或点击右上角「新建模板」创建业务审批流。"
+                  />
                 </TableCell>
               </TableRow>
             ) : (
@@ -289,7 +248,9 @@ export function TemplatesListPage() {
                 <TableRow key={tpl.id}>
                   <TableCell>
                     <div className="font-medium text-foreground">{tpl.name}</div>
-                    <div className="text-xs text-muted-foreground">{tpl.code}</div>
+                    <div className="line-clamp-1 text-xs text-muted-foreground">
+                      {tpl.description || '暂无说明'}
+                    </div>
                   </TableCell>
                   <TableCell>
                     <Badge variant="outline" className="font-normal">
@@ -309,23 +270,26 @@ export function TemplatesListPage() {
                     </Badge>
                   </TableCell>
                   <TableCell>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs"
-                      disabled={statusMutation.isPending}
-                      onClick={() =>
-                        statusMutation.mutate({
-                          id: tpl.id,
-                          enabled: !tpl.enabled,
-                        })
-                      }
-                    >
+                    <div className="flex items-center gap-2">
                       <Badge variant={tpl.enabled ? 'default' : 'secondary'}>
                         {tpl.enabled ? '已启用' : '已停用'}
                       </Badge>
-                    </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-2 text-xs text-muted-foreground"
+                        disabled={statusMutation.isPending}
+                        onClick={() =>
+                          statusMutation.mutate({
+                            id: tpl.id,
+                            enabled: !tpl.enabled,
+                          })
+                        }
+                      >
+                        {tpl.enabled ? '停用' : '启用'}
+                      </Button>
+                    </div>
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-1.5">
@@ -363,6 +327,68 @@ export function TemplatesListPage() {
         <Layers className="h-3.5 w-3.5" />
         <span>共 {templates.length} 个审批模板</span>
       </div>
+
+      <FormDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        title="新建审批模板"
+        description="填写模板基础信息后将自动进入表单与流程设计器。"
+        size="sm"
+        submitLabel="创建并进入设计器"
+        submitting={createMutation.isPending}
+        submitDisabled={!newName.trim()}
+        onSubmit={() => createMutation.mutate()}
+      >
+        <div className="space-y-4 text-sm">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium">模板名称</label>
+            <Input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="例如：出差申请"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium">所属分类</label>
+            <Select value={newCategory} onValueChange={setNewCategory}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CATEGORIES.filter((c) => c.value !== 'all').map((c) => (
+                  <SelectItem key={c.value} value={c.value}>
+                    {c.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium">模板说明</label>
+            <Input
+              value={newDescription}
+              onChange={(e) => setNewDescription(e.target.value)}
+              placeholder="适用场景说明"
+            />
+          </div>
+          <details className="rounded-md border bg-muted/20 px-3 py-2 text-xs">
+            <summary className="cursor-pointer font-medium text-muted-foreground">
+              高级选项（可选）
+            </summary>
+            <div className="mt-2 space-y-1.5">
+              <label className="text-xs font-medium">自定义标识（留空自动生成）</label>
+              <Input
+                value={newCode}
+                onChange={(e) => setNewCode(e.target.value)}
+                placeholder="例如：business_trip"
+              />
+            </div>
+          </details>
+          {createError && (
+            <p className="text-xs text-destructive">{createError}</p>
+          )}
+        </div>
+      </FormDialog>
     </div>
   );
 }

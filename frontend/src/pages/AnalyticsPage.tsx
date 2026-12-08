@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
+import { BarChart3, Download, TrendingUp } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   Area,
   AreaChart,
@@ -12,6 +13,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { EmptyState } from '@/components/composite/EmptyState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -31,6 +33,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { api } from '@/lib/api';
+import { buildStageTitleMap, formatStageTitle } from '@/lib/stage-formatter';
 
 export function AnalyticsPage() {
   const [granularity, setGranularity] = useState<'day' | 'week' | 'month'>('day');
@@ -54,6 +57,14 @@ export function AnalyticsPage() {
   const templates = useMemo(
     () => templatesQuery.data?.templates ?? [],
     [templatesQuery.data],
+  );
+  const stageTitleMap = useMemo(
+    () => buildStageTitleMap(templates),
+    [templates],
+  );
+  const hasTrendData = (data?.trends ?? []).some((item) => item.total > 0);
+  const hasTemplateChartData = (data?.templates ?? []).some(
+    (item) => item.total > 0,
   );
 
   const exportUrl = `/api/admin/analytics/export?format=csv${
@@ -94,7 +105,12 @@ export function AnalyticsPage() {
           </Select>
 
           <Button asChild variant="outline" size="sm" className="gap-1.5">
-            <a href={exportUrl} target="_blank" rel="noreferrer">
+            <a
+              href={exportUrl}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => toast.success('正在导出统计报表 CSV')}
+            >
               <Download className="h-3.5 w-3.5" />
               导出 CSV
             </a>
@@ -160,30 +176,39 @@ export function AnalyticsPage() {
             <CardTitle className="text-sm font-semibold">审批趋势</CardTitle>
           </CardHeader>
           <CardContent className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={data?.trends ?? []}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="bucket" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
-                <Tooltip />
-                <Area
-                  type="monotone"
-                  dataKey="total"
-                  name="发起量"
-                  stroke="var(--primary)"
-                  fill="var(--primary)"
-                  fillOpacity={0.15}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="approved"
-                  name="已通过"
-                  stroke="var(--chart-2)"
-                  fill="var(--chart-2)"
-                  fillOpacity={0.15}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            {hasTrendData ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={data?.trends ?? []}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="bucket" tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
+                  <Tooltip />
+                  <Area
+                    type="monotone"
+                    dataKey="total"
+                    name="发起量"
+                    stroke="var(--primary)"
+                    fill="var(--primary)"
+                    fillOpacity={0.15}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="approved"
+                    name="已通过"
+                    stroke="var(--chart-2)"
+                    fill="var(--chart-2)"
+                    fillOpacity={0.15}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <EmptyState
+                className="h-full py-0"
+                icon={<TrendingUp className="h-5 w-5" />}
+                title="暂无趋势数据"
+                description="发起并处理审批单后，此处将展示各周期的审批趋势。"
+              />
+            )}
           </CardContent>
         </Card>
 
@@ -192,20 +217,29 @@ export function AnalyticsPage() {
             <CardTitle className="text-sm font-semibold">模板使用分布</CardTitle>
           </CardHeader>
           <CardContent className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data?.templates ?? []}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
-                <Tooltip />
-                <Bar
-                  dataKey="total"
-                  name="发起数"
-                  fill="var(--primary)"
-                  radius={[4, 4, 0, 0]}
-                />
-              </BarChart>
-            </ResponsiveContainer>
+            {hasTemplateChartData ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={data?.templates ?? []}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
+                  <Tooltip />
+                  <Bar
+                    dataKey="total"
+                    name="发起数"
+                    fill="var(--primary)"
+                    radius={[4, 4, 0, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <EmptyState
+                className="h-full py-0"
+                icon={<BarChart3 className="h-5 w-5" />}
+                title="暂无模板使用数据"
+                description="有审批记录产生后，将统计各模板的发起分布情况。"
+              />
+            )}
           </CardContent>
         </Card>
       </div>
@@ -269,7 +303,9 @@ export function AnalyticsPage() {
               <TableBody>
                 {(data?.stageBottlenecks ?? []).map((s) => (
                   <TableRow key={s.stageId}>
-                    <TableCell className="font-medium">{s.stageId}</TableCell>
+                    <TableCell className="font-medium">
+                      {formatStageTitle(s.stageId, stageTitleMap)}
+                    </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {s.count}
                     </TableCell>
