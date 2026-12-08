@@ -19,3 +19,14 @@
 2. **禁止「只存库未消费」的配置**：每个设置项、节点属性、表单属性必须在运行时真实生效。
 3. **公共能力沉淀为共享组件**：文件上传/预览/列表沉淀至 `frontend/src/components/composite/` 与 `rjsf-widgets/`。
 4. **真机浏览器验收**：所有 UI 专项必须经 Playwright E2E + `read_file` 截图审阅 + CI 全绿后合入。
+
+## 六大专项交付矩阵（PME Six-Track Completion Matrix）
+
+| 专项 | Issue / PR | 核心交付成果 | 自动化验证 |
+| :--- | :--- | :--- | :--- |
+| **Track 1**: 审批引擎与业务正确性 | #72 / PR #73 | `actionPermissions` 后端强制校验、超时 `dueAt` 传递、办理附件关联、抄送附件权限、`batchApprove` 办理隔离 | `test/track1-engine-correctness.spec.ts` |
+| **Track 2**: 表单及流程低代码设计器 | #78 / PR #79 | `workflow-validator` 流程配置校验、`OaNodeCard` 未配置告警角标、控件搜索、统一校验清单弹窗、`Cmd/Ctrl+S` | `e2e/track2-studio-maturity.spec.ts` |
+| **Track 3**: 员工审批工作台与协同 | #80 / PR #81 | `/api/approvals/summary` 实时页签计数、SLA 超时/临期角标、快捷审批意见标签、评论站内信通知闭环 | `test/track3-workbench-collab.spec.ts` + `e2e/track3-workbench.spec.ts` |
+| **Track 4**: 附件与文件管理 | #74 / PR #75 | `FilePreviewDialog`（图片/PDF/文本/CSV/Word/Excel）、`FileAttachmentList`、拖拽上传、内联预览接口、每小时孤立文件清理与管理台 | `test/track4-attachments.spec.ts` + `e2e/track4-attachments.spec.ts` |
+| **Track 5**: 管理后台与系统设置 | #76 / PR #77 | 清理无效配置、`/api/settings/public` 动态应用名称、`inAppEnabled` 强制生效、恢复默认、未保存保护、备份列表下载与审计清理 | `test/track5-settings-maturity.spec.ts` + `e2e/track5-settings.spec.ts` |
+| **Track 6**: 全平台质量与 Agent 验收 | #82 | Web + Agent Actions + 表单联动 + 附件 + 系统设置跨模块全链路集成验收与 `app:zip` 打包验证 | `test/track6-agent-e2e-acceptance.spec.ts` |
