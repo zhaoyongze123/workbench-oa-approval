@@ -546,6 +546,11 @@ export const api = {
     request<{ versions: TemplateVersionSummary[] }>(
       `/api/admin/templates/${templateId}/versions`,
     ),
+  restoreTemplateVersion: (templateId: string, versionId: string) =>
+    request<AdminTemplate>(
+      `/api/admin/templates/${templateId}/versions/${versionId}/restore`,
+      { method: 'POST' },
+    ),
   saveTemplate: (payload: {
     code: string;
     name: string;

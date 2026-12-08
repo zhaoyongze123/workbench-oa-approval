@@ -18,6 +18,8 @@ import {
 } from '@dnd-kit/core';
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { GripVertical } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import type { AdminTemplate, FlowNodeV2 } from '@/lib/api';
 import type { OaFormRule } from '../../../../src/shared/form-rules/index.js';
 import {
   CONTROL_CATALOG,
@@ -38,10 +40,59 @@ import { LinkageRulesDialog } from './LinkageRulesDialog';
 interface FormStudioProps {
   formSchema: Record<string, unknown>;
   uiSchema: Record<string, unknown>;
+  flowConfig?: AdminTemplate['flowConfig'];
   onChange: (next: {
     formSchema: Record<string, unknown>;
     uiSchema: Record<string, unknown>;
   }) => void;
+}
+
+function collectFlowReferences(
+  key: string,
+  nodes: FlowNodeV2[],
+  out: string[],
+) {
+  for (const n of nodes) {
+    if (n.data?.conditionFeel && n.data.conditionFeel.includes(`form.${key}`)) {
+      out.push(`流程分支条件「${n.data.title || n.id}」`);
+    }
+    if (n.data?.formFieldKey === key) {
+      out.push(`流程节点审批人「${n.data.title || n.id}」`);
+    }
+    if (n.branches && n.branches.length > 0) {
+      collectFlowReferences(key, n.branches, out);
+    }
+  }
+}
+
+function findFieldReferences(
+  key: string,
+  controls: FormControlItem[],
+  rules: OaFormRule[],
+  flowConfig?: AdminTemplate['flowConfig'],
+): string[] {
+  const refs: string[] = [];
+  for (const c of controls) {
+    if (c.key !== key && c.formula && new RegExp(`\\b${key}\\b`).test(c.formula)) {
+      refs.push(`表单计算公式「${c.title}」`);
+    }
+  }
+  for (const r of rules) {
+    const ruleJson = JSON.stringify(r);
+    if (ruleJson.includes(`"${key}"`)) {
+      refs.push(`表单联动规则「${r.name}」`);
+    }
+  }
+  if (flowConfig && 'schemaVersion' in flowConfig && flowConfig.schemaVersion === 2) {
+    collectFlowReferences(key, flowConfig.nodes, refs);
+  } else if (flowConfig && 'stages' in flowConfig) {
+    for (const st of flowConfig.stages) {
+      if (st.conditionFeel && st.conditionFeel.includes(`form.${key}`)) {
+        refs.push(`流程条件「${st.name}」`);
+      }
+    }
+  }
+  return refs;
 }
 
 type ActiveDragItem =
@@ -53,7 +104,12 @@ const DROP_ANIMATION: DropAnimation = {
   easing: 'cubic-bezier(0.18, 0.67, 0.6, 1.22)',
 };
 
-export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) {
+export function FormStudio({
+  formSchema,
+  uiSchema,
+  flowConfig,
+  onChange,
+}: FormStudioProps) {
   const parsed = useMemo(
     () => schemaToControls(formSchema, uiSchema),
     [formSchema, uiSchema],
@@ -68,6 +124,11 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
   );
   const [rulesDialogOpen, setRulesDialogOpen] = useState(false);
   const [focusRuleId, setFocusRuleId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{
+    index: number;
+    title: string;
+    refs: string[];
+  } | null>(null);
   const [targetFieldKey, setTargetFieldKey] = useState<string | null>(null);
   const [past, setPast] = useState<
     Array<{ formSchema: Record<string, unknown>; uiSchema: Record<string, unknown> }>
@@ -203,12 +264,28 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
     commitControls(next, cloned.key);
   };
 
-  const handleDelete = (index: number) => {
+  const performDelete = (index: number) => {
     const target = parsed.controls[index];
     const next = parsed.controls.filter((_, i) => i !== index);
     const nextSel =
       selectedKey === target?.key ? (next[0]?.key ?? null) : selectedKey;
     commitControls(next, nextSel);
+  };
+
+  const handleDelete = (index: number) => {
+    const target = parsed.controls[index];
+    if (!target) return;
+    const refs = findFieldReferences(
+      target.key,
+      parsed.controls,
+      parsed.rules,
+      flowConfig,
+    );
+    if (refs.length > 0) {
+      setPendingDelete({ index, title: target.title, refs });
+      return;
+    }
+    performDelete(index);
   };
 
   const handleUpdateSelected = (patch: Partial<FormControlItem>) => {
@@ -400,6 +477,19 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
         onSaveRules={(nextRules) =>
           commitControls(parsed.controls, selectedKey, nextRules)
         }
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => !open && setPendingDelete(null)}
+        title={`确认删除字段「${pendingDelete?.title ?? ''}」？`}
+        description={`该字段当前被以下配置引用，删除后可能导致关联规则失效：${(pendingDelete?.refs ?? []).join('、')}。`}
+        confirmLabel="仍要删除"
+        variant="destructive"
+        onConfirm={() => {
+          if (pendingDelete) performDelete(pendingDelete.index);
+          setPendingDelete(null);
+        }}
       />
 
       <DragOverlay dropAnimation={DROP_ANIMATION}>

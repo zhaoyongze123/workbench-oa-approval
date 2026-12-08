@@ -83,6 +83,7 @@ export interface FormControlItem {
   maxItems?: number;
   multiple?: boolean;
   defaultCurrentUser?: boolean;
+  defaultToday?: boolean;
   showUppercaseRmb?: boolean;
   decimalPlaces?: number;
   subtableColumns?: SubTableColumn[];
@@ -400,6 +401,8 @@ export function schemaToControls(
           : undefined,
       defaultCurrentUser:
         xOa.defaultCurrentUser === true ? true : undefined,
+      defaultToday:
+        controlType === 'date' && xOa.defaultToday === true ? true : undefined,
       showUppercaseRmb:
         controlType === 'currency'
           ? uiOptions.showUppercaseRmb !== false
@@ -464,6 +467,9 @@ export function controlsToSchema(
     const xOaMeta: Record<string, unknown> = { controlType: item.controlType };
     if (item.defaultCurrentUser) {
       xOaMeta.defaultCurrentUser = true;
+    }
+    if (item.controlType === 'date' && item.defaultToday) {
+      xOaMeta.defaultToday = true;
     }
 
     const prop: Record<string, unknown> = {

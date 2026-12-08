@@ -566,4 +566,37 @@ export class TemplateService {
       flowDefinition: flowDef,
     });
   }
+
+  restoreVersionToDraft(
+    actorRole: string,
+    templateId: string,
+    versionId: string,
+  ) {
+    this.policy.assertCanManageTemplate(actorRole);
+    const tpl = this.getTemplateById(templateId);
+    const version = this.dbCtx.db
+      .select()
+      .from(approvalTemplateVersions)
+      .where(
+        and(
+          eq(approvalTemplateVersions.id, versionId),
+          eq(approvalTemplateVersions.templateId, templateId),
+        ),
+      )
+      .get();
+    if (!version) {
+      throw new NotFoundException('目标历史版本不存在');
+    }
+    this.dbCtx.db
+      .update(approvalTemplates)
+      .set({
+        draftFormSchemaJson: version.formSchemaJson,
+        draftUiSchemaJson: version.uiSchemaJson,
+        lockVersion: tpl.lockVersion + 1,
+        updatedAt: new Date().toISOString(),
+      })
+      .where(eq(approvalTemplates.id, templateId))
+      .run();
+    return this.getTemplateById(templateId);
+  }
 }

@@ -7,12 +7,14 @@ import {
   Injectable,
   InternalServerErrorException,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import AjvModule from 'ajv';
 import addFormatsModule from 'ajv-formats';
 import { and, desc, eq, like, or, sql } from 'drizzle-orm';
 import { AttachmentService } from '../attachment/attachment.service.js';
 import type { DatabaseContext } from '../db/database.js';
+import { SettingsService } from '../settings/settings.service.js';
 import {
   approvalComments,
   approvalInstances,
@@ -115,6 +117,7 @@ export class ApprovalService {
     private readonly approverResolver: ApproverResolver,
     private readonly fieldPermissions: FieldPermissionService,
     private readonly attachments: AttachmentService,
+    @Optional() private readonly settings?: SettingsService,
   ) {
     const AjvCtor =
       (AjvModule as unknown as { default: typeof AjvModule.default }).default ??
@@ -364,6 +367,13 @@ export class ApprovalService {
     }
     if (instance.status !== 'pending') {
       throw new ConflictException('审批实例已结束，无法继续审批');
+    }
+
+    if (input.decision === 'rejected') {
+      const approvalCfg = this.settings?.getAllSettings().approval;
+      if (approvalCfg?.requireRejectComment && !input.comment?.trim()) {
+        throw new BadRequestException('系统要求驳回时必须填写原因');
+      }
     }
 
     const version = this.templates.getVersionById(instance.templateVersionId);
@@ -725,6 +735,10 @@ export class ApprovalService {
     instanceId: string,
     channel: ActionChannel = 'web',
   ) {
+    const approvalCfg = this.settings?.getAllSettings().approval;
+    if (approvalCfg && approvalCfg.allowWithdraw === false) {
+      throw new ForbiddenException('系统已关闭审批撤回功能');
+    }
     const now = new Date().toISOString();
     const commitTx = this.dbCtx.sqlite.transaction(() => {
       const instance = this.dbCtx.db

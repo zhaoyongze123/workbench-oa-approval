@@ -49,6 +49,28 @@ function hasFormContent(data: Record<string, unknown>): boolean {
   );
 }
 
+function computeInitialFormData(
+  formSchema: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  const props = (formSchema?.properties ?? {}) as Record<
+    string,
+    { format?: string; 'x-oa'?: { defaultToday?: boolean } }
+  >;
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const today = `${yyyy}-${mm}-${dd}`;
+
+  const out: Record<string, unknown> = {};
+  for (const [k, prop] of Object.entries(props)) {
+    if (prop?.format === 'date' && prop?.['x-oa']?.defaultToday === true) {
+      out[k] = today;
+    }
+  }
+  return out;
+}
+
 export function NewApprovalPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -129,12 +151,17 @@ export function NewApprovalPage() {
   const activeTemplate =
     selected ?? relaunchTemplate ?? filteredTemplates[0] ?? templates[0] ?? null;
 
+  const defaultTodayData = useMemo(
+    () => computeInitialFormData(activeTemplate?.formSchema),
+    [activeTemplate],
+  );
+
   const effectiveFormData = useMemo(() => {
     if (!hasUserEdited && relaunchFromId && relaunchQuery.data?.instance.formData) {
-      return relaunchQuery.data.instance.formData;
+      return { ...defaultTodayData, ...relaunchQuery.data.instance.formData };
     }
-    return formData;
-  }, [hasUserEdited, relaunchFromId, relaunchQuery.data, formData]);
+    return { ...defaultTodayData, ...formData };
+  }, [hasUserEdited, relaunchFromId, relaunchQuery.data, formData, defaultTodayData]);
 
   const stageTitleMap = useMemo(
     () => buildStageTitleMap(templates),
@@ -168,7 +195,7 @@ export function NewApprovalPage() {
     if (!draftKey || relaunchFromId || dismissedDraftKeys[draftKey]) {
       return null;
     }
-    if (hasFormContent(effectiveFormData)) return null;
+    if (hasFormContent(formData)) return null;
     try {
       const raw = window.localStorage.getItem(draftKey);
       if (!raw) return null;
@@ -186,17 +213,17 @@ export function NewApprovalPage() {
     } catch {
       return null;
     }
-  }, [draftKey, relaunchFromId, dismissedDraftKeys, effectiveFormData]);
+  }, [draftKey, relaunchFromId, dismissedDraftKeys, formData]);
 
   useEffect(() => {
-    if (!draftKey || !hasFormContent(effectiveFormData)) return;
+    if (!draftKey || !hasFormContent(formData)) return;
     const timer = setTimeout(() => {
       try {
         window.localStorage.setItem(
           draftKey,
           JSON.stringify({
             savedAt: new Date().toISOString(),
-            formData: effectiveFormData,
+            formData,
           }),
         );
       } catch {
@@ -204,7 +231,7 @@ export function NewApprovalPage() {
       }
     }, 500);
     return () => clearTimeout(timer);
-  }, [draftKey, effectiveFormData]);
+  }, [draftKey, formData]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
