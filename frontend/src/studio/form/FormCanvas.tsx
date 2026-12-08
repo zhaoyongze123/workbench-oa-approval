@@ -17,6 +17,7 @@ import {
   Columns2,
   Copy,
   Eye,
+  GitBranch,
   GripVertical,
   Monitor,
   PenLine,
@@ -40,6 +41,7 @@ import {
   getFieldGridSpanClass,
 } from '@/lib/form-grid-layout';
 import { cn } from '@/lib/utils';
+import type { OaFormRule } from '../../../../src/shared/form-rules/index.js';
 import {
   controlsToSchema,
   type FormControlItem,
@@ -58,6 +60,7 @@ interface SortableFieldCardProps {
   index: number;
   total: number;
   selected: boolean;
+  hasLinkedRule?: boolean;
   isDropTarget: boolean;
   dropPosition: 'before' | 'after' | null;
   onSelect: () => void;
@@ -72,6 +75,7 @@ function SortableFieldCard({
   index,
   total,
   selected,
+  hasLinkedRule = false,
   isDropTarget,
   dropPosition,
   onSelect,
@@ -101,7 +105,8 @@ function SortableFieldCard({
 
   const isHalf = item.colSpan === 6;
   const hasLinkage = Boolean(
-    item.linkage?.whenField ||
+    hasLinkedRule ||
+      item.linkage?.whenField ||
       (item.linkage?.conditions && item.linkage.conditions.length > 0),
   );
 
@@ -277,6 +282,9 @@ interface FormCanvasProps {
   rootExtras: Record<string, unknown>;
   rootUiExtras: Record<string, unknown>;
   selectedKey: string | null;
+  rules?: OaFormRule[];
+  rulesCount?: number;
+  linkedFieldKeys?: Set<string>;
   activeDragId?: string | null;
   overId?: string | null;
   overPosition?: 'before' | 'after' | null;
@@ -285,6 +293,7 @@ interface FormCanvasProps {
   onToggleColSpan?: (index: number) => void;
   onDuplicate: (index: number) => void;
   onDelete: (index: number) => void;
+  onOpenRules?: () => void;
   canUndo?: boolean;
   canRedo?: boolean;
   onUndo?: () => void;
@@ -296,6 +305,9 @@ export function FormCanvas({
   rootExtras,
   rootUiExtras,
   selectedKey,
+  rules,
+  rulesCount = 0,
+  linkedFieldKeys,
   activeDragId = null,
   overId = null,
   overPosition = null,
@@ -304,6 +316,7 @@ export function FormCanvas({
   onToggleColSpan,
   onDuplicate,
   onDelete,
+  onOpenRules,
   canUndo = false,
   canRedo = false,
   onUndo,
@@ -320,8 +333,14 @@ export function FormCanvas({
   });
 
   const { formSchema, uiSchema } = useMemo(
-    () => controlsToSchema(controls, rootExtras, rootUiExtras),
-    [controls, rootExtras, rootUiExtras],
+    () =>
+      controlsToSchema(
+        controls,
+        rootExtras,
+        rootUiExtras,
+        rules,
+      ),
+    [controls, rootExtras, rootUiExtras, rules],
   );
 
   const { visibleSchema, visibleUiSchema } = useMemo(
@@ -364,6 +383,18 @@ export function FormCanvas({
           </span>
         </div>
         <div className="flex items-center gap-2">
+          {onOpenRules && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1.5 px-2.5 text-xs"
+              onClick={onOpenRules}
+            >
+              <GitBranch className="h-3.5 w-3.5" />
+              联动规则{rulesCount > 0 ? ` (${rulesCount})` : ''}
+            </Button>
+          )}
           {mode === 'preview' && (
             <div className="flex items-center gap-1 rounded-md border bg-muted/40 p-0.5">
               <Button
@@ -454,6 +485,7 @@ export function FormCanvas({
                         index={idx}
                         total={controls.length}
                         selected={selectedKey === item.key}
+                        hasLinkedRule={linkedFieldKeys?.has(item.key) ?? false}
                         isDropTarget={
                           overId === item.key && activeDragId !== item.key
                         }

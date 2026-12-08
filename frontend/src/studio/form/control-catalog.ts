@@ -1,3 +1,12 @@
+import {
+  extractFormRules,
+  isConditionGroup,
+  type OaConditionGroup,
+  type OaConditionItem,
+  type OaFormRule,
+} from '../../../../src/shared/form-rules/index.js';
+import type { ConditionFieldMeta } from '@/components/composite/ConditionRuleBuilder';
+
 export type OaControlType =
   | 'text'
   | 'textarea'
@@ -268,6 +277,7 @@ export function schemaToControls(
   controls: FormControlItem[];
   rootExtras: Record<string, unknown>;
   rootUiExtras: Record<string, unknown>;
+  rules: OaFormRule[];
 } {
   const properties = (formSchema.properties ?? {}) as Record<
     string,
@@ -420,13 +430,14 @@ export function schemaToControls(
     }
   }
 
-  return { controls, rootExtras, rootUiExtras };
+  return { controls, rootExtras, rootUiExtras, rules: extractFormRules(formSchema) };
 }
 
 export function controlsToSchema(
   controls: FormControlItem[],
   rootExtras: Record<string, unknown> = {},
   rootUiExtras: Record<string, unknown> = {},
+  rules?: OaFormRule[],
 ): {
   formSchema: Record<string, unknown>;
   uiSchema: Record<string, unknown>;
@@ -692,12 +703,139 @@ export function controlsToSchema(
     required,
   };
 
-  if (formulas.length > 0 || Object.keys(linkage).length > 0) {
+  const hasRules = Boolean(rules && rules.length > 0);
+  const hasLegacyLinkage = rules === undefined && Object.keys(linkage).length > 0;
+  if (formulas.length > 0 || hasRules || hasLegacyLinkage) {
     formSchema['x-oa'] = {
       ...(formulas.length > 0 ? { formulas } : {}),
-      ...(Object.keys(linkage).length > 0 ? { linkage } : {}),
+      ...(hasRules ? { rules } : {}),
+      ...(hasLegacyLinkage ? { linkage } : {}),
     };
   }
 
   return { formSchema, uiSchema };
+}
+
+export function renameFieldInRules(
+  rules: OaFormRule[],
+  oldKey: string,
+  newKey: string,
+): OaFormRule[] {
+  if (!oldKey || !newKey || oldKey === newKey) return rules;
+
+  const renameGroup = (group: OaConditionGroup): OaConditionGroup => ({
+    ...group,
+    rules: group.rules.map((child) =>
+      isConditionGroup(child)
+        ? renameGroup(child)
+        : ({
+            ...child,
+            field: child.field === oldKey ? newKey : child.field,
+          } satisfies OaConditionItem),
+    ),
+  });
+
+  return rules.map((rule) => ({
+    ...rule,
+    condition: renameGroup(rule.condition),
+    actions: rule.actions.map((action) => ({
+      ...action,
+      targetFields: action.targetFields.map((tf) =>
+        tf === oldKey ? newKey : tf,
+      ),
+    })),
+  }));
+}
+
+const ACTION_LABELS: Record<string, string> = {
+  show: '显示',
+  hide: '隐藏',
+  require: '设为必填',
+  optional: '设为非必填',
+  readonly: '设为只读',
+  editable: '设为可编辑',
+  setValue: '赋值',
+  clearValue: '清空',
+};
+
+const OP_LABELS: Record<string, string> = {
+  eq: '等于',
+  neq: '不等于',
+  gt: '大于',
+  gte: '大于等于',
+  lt: '小于',
+  lte: '小于等于',
+  between: '介于',
+  contains: '包含',
+  notContains: '不包含',
+  in: '属于',
+  notIn: '不属于',
+  isEmpty: '为空',
+  isNotEmpty: '不为空',
+};
+
+export function summarizeFormRule(
+  rule: OaFormRule,
+  fieldLabelMap: Map<string, string>,
+): string {
+  const describeGroup = (g: OaConditionGroup): string => {
+    const parts = g.rules.map((child) => {
+      if (isConditionGroup(child)) return `(${describeGroup(child)})`;
+      const fLabel = fieldLabelMap.get(child.field) ?? (child.field || '未选字段');
+      const opLabel = OP_LABELS[child.operator] ?? child.operator;
+      if (child.operator === 'isEmpty' || child.operator === 'isNotEmpty') {
+        return `${fLabel} ${opLabel}`;
+      }
+      const valText = Array.isArray(child.value)
+        ? child.value.join(', ')
+        : String(child.value ?? '');
+      return `${fLabel} ${opLabel} ${valText || '…'}`;
+    });
+    return parts.join(g.combinator === 'or' ? ' 或 ' : ' 且 ');
+  };
+
+  const condText = describeGroup(rule.condition) || '未配置条件';
+  const actionParts = rule.actions.map((a) => {
+    const aLabel = ACTION_LABELS[a.type] ?? a.type;
+    const targets = a.targetFields
+      .map((tf) => fieldLabelMap.get(tf) ?? tf)
+      .join('、');
+    return `${aLabel}「${targets || '未选字段'}」`;
+  });
+  return `当 ${condText} 时，${actionParts.join('；') || '无动作'}`;
+}
+
+export function controlsToConditionFields(
+  controls: FormControlItem[],
+  users?: Array<{ id: string; displayName: string }>,
+): ConditionFieldMeta[] {
+  return controls
+    .filter((c) => c.controlType !== 'divider' && c.controlType !== 'note')
+    .map((c) => {
+      let valueType: ConditionFieldMeta['valueType'] = 'text';
+      if (c.controlType === 'number' || c.controlType === 'currency') {
+        valueType = 'number';
+      } else if (c.controlType === 'switch') {
+        valueType = 'boolean';
+      } else if (c.controlType === 'date') {
+        valueType = 'date';
+      } else if (c.controlType === 'select') {
+        valueType = 'select';
+      } else if (c.controlType === 'multiselect') {
+        valueType = 'multiselect';
+      } else if (c.controlType === 'user') {
+        valueType = 'user';
+      }
+
+      return {
+        key: c.key,
+        label: c.title || c.key,
+        valueType,
+        options:
+          c.enumValues.length > 0
+            ? c.enumValues.map((v) => ({ label: v, value: v }))
+            : undefined,
+        users: c.controlType === 'user' ? users : undefined,
+      };
+    });
 }
