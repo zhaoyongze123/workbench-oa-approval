@@ -13,6 +13,7 @@ const SCAN_ROOT =
 const SCAN_TARGETS = [
   path.join(SCAN_ROOT, 'src', 'pages'),
   path.join(SCAN_ROOT, 'src', 'components'),
+  path.join(SCAN_ROOT, 'src', 'studio'),
 ];
 const EXCLUDED_DIRS = new Set([path.join(SCAN_ROOT, 'src', 'components', 'ui')]);
 
@@ -54,6 +55,16 @@ const RULES = [
     id: 'harsh-border',
     regex: /\bborder-black\b/,
     hint: 'Use semantic border-border token instead of border-black.',
+  },
+  {
+    id: 'layout-calc-vh',
+    regex: /\bh-\[calc\(100vh-/,
+    hint: 'Use AppShell Workspace Layout (h-dvh + min-h-0 flex-1) instead of h-[calc(100vh-...)].',
+  },
+  {
+    id: 'layout-min-h-640',
+    regex: /\bmin-h-\[640px\]/,
+    hint: 'Do not hardcode min-h-[640px]; use min-h-0 flex-1 so panels fit the viewport.',
   },
 ];
 

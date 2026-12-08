@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { Toaster } from 'sonner';
 import { AppShell } from '@/components/AppShell';
 import { NewApprovalPage } from '@/pages/NewApprovalPage';
 import { NotificationsPage } from '@/pages/NotificationsPage';
@@ -105,6 +106,7 @@ export function App() {
           </Route>
         </Routes>
       </BrowserRouter>
+      <Toaster position="top-right" richColors closeButton />
     </QueryClientProvider>
   );
 }
