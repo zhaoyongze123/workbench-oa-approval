@@ -155,6 +155,15 @@ export class WebApprovalController {
     };
   }
 
+  @Post('admin/templates/:id/versions/:versionId/restore')
+  restoreTemplateVersion(
+    @Req() req: MemberRequest,
+    @Param('id') id: string,
+    @Param('versionId') versionId: string,
+  ) {
+    return this.templates.restoreVersionToDraft(req.member.role, id, versionId);
+  }
+
   @Post('templates')
   saveTemplate(@Req() req: MemberRequest, @Body() body: unknown) {
     const parsed = saveTemplateSchema.parse(body);

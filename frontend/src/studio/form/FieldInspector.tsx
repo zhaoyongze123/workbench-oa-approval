@@ -225,6 +225,24 @@ export function FieldInspector({
                 设为只读（仅展示，不可修改）
               </label>
             </div>
+            {selected.controlType === 'date' && (
+              <div className="flex items-center gap-2 rounded-md border bg-muted/20 px-3 py-2">
+                <Checkbox
+                  id="field-default-today"
+                  data-testid="date-default-today-checkbox"
+                  checked={Boolean(selected.defaultToday)}
+                  onCheckedChange={(checked) =>
+                    onUpdate({ defaultToday: Boolean(checked) || undefined })
+                  }
+                />
+                <label
+                  htmlFor="field-default-today"
+                  className="cursor-pointer font-medium"
+                >
+                  默认填充当天日期
+                </label>
+              </div>
+            )}
           </div>
         )}
 

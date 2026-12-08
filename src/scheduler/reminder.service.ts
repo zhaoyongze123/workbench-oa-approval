@@ -1,16 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { and, eq, isNotNull, lte } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
 import { approvalTasks, notifications } from '../db/schema.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 
 const REMINDER_COOLDOWN_MS = 4 * 60 * 60 * 1000; // 4 hours between repeated reminders
 
 @Injectable()
 export class ReminderService {
-  constructor(@Inject(DB_CONTEXT) private readonly dbCtx: DatabaseContext) {}
+  constructor(
+    @Inject(DB_CONTEXT) private readonly dbCtx: DatabaseContext,
+    @Optional() private readonly settings?: SettingsService,
+  ) {}
 
   @Cron(CronExpression.EVERY_5_MINUTES)
   handleCron() {
@@ -18,6 +22,13 @@ export class ReminderService {
   }
 
   scanAndSendOverdueReminders(nowIso = new Date().toISOString()): number {
+    const notifCfg = this.settings?.getAllSettings().notification;
+    if (notifCfg && notifCfg.reminderEnabled === false) {
+      return 0;
+    }
+    const cooldownMs =
+      (notifCfg?.reminderCooldownHours ?? 4) * 60 * 60 * 1000 ||
+      REMINDER_COOLDOWN_MS;
     const nowMs = new Date(nowIso).getTime();
     const overdueTasks = this.dbCtx.db
       .select()
@@ -37,7 +48,7 @@ export class ReminderService {
       for (const task of overdueTasks) {
         if (task.remindedAt) {
           const lastMs = new Date(task.remindedAt).getTime();
-          if (nowMs - lastMs < REMINDER_COOLDOWN_MS) {
+          if (nowMs - lastMs < cooldownMs) {
             continue;
           }
         }

@@ -8,6 +8,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { and, eq, inArray, isNull, lt } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
@@ -18,6 +19,7 @@ import {
   users,
 } from '../db/schema.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 
 const ALLOWED_EXTENSIONS = new Set([
   '.pdf',
@@ -32,8 +34,6 @@ const ALLOWED_EXTENSIONS = new Set([
   '.docx',
   '.doc',
 ]);
-
-const DEFAULT_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 
 function resolveUploadRoot(): string {
   if (process.env.OA_UPLOAD_DIR?.trim()) {
@@ -50,7 +50,10 @@ function resolveUploadRoot(): string {
 export class AttachmentService {
   private readonly uploadRoot: string;
 
-  constructor(@Inject(DB_CONTEXT) private readonly dbCtx: DatabaseContext) {
+  constructor(
+    @Inject(DB_CONTEXT) private readonly dbCtx: DatabaseContext,
+    @Optional() private readonly settings?: SettingsService,
+  ) {
     this.uploadRoot = resolveUploadRoot();
     fs.mkdirSync(this.uploadRoot, { recursive: true });
   }
@@ -63,17 +66,20 @@ export class AttachmentService {
       size: number;
       buffer: Buffer;
     },
-    maxBytes = DEFAULT_MAX_BYTES,
+    maxBytes?: number,
   ) {
+    const configuredMaxBytes =
+      maxBytes ??
+      (this.settings?.getAllSettings().file.maxSizeMb ?? 10) * 1024 * 1024;
     if (!file || !file.buffer) {
       throw new BadRequestException('请选择需要上传的文件');
     }
     if (file.size <= 0) {
       throw new BadRequestException('不允许上传空文件');
     }
-    if (file.size > maxBytes) {
+    if (file.size > configuredMaxBytes) {
       throw new BadRequestException(
-        `文件大小超过限制（最大 ${Math.round(maxBytes / (1024 * 1024))} MB）`,
+        `文件大小超过限制（最大 ${Math.round(configuredMaxBytes / (1024 * 1024))} MB）`,
       );
     }
 

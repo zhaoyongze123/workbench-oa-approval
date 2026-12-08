@@ -2,8 +2,10 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  Eye,
   History,
   Rocket,
+  RotateCcw,
   Save,
   Settings2,
 } from 'lucide-react';
@@ -13,6 +15,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -31,7 +39,11 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { api, type AdminTemplate } from '@/lib/api';
+import {
+  api,
+  type AdminTemplate,
+  type TemplateVersionSummary,
+} from '@/lib/api';
 import { schemaToControls } from '@/studio/form/control-catalog';
 import { validateFormDesign } from '@/studio/form/form-validator';
 import { FormStudio } from '@/studio/form/FormStudio';
@@ -111,6 +123,10 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
   );
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);
+  const [snapshotVersion, setSnapshotVersion] =
+    useState<TemplateVersionSummary | null>(null);
+  const [pendingRestoreVersion, setPendingRestoreVersion] =
+    useState<TemplateVersionSummary | null>(null);
 
   const currentSnapshot = useMemo(
     () =>
@@ -195,6 +211,34 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
     onError: (err) => {
       setConfirmPublish(false);
       toast.error(err instanceof Error ? err.message : '发布失败');
+    },
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: (version: TemplateVersionSummary) =>
+      api.restoreTemplateVersion(template.id, version.id),
+    onSuccess: async (updated, version) => {
+      const nextForm = updated.formSchema ?? { type: 'object', properties: {} };
+      const nextUi = updated.uiSchema ?? {};
+      setFormSchema(nextForm);
+      setUiSchema(nextUi);
+      setSavedSnapshot(
+        JSON.stringify({
+          name,
+          category,
+          description,
+          formSchema: nextForm,
+          uiSchema: nextUi,
+          flowConfig,
+        }),
+      );
+      setPendingRestoreVersion(null);
+      toast.success(`已将 v${version.versionNo} 恢复为当前草稿`);
+      await queryClient.invalidateQueries({ queryKey: ['admin-templates'] });
+    },
+    onError: (err) => {
+      setPendingRestoreVersion(null);
+      toast.error(err instanceof Error ? err.message : '恢复版本失败');
     },
   });
 
@@ -302,6 +346,7 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
             <FormStudio
               formSchema={formSchema}
               uiSchema={uiSchema}
+              flowConfig={flowConfig}
               onChange={({ formSchema: nextForm, uiSchema: nextUi }) => {
                 setFormSchema(nextForm);
                 setUiSchema(nextUi);
@@ -407,6 +452,7 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
                         <TableHead>字段数</TableHead>
                         <TableHead>节点数</TableHead>
                         <TableHead>发布时间</TableHead>
+                        <TableHead className="text-right">操作</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -420,12 +466,38 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
                           <TableCell className="text-xs text-muted-foreground">
                             {new Date(v.publishedAt).toLocaleString()}
                           </TableCell>
+                          <TableCell className="text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-xs"
+                                data-testid={`view-snapshot-${v.versionNo}`}
+                                onClick={() => setSnapshotVersion(v)}
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                                查看快照
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2 text-xs"
+                                data-testid={`restore-version-${v.versionNo}`}
+                                onClick={() => setPendingRestoreVersion(v)}
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                恢复为草稿
+                              </Button>
+                            </div>
+                          </TableCell>
                         </TableRow>
                       ))}
                       {(versionsQuery.data?.versions ?? []).length === 0 && (
                         <TableRow>
                           <TableCell
-                            colSpan={4}
+                            colSpan={5}
                             className="py-6 text-center text-xs text-muted-foreground"
                           >
                             暂无已发布版本
@@ -464,6 +536,72 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
         loading={publishMutation.isPending}
         onConfirm={() => publishMutation.mutate()}
       />
+
+      <ConfirmDialog
+        open={Boolean(pendingRestoreVersion)}
+        onOpenChange={(open) => !open && setPendingRestoreVersion(null)}
+        title={`确认将 v${pendingRestoreVersion?.versionNo ?? ''} 恢复为当前草稿？`}
+        description="恢复后将覆盖当前未发布的表单草稿配置，您可在表单设计器中继续编辑或重新发布。"
+        confirmLabel="确认恢复"
+        loading={restoreMutation.isPending}
+        onConfirm={() => {
+          if (pendingRestoreVersion) {
+            restoreMutation.mutate(pendingRestoreVersion);
+          }
+        }}
+      />
+
+      <Dialog
+        open={Boolean(snapshotVersion)}
+        onOpenChange={(open) => !open && setSnapshotVersion(null)}
+      >
+        <DialogContent className="max-w-lg p-6 space-y-4">
+          <DialogHeader className="pr-6">
+            <DialogTitle>
+              版本快照 v{snapshotVersion?.versionNo ?? ''}
+            </DialogTitle>
+          </DialogHeader>
+          {snapshotVersion && (
+            <div className="space-y-4 text-sm">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>
+                  发布时间：
+                  {new Date(snapshotVersion.publishedAt).toLocaleString('zh-CN')}
+                </span>
+                <span>
+                  {snapshotVersion.fieldCount} 个字段 ·{' '}
+                  {snapshotVersion.stageCount} 个流程节点
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-xs font-medium text-foreground">
+                  表单字段列表
+                </div>
+                <div className="max-h-60 space-y-1 overflow-y-auto rounded-md border p-2.5">
+                  {Object.entries(
+                    (snapshotVersion.formSchema?.properties ?? {}) as Record<
+                      string,
+                      { title?: string; type?: string }
+                    >,
+                  ).map(([key, prop]) => (
+                    <div
+                      key={key}
+                      className="flex items-center justify-between rounded bg-muted/30 px-2.5 py-1.5 text-xs"
+                    >
+                      <span className="font-medium">
+                        {prop.title || key}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {prop.type || 'string'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
