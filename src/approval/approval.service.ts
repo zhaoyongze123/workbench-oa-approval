@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import AjvModule from 'ajv';
 import addFormatsModule from 'ajv-formats';
-import { and, desc, eq, like, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
 import { AttachmentService } from '../attachment/attachment.service.js';
 import type { DatabaseContext } from '../db/database.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -2271,6 +2271,61 @@ export class ApprovalService {
       )
       .orderBy(desc(notifications.createdAt))
       .all();
+  }
+
+  listNotificationsPaged(
+    userId: string,
+    query: {
+      unreadOnly?: boolean;
+      category?: 'all' | 'task' | 'result' | 'cc' | 'reminder';
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) {
+    const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
+    const offset = Math.max(query.offset ?? 0, 0);
+    const conds = [eq(notifications.userId, userId)];
+    if (query.unreadOnly) {
+      conds.push(eq(notifications.isRead, 0));
+    }
+    if (query.category && query.category !== 'all') {
+      const typeMap: Record<string, string[]> = {
+        task: ['task_assigned', 'task_transferred', 'task_returned'],
+        result: ['instance_approved', 'instance_rejected'],
+        cc: ['cc'],
+        reminder: ['reminder', 'task_overdue_reminder'],
+      };
+      const types = typeMap[query.category];
+      if (types && types.length > 0) {
+        conds.push(inArray(notifications.type, types));
+      }
+    }
+    const whereCond = conds.length === 1 ? conds[0] : and(...conds);
+    const totalRow = this.dbCtx.db
+      .select({ count: sql<number>`count(*)` })
+      .from(notifications)
+      .where(whereCond)
+      .get();
+    const unreadRow = this.dbCtx.db
+      .select({ count: sql<number>`count(*)` })
+      .from(notifications)
+      .where(and(eq(notifications.userId, userId), eq(notifications.isRead, 0)))
+      .get();
+    const rows = this.dbCtx.db
+      .select()
+      .from(notifications)
+      .where(whereCond)
+      .orderBy(desc(notifications.createdAt))
+      .limit(limit)
+      .offset(offset)
+      .all();
+    return {
+      notifications: rows,
+      total: Number(totalRow?.count ?? 0),
+      unreadCount: Number(unreadRow?.count ?? 0),
+      limit,
+      offset,
+    };
   }
 
   markNotificationRead(userId: string, notificationId: string) {

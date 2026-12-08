@@ -271,6 +271,82 @@ export class AnalyticsService {
         avgHours: Number(Number(s.avgHours ?? 0).toFixed(2)),
       }));
 
+    // Approver efficiency leaderboard (top 10 by handled tasks)
+    const handledTaskRows = this.dbCtx.db
+      .select({
+        assigneeId: approvalTasks.assigneeId,
+        displayName: users.displayName,
+        status: approvalTasks.status,
+        createdAt: approvalTasks.createdAt,
+        handledAt: approvalTasks.handledAt,
+      })
+      .from(approvalTasks)
+      .innerJoin(
+        approvalInstances,
+        eq(approvalInstances.id, approvalTasks.instanceId),
+      )
+      .leftJoin(users, eq(users.id, approvalTasks.assigneeId))
+      .where(
+        whereClause
+          ? and(
+              whereClause,
+              sql`${approvalTasks.status} IN ('approved', 'rejected', 'returned')`,
+              sql`${approvalTasks.handledAt} is not null`,
+            )
+          : and(
+              sql`${approvalTasks.status} IN ('approved', 'rejected', 'returned')`,
+              sql`${approvalTasks.handledAt} is not null`,
+            ),
+      )
+      .limit(5000)
+      .all();
+
+    const approverAgg = new Map<
+      string,
+      {
+        userId: string;
+        displayName: string;
+        handledCount: number;
+        approvedCount: number;
+        rejectedCount: number;
+        totalHours: number;
+      }
+    >();
+    for (const r of handledTaskRows) {
+      const existing = approverAgg.get(r.assigneeId) ?? {
+        userId: r.assigneeId,
+        displayName: r.displayName ?? r.assigneeId,
+        handledCount: 0,
+        approvedCount: 0,
+        rejectedCount: 0,
+        totalHours: 0,
+      };
+      existing.handledCount += 1;
+      if (r.status === 'approved') existing.approvedCount += 1;
+      else existing.rejectedCount += 1;
+      if (r.handledAt) {
+        const ms =
+          new Date(r.handledAt).getTime() - new Date(r.createdAt).getTime();
+        existing.totalHours += Math.max(0, ms / (1000 * 60 * 60));
+      }
+      approverAgg.set(r.assigneeId, existing);
+    }
+
+    const approverLeaderboard = Array.from(approverAgg.values())
+      .sort((a, b) => b.handledCount - a.handledCount)
+      .slice(0, 10)
+      .map((a) => ({
+        userId: a.userId,
+        displayName: a.displayName,
+        handledCount: a.handledCount,
+        approvedCount: a.approvedCount,
+        rejectedCount: a.rejectedCount,
+        avgHandleHours:
+          a.handledCount > 0
+            ? Number((a.totalHours / a.handledCount).toFixed(2))
+            : 0,
+      }));
+
     // Optional dynamic form business metric aggregation (blocks hidden fields)
     const businessMetric =
       filter.templateId && filter.metricField
@@ -301,6 +377,7 @@ export class AnalyticsService {
       templates: templateRows,
       users: userStats,
       stageBottlenecks: stageStats,
+      approverLeaderboard,
       businessMetric,
     };
   }

@@ -320,13 +320,22 @@ export class WebApprovalController {
   listNotifications(
     @Req() req: MemberRequest,
     @Query('unreadOnly') unreadOnly?: string,
+    @Query('category') category?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
   ) {
-    return {
-      notifications: this.approvals.listNotifications(
-        req.member.localUserId,
-        unreadOnly === 'true',
-      ),
-    };
+    const validCategories = ['all', 'task', 'result', 'cc', 'reminder'] as const;
+    const cat = validCategories.includes(
+      category as (typeof validCategories)[number],
+    )
+      ? (category as (typeof validCategories)[number])
+      : 'all';
+    return this.approvals.listNotificationsPaged(req.member.localUserId, {
+      unreadOnly: unreadOnly === 'true',
+      category: cat,
+      limit: limit ? Number(limit) : undefined,
+      offset: offset ? Number(offset) : undefined,
+    });
   }
 
   @Patch('notifications/:id/read')
