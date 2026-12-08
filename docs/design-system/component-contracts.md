@@ -27,6 +27,8 @@ Before writing any modal, drawer, picker, empty state, or 403 screen in a page, 
 - `EmptyState` (`composite/EmptyState.tsx`): Restrained centered empty state with icon, title, optional description, and optional action button.
 - `AccessDeniedState` (`composite/AccessDeniedState.tsx`): Standardized 403 permission-denied screen with guidance and primary return action.
 - `DataTablePagination` (`composite/DataTablePagination.tsx`): Standardized L3 table pagination bar with total count, page-size selector (`10`/`20`/`50`), numbered pages with ellipsis truncation, prev/next buttons, and quick page jump. Replaces ad-hoc prev/next pagination bars.
+- `ConditionRuleBuilder` (`composite/ConditionRuleBuilder.tsx`): Reusable L3 condition tree editor wrapping `react-querybuilder` via shadcn/ui `controlElements` (`Select`, `Input`, `DatePicker`, `Button`), pure AST adapters (`oaGroupToRqb` / `rqbToOaGroup`), and typed operators per field type (`text`, `number`, `date`, `boolean`, `select`, `multiselect`, `user`). Shared by Form Studio linkage rules and Workflow Studio condition branches while keeping execution semantics independent.
+- **Shared Pure-TS Rule Engine** (`src/shared/form-rules/`): Single authoritative rule & formula evaluator shared by NestJS backend and React frontend, supporting Condition–Action rules (`x-oa.rules`), legacy `x-oa.linkage` compatibility, topological dependency ordering, deterministic conflict resolution, and 3 hidden-value policies.
 
 ## 3. Domain Composites & Formatters
 - `AppShell` (`frontend/src/components/AppShell.tsx`): Collapsible grouped sidebar navigation (`日常办公` / `管理后台`), `h-14 shrink-0` top bar, and dual layout mode (`Content Layout` vs `Workspace Layout`).

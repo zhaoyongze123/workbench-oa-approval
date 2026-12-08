@@ -60,3 +60,15 @@
 - **状态管理（State & Undo）**：画布类编辑器的所有结构变更（新增、删除、移动、宽度切换、属性修改）必须通过单一不可变提交函数进入有界撤销/重做栈（如 `past`/`future` 30 步上限），禁止绕过历史栈直接修改局部状态。
 - **渲染性能（Rendering Performance）**：列表与画布渲染使用稳定的业务唯一键（如 `item.key`，禁止数组下标）；Schema 解析与联动计算通过 `useMemo` 缓存，避免拖拽悬停高频重算整棵表单树。
 - **可访问性（Accessibility）**：拖拽手柄提供语义化 `aria-label`（如 `拖拽排序 {title}`）与 `touch-none`，并配合 `KeyboardSensor` 支持键盘排序；所有图标按钮必须有 `aria-label`，浮层工具条支持 `group-focus-within` 键盘可达。
+
+---
+
+## 7. 表单动态联动规则双入口与执行语义规范
+
+- **双入口无代码配置**：
+  - **全局入口**：Form Studio 顶部「联动规则 (N)」按钮打开 `LinkageRulesDialog`（`FormDialog size="lg"`），左侧为规则列表（启停、自然语言摘要、循环/冲突/缺字段告警），右侧为嵌套 `ConditionRuleBuilder` + 多目标多动作编辑器 + 隐藏值策略。
+  - **字段快捷入口**：`FieldInspector`「关联联动规则」展示影响当前选中字段的规则摘要与「+ 配置联动」快捷按钮，点击直达对应规则并预填目标字段；严禁在 280px 窄栏内硬塞嵌套条件树。
+- **状态型 vs 数据型与确定性冲突**：
+  - 状态型规则（`show`/`hide`/`require`/`optional`/`readonly`/`editable`）按条件命中/未命中实时声明式重算并恢复；数据型规则（`setValue`/`clearValue`）与公式按真实依赖拓扑顺序执行，避免脏读。
+  - 冲突优先级：`hide > show`、`require > optional`、`readonly > editable`，且环节 `fieldPermissions` 为最高权威上限，动态联动不得突破权限边界。
+- **隐藏字段值策略**：支持 `clearOnSubmit`（新规则默认推荐）、`clearOnHide`（隐藏时立即清空）与 `preserve`（历史 `x-oa.linkage` 默认兼容语义）。
