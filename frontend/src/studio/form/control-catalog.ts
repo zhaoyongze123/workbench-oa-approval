@@ -5,6 +5,7 @@ export type OaControlType =
   | 'currency'
   | 'select'
   | 'multiselect'
+  | 'switch'
   | 'date'
   | 'daterange'
   | 'user'
@@ -22,6 +23,7 @@ export interface OaControlMeta {
   category: OaControlCategory;
   defaultTitle: string;
   defaultPlaceholder?: string;
+  deprecated?: boolean;
 }
 
 export interface OaLinkageRule {
@@ -38,11 +40,21 @@ export interface FormControlItem {
   description: string;
   placeholder: string;
   required: boolean;
+  defaultValue?: string | number | boolean;
+  readonly?: boolean;
+  displayStyle?: 'dropdown' | 'radio' | 'checkboxes';
   enumValues: string[];
   minimum?: number;
   maximum?: number;
   minLength?: number;
   maxLength?: number;
+  pattern?: string;
+  format?: 'email' | 'uri';
+  maxItems?: number;
+  multiple?: boolean;
+  defaultCurrentUser?: boolean;
+  showUppercaseRmb?: boolean;
+  decimalPlaces?: number;
   formula?: string;
   linkage?: OaLinkageRule;
   rawSchemaExtras: Record<string, unknown>;
@@ -62,10 +74,11 @@ export const CONTROL_CATALOG: OaControlMeta[] = [
   { type: 'currency', label: '金额', category: 'basic', defaultTitle: '金额（元）', defaultPlaceholder: '0.00' },
   { type: 'select', label: '单选框', category: 'basic', defaultTitle: '单选项' },
   { type: 'multiselect', label: '多选框', category: 'basic', defaultTitle: '多选项' },
+  { type: 'switch', label: '开关', category: 'basic', defaultTitle: '是否确认' },
   { type: 'date', label: '日期', category: 'basic', defaultTitle: '日期', defaultPlaceholder: '请选择日期' },
   { type: 'daterange', label: '日期区间', category: 'basic', defaultTitle: '起止日期' },
   { type: 'user', label: '选人', category: 'business', defaultTitle: '相关人员' },
-  { type: 'dept', label: '选部门', category: 'business', defaultTitle: '所属部门' },
+  { type: 'dept', label: '选部门', category: 'business', defaultTitle: '所属部门', deprecated: true },
   { type: 'attachment', label: '附件', category: 'business', defaultTitle: '相关附件' },
   { type: 'subtable', label: '明细子表', category: 'business', defaultTitle: '费用明细' },
   { type: 'divider', label: '分组分割线', category: 'layout', defaultTitle: '基本信息' },
@@ -76,10 +89,13 @@ const KNOWN_SCHEMA_KEYS = new Set([
   'type',
   'title',
   'description',
+  'default',
   'format',
+  'pattern',
   'enum',
   'items',
   'uniqueItems',
+  'maxItems',
   'minimum',
   'maximum',
   'minLength',
@@ -91,6 +107,8 @@ const KNOWN_UI_KEYS = new Set([
   'ui:widget',
   'ui:field',
   'ui:placeholder',
+  'ui:readonly',
+  'ui:options',
 ]);
 
 function pickExtras(
@@ -129,6 +147,7 @@ export function detectControlType(
   if (uiWidget === 'textarea') return 'textarea';
   if (uiWidget === 'DateWidget' || propSchema.format === 'date') return 'date';
 
+  if (propSchema.type === 'boolean') return 'switch';
   if (propSchema.type === 'array') {
     const items = propSchema.items as Record<string, unknown> | undefined;
     if (items && Array.isArray(items.enum)) return 'multiselect';
@@ -160,6 +179,8 @@ export function createControlItem(
     required: false,
     enumValues:
       type === 'select' || type === 'multiselect' ? ['选项一', '选项二'] : [],
+    showUppercaseRmb: type === 'currency' ? true : undefined,
+    decimalPlaces: type === 'currency' ? 2 : undefined,
     rawSchemaExtras: {},
     rawUiExtras: {},
   };
@@ -238,6 +259,8 @@ export function schemaToControls(
     const prop = properties[key] ?? {};
     const propUi = ((uiSchema[key] ?? {}) as Record<string, unknown>) || {};
     const controlType = detectControlType(prop, propUi);
+    const xOa = (prop['x-oa'] ?? {}) as Record<string, unknown>;
+    const uiOptions = (propUi['ui:options'] ?? {}) as Record<string, unknown>;
 
     let enumValues: string[] = [];
     if (Array.isArray(prop.enum)) {
@@ -258,6 +281,21 @@ export function schemaToControls(
       rawSchemaExtras.items = prop.items;
     }
 
+    const uiWidget = propUi['ui:widget'];
+    const displayStyle: FormControlItem['displayStyle'] =
+      uiWidget === 'radio'
+        ? 'radio'
+        : uiWidget === 'checkboxes'
+          ? 'checkboxes'
+          : undefined;
+
+    const defaultVal =
+      typeof prop.default === 'string' ||
+      typeof prop.default === 'number' ||
+      typeof prop.default === 'boolean'
+        ? prop.default
+        : undefined;
+
     return {
       key,
       controlType,
@@ -268,11 +306,36 @@ export function schemaToControls(
           ? propUi['ui:placeholder']
           : '',
       required: requiredSet.has(key),
+      defaultValue: defaultVal,
+      readonly: propUi['ui:readonly'] === true ? true : undefined,
+      displayStyle,
       enumValues,
       minimum: typeof prop.minimum === 'number' ? prop.minimum : undefined,
       maximum: typeof prop.maximum === 'number' ? prop.maximum : undefined,
       minLength: typeof prop.minLength === 'number' ? prop.minLength : undefined,
       maxLength: typeof prop.maxLength === 'number' ? prop.maxLength : undefined,
+      pattern: typeof prop.pattern === 'string' ? prop.pattern : undefined,
+      format:
+        prop.format === 'email' || prop.format === 'uri'
+          ? prop.format
+          : undefined,
+      maxItems: typeof prop.maxItems === 'number' ? prop.maxItems : undefined,
+      multiple:
+        controlType === 'user'
+          ? prop.type === 'array' || uiOptions.multiple === true
+          : undefined,
+      defaultCurrentUser:
+        xOa.defaultCurrentUser === true ? true : undefined,
+      showUppercaseRmb:
+        controlType === 'currency'
+          ? uiOptions.showUppercaseRmb !== false
+          : undefined,
+      decimalPlaces:
+        controlType === 'currency'
+          ? typeof uiOptions.decimalPlaces === 'number'
+            ? uiOptions.decimalPlaces
+            : 2
+          : undefined,
       formula: typeof formulas[key] === 'string' ? formulas[key] : undefined,
       linkage: linkageMap[key],
       rawSchemaExtras,
@@ -321,18 +384,34 @@ export function controlsToSchema(
       required.push(key);
     }
 
+    const xOaMeta: Record<string, unknown> = { controlType: item.controlType };
+    if (item.defaultCurrentUser) {
+      xOaMeta.defaultCurrentUser = true;
+    }
+
     const prop: Record<string, unknown> = {
       ...item.rawSchemaExtras,
       title: item.title || key,
-      'x-oa': { controlType: item.controlType },
+      'x-oa': xOaMeta,
     };
     if (item.description) {
       prop.description = item.description;
+    }
+    if (
+      item.defaultValue !== undefined &&
+      item.defaultValue !== '' &&
+      item.controlType !== 'divider' &&
+      item.controlType !== 'note'
+    ) {
+      prop.default = item.defaultValue;
     }
 
     const propUi: Record<string, unknown> = { ...item.rawUiExtras };
     if (item.placeholder) {
       propUi['ui:placeholder'] = item.placeholder;
+    }
+    if (item.readonly) {
+      propUi['ui:readonly'] = true;
     }
 
     switch (item.controlType) {
@@ -340,6 +419,8 @@ export function controlsToSchema(
         prop.type = 'string';
         if (item.minLength !== undefined) prop.minLength = item.minLength;
         if (item.maxLength !== undefined) prop.maxLength = item.maxLength;
+        if (item.pattern) prop.pattern = item.pattern;
+        if (item.format) prop.format = item.format;
         break;
       case 'textarea':
         prop.type = 'string';
@@ -353,15 +434,30 @@ export function controlsToSchema(
         if (item.minimum !== undefined) prop.minimum = item.minimum;
         if (item.maximum !== undefined) prop.maximum = item.maximum;
         break;
-      case 'currency':
+      case 'currency': {
         prop.type = 'number';
         propUi['ui:widget'] = 'CurrencyWidget';
         if (item.minimum !== undefined) prop.minimum = item.minimum;
         if (item.maximum !== undefined) prop.maximum = item.maximum;
+        if (
+          item.showUppercaseRmb === false ||
+          (item.decimalPlaces !== undefined && item.decimalPlaces !== 2)
+        ) {
+          propUi['ui:options'] = {
+            ...(item.showUppercaseRmb === false ? { showUppercaseRmb: false } : {}),
+            ...(item.decimalPlaces !== undefined && item.decimalPlaces !== 2
+              ? { decimalPlaces: item.decimalPlaces }
+              : {}),
+          };
+        }
         break;
+      }
       case 'select':
         prop.type = 'string';
         prop.enum = item.enumValues.length > 0 ? item.enumValues : ['选项一'];
+        if (item.displayStyle === 'radio') {
+          propUi['ui:widget'] = 'radio';
+        }
         break;
       case 'multiselect':
         prop.type = 'array';
@@ -370,6 +466,12 @@ export function controlsToSchema(
           type: 'string',
           enum: item.enumValues.length > 0 ? item.enumValues : ['选项一'],
         };
+        if (item.displayStyle === 'checkboxes') {
+          propUi['ui:widget'] = 'checkboxes';
+        }
+        break;
+      case 'switch':
+        prop.type = 'boolean';
         break;
       case 'date':
         prop.type = 'string';
@@ -381,7 +483,13 @@ export function controlsToSchema(
         propUi['ui:widget'] = 'DateRangeWidget';
         break;
       case 'user':
-        prop.type = 'string';
+        if (item.multiple) {
+          prop.type = 'array';
+          prop.items = { type: 'string' };
+          propUi['ui:options'] = { multiple: true };
+        } else {
+          prop.type = 'string';
+        }
         propUi['ui:widget'] = 'UserPickerWidget';
         break;
       case 'dept':
@@ -390,6 +498,9 @@ export function controlsToSchema(
         break;
       case 'attachment':
         prop.type = 'array';
+        if (item.maxItems !== undefined && item.maxItems > 0) {
+          prop.maxItems = item.maxItems;
+        }
         prop.items = {
           type: 'object',
           properties: {
