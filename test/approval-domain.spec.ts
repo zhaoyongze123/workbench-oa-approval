@@ -185,8 +185,10 @@ describe('Approval Domain Hardening & Disk SQLite Persistence', () => {
     expect(commented.comments[0].content).toBe('加急处理');
 
     const a1Notifs = approvals.listNotifications(a1.id, true);
-    expect(a1Notifs).toHaveLength(1);
-    approvals.markNotificationRead(a1.id, a1Notifs[0].id);
+    expect(a1Notifs).toHaveLength(2);
+    for (const n of a1Notifs) {
+      approvals.markNotificationRead(a1.id, n.id);
+    }
     expect(approvals.listNotifications(a1.id, true)).toHaveLength(0);
 
     // Reject at stage 1 -> instance rejected & DB BPMN state is ended (no waiting tasks)

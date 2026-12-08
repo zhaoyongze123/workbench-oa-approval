@@ -213,6 +213,11 @@ export class WebApprovalController {
     return this.templates.setLaunchPolicy(req.member.role, id, parsed);
   }
 
+  @Get('approvals/summary')
+  getWorkbenchSummary(@Req() req: MemberRequest) {
+    return this.approvals.getWorkbenchSummary(req.member.localUserId);
+  }
+
   @Get('approvals')
   listInstances(@Req() req: MemberRequest, @Query() query: unknown) {
     const parsed = listQuerySchema.parse(query);

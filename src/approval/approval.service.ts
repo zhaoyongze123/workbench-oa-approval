@@ -845,6 +845,29 @@ export class ApprovalService {
           createdAt: now,
         })
         .run();
+
+      const recipientIds = new Set<string>();
+      if (detail.instance.requesterId !== actorUserId) {
+        recipientIds.add(detail.instance.requesterId);
+      }
+      for (const task of detail.tasks) {
+        if (task.status === 'pending' && task.assigneeId !== actorUserId) {
+          recipientIds.add(task.assigneeId);
+        }
+      }
+      const snippet = content.trim().slice(0, 60);
+      for (const uid of recipientIds) {
+        this.insertNotification({
+          id: randomUUID(),
+          userId: uid,
+          instanceId: detail.instance.id,
+          type: 'comment',
+          title: '审批单收到新评论',
+          content: `${actorUserId} 评论：${snippet}`,
+          isRead: 0,
+          createdAt: now,
+        });
+      }
     })();
 
     return this.getInstance(actorUserId, instanceId);
@@ -2163,6 +2186,42 @@ export class ApprovalService {
     }
   }
 
+  getWorkbenchSummary(actorUserId: string) {
+    const todoRow = this.dbCtx.db
+      .select({ count: sql<number>`count(*)` })
+      .from(approvalInstances)
+      .where(
+        sql`${approvalInstances.id} IN (SELECT t.instance_id FROM approval_tasks t WHERE t.assignee_id = ${actorUserId} AND t.status = 'pending')`,
+      )
+      .get();
+    const doneRow = this.dbCtx.db
+      .select({ count: sql<number>`count(*)` })
+      .from(approvalInstances)
+      .where(
+        sql`${approvalInstances.id} IN (SELECT t.instance_id FROM approval_tasks t WHERE t.assignee_id = ${actorUserId} AND t.status IN ('approved', 'rejected', 'transferred'))`,
+      )
+      .get();
+    const initiatedRow = this.dbCtx.db
+      .select({ count: sql<number>`count(*)` })
+      .from(approvalInstances)
+      .where(eq(approvalInstances.requesterId, actorUserId))
+      .get();
+    const ccRow = this.dbCtx.db
+      .select({ count: sql<number>`count(*)` })
+      .from(approvalInstances)
+      .where(
+        sql`${approvalInstances.id} IN (SELECT n.instance_id FROM notifications n WHERE n.user_id = ${actorUserId} AND n.type = 'cc' AND n.instance_id IS NOT NULL)`,
+      )
+      .get();
+
+    return {
+      todo: Number(todoRow?.count ?? 0),
+      done: Number(doneRow?.count ?? 0),
+      initiated: Number(initiatedRow?.count ?? 0),
+      cc: Number(ccRow?.count ?? 0),
+    };
+  }
+
   listInstances(actorUserId: string, query: ListInstancesQuery = {}) {
     const scope = query.scope ?? 'all';
     const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
@@ -2219,6 +2278,10 @@ export class ApprovalService {
           scope === 'todo'
             ? sql<string | null>`(SELECT t.id FROM approval_tasks t WHERE t.instance_id = ${approvalInstances.id} AND t.assignee_id = ${actorUserId} AND t.status = 'pending' LIMIT 1)`
             : sql<string | null>`NULL`,
+        myPendingDueAt:
+          scope === 'todo'
+            ? sql<string | null>`(SELECT t.due_at FROM approval_tasks t WHERE t.instance_id = ${approvalInstances.id} AND t.assignee_id = ${actorUserId} AND t.status = 'pending' LIMIT 1)`
+            : sql<string | null>`NULL`,
       })
       .from(approvalInstances)
       .innerJoin(
@@ -2232,7 +2295,14 @@ export class ApprovalService {
       .all();
 
     return {
-      items: rows.map(({ instance, flowSchemaVersion, flowRulesJson, myPendingTaskId }) => {
+      items: rows.map(
+        ({
+          instance,
+          flowSchemaVersion,
+          flowRulesJson,
+          myPendingTaskId,
+          myPendingDueAt,
+        }) => {
         const dto = toInstanceSummaryDto(instance);
         if (
           instance.requesterId !== actorUserId &&
@@ -2260,6 +2330,7 @@ export class ApprovalService {
         return {
           ...dto,
           myPendingTaskId: myPendingTaskId ?? null,
+          myPendingDueAt: myPendingDueAt ?? null,
         };
       }),
       total,
