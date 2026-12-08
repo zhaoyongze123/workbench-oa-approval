@@ -647,6 +647,17 @@ export class ApprovalService {
         throw new BadRequestException('不能转交给自己');
       }
 
+      const version = this.templates.getVersionById(instance.templateVersionId);
+      if ((version.flowSchemaVersion ?? 1) === 2) {
+        const flowRules = JSON.parse(version.flowRulesJson) as Record<
+          string,
+          CompiledStageRuleV2
+        >;
+        if (flowRules[task.stageId]?.actionPermissions?.transfer === false) {
+          throw new ForbiddenException('当前审批环节禁止转交');
+        }
+      }
+
       const casRes = this.dbCtx.db
         .update(approvalInstances)
         .set({
@@ -816,6 +827,9 @@ export class ApprovalService {
     channel: ActionChannel = 'web',
   ) {
     const detail = this.getInstance(actorUserId, instanceId);
+    if ('actionPermissions' in detail && detail.actionPermissions?.comment === false) {
+      throw new ForbiddenException('当前审批环节禁止发表评论');
+    }
     const now = new Date().toISOString();
     const commentId = randomUUID();
 
@@ -1302,6 +1316,24 @@ export class ApprovalService {
 
     for (const item of deduped) {
       try {
+        const taskRow = this.dbCtx.db
+          .select({ taskType: approvalTasks.taskType })
+          .from(approvalTasks)
+          .where(
+            and(
+              eq(approvalTasks.id, item.taskId),
+              eq(approvalTasks.instanceId, item.instanceId),
+            ),
+          )
+          .get();
+        if (taskRow?.taskType === 'handling') {
+          results.push({
+            ...item,
+            ok: false,
+            error: '办理节点需进入详情页填写并完成办理，不支持批量同意',
+          });
+          continue;
+        }
         await this.decideTask(actorUserId, {
           instanceId: item.instanceId,
           taskId: item.taskId,
@@ -1487,6 +1519,10 @@ export class ApprovalService {
         }
       }
 
+      const destDueAt = destRule.timeoutHours
+        ? new Date(Date.now() + destRule.timeoutHours * 3600_000).toISOString()
+        : null;
+
       nextAssigneeIds.forEach((assigneeId, idx) => {
         this.dbCtx.db
           .insert(approvalTasks)
@@ -1497,6 +1533,7 @@ export class ApprovalService {
             assigneeId,
             taskType: destRule.taskType,
             stepOrder: idx,
+            dueAt: destDueAt,
             status: 'pending',
             createdAt: now,
           })
@@ -1984,6 +2021,9 @@ export class ApprovalService {
       }
 
       if (nextSeqAssignee) {
+        const seqDueAt = stageRule.timeoutHours
+          ? new Date(Date.now() + stageRule.timeoutHours * 3600_000).toISOString()
+          : null;
         this.dbCtx.db
           .insert(approvalTasks)
           .values({
@@ -1993,6 +2033,7 @@ export class ApprovalService {
             assigneeId: nextSeqAssignee.assigneeId,
             taskType: stageRule.taskType,
             stepOrder: nextSeqAssignee.stepOrder,
+            dueAt: seqDueAt,
             status: 'pending',
             createdAt: now,
           })
@@ -2000,6 +2041,9 @@ export class ApprovalService {
       }
 
       for (const st of newStageTasks) {
+        const stageDueAt = st.rule.timeoutHours
+          ? new Date(Date.now() + st.rule.timeoutHours * 3600_000).toISOString()
+          : null;
         st.assigneeIds.forEach((assigneeId, idx) => {
           this.dbCtx.db
             .insert(approvalTasks)
@@ -2010,6 +2054,7 @@ export class ApprovalService {
               assigneeId,
               taskType: st.rule.taskType,
               stepOrder: idx,
+              dueAt: stageDueAt,
               status: 'pending',
               createdAt: now,
             })
@@ -2091,6 +2136,9 @@ export class ApprovalService {
     });
 
     commitTx();
+    if (input.formDataPatch) {
+      this.attachments.linkInstanceAttachments(instance.id, updatedFormData);
+    }
     return this.getInstance(actorUserId, instance.id);
   }
 
