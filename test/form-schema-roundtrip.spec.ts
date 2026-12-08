@@ -11,6 +11,7 @@ import {
   createControlItem,
   schemaToControls,
 } from '../frontend/src/studio/form/control-catalog.js';
+import { validateFormDesign } from '../frontend/src/studio/form/form-validator.js';
 import { applyFormulasAndLinkage } from '../frontend/src/studio/form/linkage-engine.js';
 
 describe('Form Builder JSON Schema Lossless Round-Trip', () => {
@@ -136,6 +137,15 @@ describe('Form Studio Control Catalog & Linkage Round-Trip', () => {
       }
       if (meta.type === 'text') {
         item.rawSchemaExtras = { 'x-custom-attr': 'keep-me' };
+        item.defaultValue = '默认文本';
+        item.pattern = '^[a-z]+$';
+      }
+      if (meta.type === 'select') {
+        item.displayStyle = 'radio';
+      }
+      if (meta.type === 'user') {
+        item.multiple = true;
+        item.defaultCurrentUser = true;
       }
       return item;
     });
@@ -147,10 +157,16 @@ describe('Form Studio Control Catalog & Linkage Round-Trip', () => {
     );
 
     const parsed = schemaToControls(formSchema, uiSchema);
-    expect(parsed.controls).toHaveLength(14);
+    expect(parsed.controls).toHaveLength(CONTROL_CATALOG.length);
     expect(parsed.controls.map((c) => c.controlType)).toEqual(
       CONTROL_CATALOG.map((m) => m.type),
     );
+    expect(parsed.controls[0]?.defaultValue).toBe('默认文本');
+    expect(parsed.controls[0]?.pattern).toBe('^[a-z]+$');
+    expect(parsed.controls.find((c) => c.controlType === 'select')?.displayStyle).toBe('radio');
+    expect(parsed.controls.find((c) => c.controlType === 'user')?.multiple).toBe(true);
+    expect(parsed.controls.find((c) => c.controlType === 'user')?.defaultCurrentUser).toBe(true);
+    expect(validateFormDesign(parsed.controls)).toEqual([]);
     expect(parsed.controls[0]?.rawSchemaExtras['x-custom-attr']).toBe('keep-me');
     expect(parsed.rootExtras.title).toBe('测试表单');
     expect(parsed.rootUiExtras['ui:submitButtonOptions']).toEqual({

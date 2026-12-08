@@ -32,6 +32,8 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { api, type AdminTemplate } from '@/lib/api';
+import { schemaToControls } from '@/studio/form/control-catalog';
+import { validateFormDesign } from '@/studio/form/form-validator';
 import { FormStudio } from '@/studio/form/FormStudio';
 
 const WorkflowStudio = lazy(() => import('@/studio/workflow/WorkflowStudio'));
@@ -196,6 +198,18 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
     },
   });
 
+  const handleRequestPublish = () => {
+    const { controls } = schemaToControls(formSchema, uiSchema);
+    const issues = validateFormDesign(controls);
+    if (issues.length > 0) {
+      toast.error(issues[0].message, {
+        description:
+          issues.length > 1 ? `另有 ${issues.length - 1} 项配置待修正` : undefined,
+      });
+      return;
+    }
+    setConfirmPublish(true);
+  };
   const handleBack = () => {
     if (isDirty) {
       setConfirmLeave(true);
@@ -268,7 +282,7 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
             size="sm"
             className="gap-1.5"
             disabled={saveMutation.isPending || publishMutation.isPending}
-            onClick={() => setConfirmPublish(true)}
+            onClick={handleRequestPublish}
           >
             <Rocket className="h-3.5 w-3.5" />
             发布版本

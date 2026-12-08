@@ -67,6 +67,20 @@ export function FieldInspector({
     selected.controlType === 'number' || selected.controlType === 'currency';
   const isText =
     selected.controlType === 'text' || selected.controlType === 'textarea';
+  const isSingleLineText = selected.controlType === 'text';
+
+  const currentTextFormat =
+    selected.format === 'email'
+      ? 'email'
+      : selected.format === 'uri'
+        ? 'uri'
+        : selected.pattern === '^1[3-9]\\d{9}$'
+          ? 'phone'
+          : selected.pattern === '(^\\d{15}$)|(^\\d{17}([0-9]|X)$)'
+            ? 'idcard'
+            : selected.pattern
+              ? 'custom'
+              : 'none';
   const otherFields = allControls.filter(
     (c) =>
       c.key !== selected.key &&
@@ -125,26 +139,225 @@ export function FieldInspector({
         </div>
 
         {!isLayout && (
-          <div className="flex items-center gap-2 rounded-md border bg-muted/20 px-3 py-2">
-            <Checkbox
-              id="field-required"
-              checked={selected.required}
-              onCheckedChange={(checked) =>
-                onUpdate({ required: Boolean(checked) })
-              }
-            />
-            <label
-              htmlFor="field-required"
-              className="cursor-pointer font-medium"
-            >
-              设为必填项
-            </label>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 rounded-md border bg-muted/20 px-3 py-2">
+              <Checkbox
+                id="field-required"
+                checked={selected.required}
+                onCheckedChange={(checked) =>
+                  onUpdate({ required: Boolean(checked) })
+                }
+              />
+              <label
+                htmlFor="field-required"
+                className="cursor-pointer font-medium"
+              >
+                设为必填项
+              </label>
+            </div>
+            <div className="flex items-center gap-2 rounded-md border bg-muted/20 px-3 py-2">
+              <Checkbox
+                id="field-readonly"
+                checked={Boolean(selected.readonly)}
+                onCheckedChange={(checked) =>
+                  onUpdate({ readonly: Boolean(checked) || undefined })
+                }
+              />
+              <label
+                htmlFor="field-readonly"
+                className="cursor-pointer font-medium"
+              >
+                设为只读（仅展示，不可修改）
+              </label>
+            </div>
+          </div>
+        )}
+
+        {!isLayout &&
+          selected.controlType !== 'attachment' &&
+          selected.controlType !== 'subtable' &&
+          selected.controlType !== 'user' &&
+          selected.controlType !== 'dept' && (
+            <div className="space-y-1.5">
+              <label className="font-medium text-foreground">默认值</label>
+              {selected.controlType === 'switch' ? (
+                <Select
+                  value={
+                    selected.defaultValue === true
+                      ? 'true'
+                      : selected.defaultValue === false
+                        ? 'false'
+                        : '__none__'
+                  }
+                  onValueChange={(v) =>
+                    onUpdate({
+                      defaultValue:
+                        v === '__none__' ? undefined : v === 'true',
+                    })
+                  }
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">无默认值</SelectItem>
+                    <SelectItem value="true">默认开启（是）</SelectItem>
+                    <SelectItem value="false">默认关闭（否）</SelectItem>
+                  </SelectContent>
+                </Select>
+              ) : selected.controlType === 'select' ? (
+                <Select
+                  value={
+                    typeof selected.defaultValue === 'string' &&
+                    selected.defaultValue
+                      ? selected.defaultValue
+                      : '__none__'
+                  }
+                  onValueChange={(v) =>
+                    onUpdate({
+                      defaultValue: v === '__none__' ? undefined : v,
+                    })
+                  }
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">无默认值</SelectItem>
+                    {selected.enumValues
+                      .filter((opt) => opt.trim())
+                      .map((opt) => (
+                        <SelectItem key={opt} value={opt}>
+                          {opt}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              ) : isNumeric ? (
+                <Input
+                  type="number"
+                  value={
+                    typeof selected.defaultValue === 'number'
+                      ? String(selected.defaultValue)
+                      : ''
+                  }
+                  onChange={(e) =>
+                    onUpdate({
+                      defaultValue:
+                        e.target.value === ''
+                          ? undefined
+                          : Number(e.target.value),
+                    })
+                  }
+                  placeholder="可选默认数值"
+                />
+              ) : (
+                <Input
+                  value={
+                    typeof selected.defaultValue === 'string'
+                      ? selected.defaultValue
+                      : ''
+                  }
+                  onChange={(e) =>
+                    onUpdate({
+                      defaultValue: e.target.value || undefined,
+                    })
+                  }
+                  placeholder="可选默认内容"
+                />
+              )}
+            </div>
+          )}
+
+        {selected.controlType === 'user' && (
+          <div className="space-y-2">
+            <Separator />
+            <div className="font-medium text-foreground">选人配置</div>
+            <div className="flex items-center gap-2 rounded-md border bg-muted/20 px-3 py-2">
+              <Checkbox
+                id="field-user-multi"
+                checked={Boolean(selected.multiple)}
+                onCheckedChange={(checked) =>
+                  onUpdate({ multiple: Boolean(checked) || undefined })
+                }
+              />
+              <label
+                htmlFor="field-user-multi"
+                className="cursor-pointer font-medium"
+              >
+                允许选择多人
+              </label>
+            </div>
+            <div className="flex items-center gap-2 rounded-md border bg-muted/20 px-3 py-2">
+              <Checkbox
+                id="field-user-default-self"
+                checked={Boolean(selected.defaultCurrentUser)}
+                onCheckedChange={(checked) =>
+                  onUpdate({ defaultCurrentUser: Boolean(checked) || undefined })
+                }
+              />
+              <label
+                htmlFor="field-user-default-self"
+                className="cursor-pointer font-medium"
+              >
+                默认选中当前发起人
+              </label>
+            </div>
+          </div>
+        )}
+
+        {selected.controlType === 'attachment' && (
+          <div className="space-y-2">
+            <Separator />
+            <div className="font-medium text-foreground">附件限制</div>
+            <div className="space-y-1.5">
+              <label className="text-muted-foreground">最多上传文件数</label>
+              <Input
+                type="number"
+                min={1}
+                max={20}
+                value={selected.maxItems ?? ''}
+                onChange={(e) =>
+                  onUpdate({
+                    maxItems:
+                      e.target.value === '' ? undefined : Number(e.target.value),
+                  })
+                }
+                placeholder="不限制"
+              />
+            </div>
           </div>
         )}
 
         {hasOptions && (
           <div className="space-y-2">
             <Separator />
+            <div className="space-y-1.5">
+              <div className="font-medium text-foreground">展示方式</div>
+              <Select
+                value={selected.displayStyle ?? 'dropdown'}
+                onValueChange={(v) =>
+                  onUpdate({
+                    displayStyle:
+                      v === 'dropdown'
+                        ? undefined
+                        : (v as 'radio' | 'checkboxes'),
+                  })
+                }
+              >
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="dropdown">下拉选择</SelectItem>
+                  {selected.controlType === 'select' ? (
+                    <SelectItem value="radio">平铺单选</SelectItem>
+                  ) : (
+                    <SelectItem value="checkboxes">平铺复选</SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
             <div className="font-medium text-foreground">选项列表</div>
             <div className="space-y-1.5">
               {selected.enumValues.map((opt, idx) => (
@@ -228,6 +441,43 @@ export function FieldInspector({
               />
             </div>
 
+            {selected.controlType === 'currency' && (
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center gap-2 rounded-md border bg-muted/20 px-3 py-2">
+                  <Checkbox
+                    id="field-currency-rmb"
+                    checked={selected.showUppercaseRmb !== false}
+                    onCheckedChange={(checked) =>
+                      onUpdate({ showUppercaseRmb: Boolean(checked) })
+                    }
+                  />
+                  <label
+                    htmlFor="field-currency-rmb"
+                    className="cursor-pointer font-medium"
+                  >
+                    显示人民币大写金额
+                  </label>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-muted-foreground">小数精度</label>
+                  <Select
+                    value={String(selected.decimalPlaces ?? 2)}
+                    onValueChange={(v) =>
+                      onUpdate({ decimalPlaces: Number(v) })
+                    }
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="2">保留 2 位小数</SelectItem>
+                      <SelectItem value="0">整数金额</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            )}
+
             <div className="space-y-1.5 pt-1">
               <label className="font-medium text-foreground">
                 自动计算公式（FEEL）
@@ -276,6 +526,60 @@ export function FieldInspector({
                 }
               />
             </div>
+
+            {isSingleLineText && (
+              <div className="space-y-1.5 pt-1">
+                <label className="text-muted-foreground">格式校验</label>
+                <Select
+                  value={currentTextFormat}
+                  onValueChange={(v) => {
+                    if (v === 'none') {
+                      onUpdate({ format: undefined, pattern: undefined });
+                    } else if (v === 'email') {
+                      onUpdate({ format: 'email', pattern: undefined });
+                    } else if (v === 'uri') {
+                      onUpdate({ format: 'uri', pattern: undefined });
+                    } else if (v === 'phone') {
+                      onUpdate({
+                        format: undefined,
+                        pattern: '^1[3-9]\\d{9}$',
+                      });
+                    } else if (v === 'idcard') {
+                      onUpdate({
+                        format: undefined,
+                        pattern: '(^\\d{15}$)|(^\\d{17}([0-9]|X)$)',
+                      });
+                    } else {
+                      onUpdate({
+                        format: undefined,
+                        pattern: selected.pattern || '^.*$',
+                      });
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">不限制格式</SelectItem>
+                    <SelectItem value="phone">中国大陆手机号</SelectItem>
+                    <SelectItem value="email">电子邮箱</SelectItem>
+                    <SelectItem value="uri">网址链接</SelectItem>
+                    <SelectItem value="idcard">身份证号</SelectItem>
+                    <SelectItem value="custom">自定义正则表达式</SelectItem>
+                  </SelectContent>
+                </Select>
+                {currentTextFormat === 'custom' && (
+                  <Input
+                    value={selected.pattern ?? ''}
+                    onChange={(e) =>
+                      onUpdate({ pattern: e.target.value || undefined })
+                    }
+                    placeholder="输入正则表达式，如 ^[A-Z0-9]+$"
+                  />
+                )}
+              </div>
+            )}
           </div>
         )}
 

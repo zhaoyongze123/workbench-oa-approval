@@ -16,7 +16,9 @@ import {
   Eye,
   GripVertical,
   PenLine,
+  Redo2,
   Trash2,
+  Undo2,
 } from 'lucide-react';
 import {
   OA_RJSF_FIELDS,
@@ -194,6 +196,10 @@ interface FormCanvasProps {
   onMove: (from: number, to: number) => void;
   onDuplicate: (index: number) => void;
   onDelete: (index: number) => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
 }
 
 export function FormCanvas({
@@ -205,6 +211,10 @@ export function FormCanvas({
   onMove,
   onDuplicate,
   onDelete,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
 }: FormCanvasProps) {
   const [mode, setMode] = useState<'design' | 'preview'>('design');
   const [previewData, setPreviewData] = useState<Record<string, unknown>>({});
@@ -227,6 +237,32 @@ export function FormCanvas({
     <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-muted/25">
       <div className="flex items-center justify-between border-b bg-background px-4 py-2.5">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          {onUndo && onRedo && (
+            <div className="flex items-center gap-1 pr-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1 px-2 text-xs"
+                disabled={!canUndo}
+                onClick={onUndo}
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+                撤销
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1 px-2 text-xs"
+                disabled={!canRedo}
+                onClick={onRedo}
+              >
+                <Redo2 className="h-3.5 w-3.5" />
+                重做
+              </Button>
+            </div>
+          )}
           <span>共 {controls.length} 个控件</span>
         </div>
         <div className="flex items-center gap-1 rounded-md border bg-muted/40 p-0.5">

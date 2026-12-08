@@ -48,9 +48,15 @@ function toChineseRmb(amount: number): string {
 }
 
 export function CurrencyWidget(props: WidgetProps) {
-  const { id, value, disabled, readonly, placeholder, onChange, onBlur } = props;
+  const { id, value, disabled, readonly, placeholder, options, onChange, onBlur } =
+    props;
+  const showUppercase = options?.showUppercaseRmb !== false;
+  const stepValue = options?.decimalPlaces === 0 ? '1' : '0.01';
   const numVal = typeof value === 'number' ? value : value ? Number(value) : undefined;
-  const rmbText = numVal !== undefined && !Number.isNaN(numVal) ? toChineseRmb(numVal) : '';
+  const rmbText =
+    showUppercase && numVal !== undefined && !Number.isNaN(numVal)
+      ? toChineseRmb(numVal)
+      : '';
 
   return (
     <div className="space-y-1">
@@ -61,7 +67,7 @@ export function CurrencyWidget(props: WidgetProps) {
         <Input
           id={id}
           type="number"
-          step="0.01"
+          step={stepValue}
           min={0}
           className="pl-7 tabular-nums"
           disabled={Boolean(disabled || readonly)}

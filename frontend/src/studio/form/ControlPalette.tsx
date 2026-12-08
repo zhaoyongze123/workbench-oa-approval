@@ -12,6 +12,7 @@ import {
   Paperclip,
   Plus,
   Table2,
+  ToggleLeft,
   Type,
   UserCheck,
   Users,
@@ -32,6 +33,7 @@ const CONTROL_ICONS: Record<OaControlType, typeof Type> = {
   currency: CircleDollarSign,
   select: ListChecks,
   multiselect: CheckSquare,
+  switch: ToggleLeft,
   date: Calendar,
   daterange: CalendarRange,
   user: UserCheck,
@@ -102,7 +104,9 @@ export function ControlPalette({ onAddControl }: ControlPaletteProps) {
 
       <div className="flex-1 space-y-5 overflow-y-auto p-3">
         {CATEGORIES.map((cat) => {
-          const items = CONTROL_CATALOG.filter((c) => c.category === cat);
+          const items = CONTROL_CATALOG.filter(
+            (c) => c.category === cat && !c.deprecated,
+          );
           return (
             <div key={cat} className="space-y-2">
               <div className="px-1 text-[11px] font-medium text-muted-foreground">

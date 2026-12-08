@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   closestCenter,
   DndContext,
@@ -40,12 +40,20 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
     parsed.controls[0]?.key ?? null,
   );
   const [activeDragLabel, setActiveDragLabel] = useState<string | null>(null);
+  const [past, setPast] = useState<
+    Array<{ formSchema: Record<string, unknown>; uiSchema: Record<string, unknown> }>
+  >([]);
+  const [future, setFuture] = useState<
+    Array<{ formSchema: Record<string, unknown>; uiSchema: Record<string, unknown> }>
+  >([]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
   );
 
   const commitControls = (nextControls: FormControlItem[], nextSelected?: string | null) => {
+    setPast((prev) => [...prev.slice(-29), { formSchema, uiSchema }]);
+    setFuture([]);
     const { formSchema: nextSchema, uiSchema: nextUi } = controlsToSchema(
       nextControls,
       parsed.rootExtras,
@@ -56,6 +64,49 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
       setSelectedKey(nextSelected);
     }
   };
+
+  const handleUndo = useCallback(() => {
+    if (past.length === 0) return;
+    const prev = past[past.length - 1];
+    setPast((p) => p.slice(0, -1));
+    setFuture((f) => [{ formSchema, uiSchema }, ...f.slice(0, 29)]);
+    onChange(prev);
+  }, [past, formSchema, uiSchema, onChange]);
+
+  const handleRedo = useCallback(() => {
+    if (future.length === 0) return;
+    const next = future[0];
+    setFuture((f) => f.slice(1));
+    setPast((p) => [...p.slice(-29), { formSchema, uiSchema }]);
+    onChange(next);
+  }, [future, formSchema, uiSchema, onChange]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndo, handleRedo]);
 
   const handleAddControl = (type: OaControlType, insertIndex?: number) => {
     const existingKeys = new Set(parsed.controls.map((c) => c.key));
@@ -180,6 +231,10 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
           onMove={handleMove}
           onDuplicate={handleDuplicate}
           onDelete={handleDelete}
+          canUndo={past.length > 0}
+          canRedo={future.length > 0}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
         />
         <FieldInspector
           selected={selectedItem}
