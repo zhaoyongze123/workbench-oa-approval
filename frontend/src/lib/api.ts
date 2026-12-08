@@ -150,6 +150,7 @@ export interface AdminTemplate {
   createdAt: string;
   updatedAt: string;
   myPendingTaskId?: string | null;
+  myPendingDueAt?: string | null;
 }
 
 export interface PreviewFlowStage {
@@ -174,6 +175,7 @@ export interface InstanceSummary {
   createdAt: string;
   updatedAt: string;
   myPendingTaskId?: string | null;
+  myPendingDueAt?: string | null;
 }
 
 export interface PreviewFlowStage {
@@ -764,6 +766,10 @@ export const api = {
     request<{ id: string; versionNo: number }>(
       `/api/templates/${templateId}/publish`,
       { method: 'POST' },
+    ),
+  getWorkbenchSummary: () =>
+    request<{ todo: number; done: number; initiated: number; cc: number }>(
+      '/api/approvals/summary',
     ),
   listInstances: (params: {
     scope?: string;

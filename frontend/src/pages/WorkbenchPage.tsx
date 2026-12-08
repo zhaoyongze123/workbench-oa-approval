@@ -58,6 +58,7 @@ export function WorkbenchPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedItems, setSelectedItems] = useState<Record<string, string>>({});
   const [batchConfirmOpen, setBatchConfirmOpen] = useState(false);
+  const [nowMs] = useState(() => Date.now());
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -72,9 +73,9 @@ export function WorkbenchPage() {
     queryFn: api.listTemplates,
   });
 
-  const todoCountQuery = useQuery({
-    queryKey: ['instances', 'todo-count'],
-    queryFn: () => api.listInstances({ scope: 'todo', limit: 1, offset: 0 }),
+  const summaryQuery = useQuery({
+    queryKey: ['instances', 'workbench-summary'],
+    queryFn: api.getWorkbenchSummary,
   });
 
   const listQuery = useQuery({
@@ -146,7 +147,6 @@ export function WorkbenchPage() {
   );
 
   const filteredRows = listQuery.data?.items ?? [];
-  const todoCount = todoCountQuery.data?.total ?? 0;
 
   const selectableTodoRows = useMemo(
     () =>
@@ -190,7 +190,28 @@ export function WorkbenchPage() {
       },
       {
         header: '状态',
-        cell: ({ row }) => <StatusBadge status={row.original.status} />,
+        cell: ({ row }) => {
+          const dueAt = row.original.myPendingDueAt;
+          const dueMs = dueAt ? new Date(dueAt).getTime() : null;
+          const isOverdue = dueMs !== null && dueMs < nowMs;
+          const isDueSoon =
+            dueMs !== null && !isOverdue && dueMs - nowMs <= 4 * 60 * 60 * 1000;
+          return (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StatusBadge status={row.original.status} />
+              {scope === 'todo' && isOverdue && (
+                <Badge variant="destructive" className="text-[10px]">
+                  已超时
+                </Badge>
+              )}
+              {scope === 'todo' && isDueSoon && (
+                <Badge variant="outline" className="text-[10px]">
+                  即将超时
+                </Badge>
+              )}
+            </div>
+          );
+        },
       },
       {
         header: '发起时间',
@@ -296,18 +317,38 @@ export function WorkbenchPage() {
           <TabsList>
             <TabsTrigger value="todo" className="gap-1.5">
               <span>待我审批</span>
-              {todoCount > 0 && (
+              {(summaryQuery.data?.todo ?? 0) > 0 && (
                 <Badge
                   variant="secondary"
                   className="h-4 min-w-4 px-1 text-[10px]"
                 >
-                  {todoCount}
+                  {summaryQuery.data?.todo}
                 </Badge>
               )}
             </TabsTrigger>
             <TabsTrigger value="done">我已审批</TabsTrigger>
-            <TabsTrigger value="initiated">我发起的</TabsTrigger>
-            <TabsTrigger value="cc" data-testid="tab-cc">抄送我的</TabsTrigger>
+            <TabsTrigger value="initiated" className="gap-1.5">
+              <span>我发起的</span>
+              {(summaryQuery.data?.initiated ?? 0) > 0 && (
+                <Badge
+                  variant="secondary"
+                  className="h-4 min-w-4 px-1 text-[10px]"
+                >
+                  {summaryQuery.data?.initiated}
+                </Badge>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="cc" data-testid="tab-cc" className="gap-1.5">
+              <span>抄送我的</span>
+              {(summaryQuery.data?.cc ?? 0) > 0 && (
+                <Badge
+                  variant="secondary"
+                  className="h-4 min-w-4 px-1 text-[10px]"
+                >
+                  {summaryQuery.data?.cc}
+                </Badge>
+              )}
+            </TabsTrigger>
             <TabsTrigger value="all">全部可见</TabsTrigger>
           </TabsList>
         </Tabs>

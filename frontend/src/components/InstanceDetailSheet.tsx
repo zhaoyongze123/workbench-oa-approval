@@ -737,6 +737,25 @@ export function InstanceDetailSheet({
               <div className="border-t bg-card/95 p-4 space-y-3">
                 {myPendingTask && (
                   <>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {['同意', '已核对，同意', '请补充材料后重新提交'].map(
+                        (preset) => (
+                          <Button
+                            key={preset}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-6 px-2 text-[11px]"
+                            onClick={() => {
+                              setDecisionComment(preset);
+                              if (actionError) setActionError(null);
+                            }}
+                          >
+                            {preset}
+                          </Button>
+                        ),
+                      )}
+                    </div>
                     <Textarea
                       rows={2}
                       placeholder="填写审批意见（驳回时必填）"
