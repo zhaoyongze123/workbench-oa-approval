@@ -23,7 +23,7 @@ import { buildStageTitleMap, formatStageTitle } from '@/lib/stage-formatter';
 import { cn } from '@/lib/utils';
 import {
   applyFormulasAndLinkage,
-  buildVisibleSchemaAndUi,
+  buildRuntimeSchemaAndUi,
 } from '@/studio/form/linkage-engine';
 
 interface FlowRulePreview {
@@ -113,33 +113,11 @@ export function NewApprovalPage() {
     if (!activeTemplate) {
       return { visibleSchema: {}, visibleUiSchema: {} };
     }
-    const { hiddenKeys } = applyFormulasAndLinkage(
+    return buildRuntimeSchemaAndUi(
       activeTemplate.formSchema,
+      activeTemplate.uiSchema ?? {},
       formData,
     );
-    const { visibleSchema: vs, visibleUiSchema: vuis } =
-      buildVisibleSchemaAndUi(
-        activeTemplate.formSchema,
-        activeTemplate.uiSchema ?? {},
-        hiddenKeys,
-      );
-    const props = (vs.properties ?? {}) as Record<
-      string,
-      { enum?: unknown[]; title?: string }
-    >;
-    const enrichedUi: Record<string, unknown> = { ...vuis };
-    for (const [k, def] of Object.entries(props)) {
-      if (Array.isArray(def?.enum)) {
-        const curUi = (enrichedUi[k] ?? {}) as Record<string, unknown>;
-        if (!curUi['ui:placeholder']) {
-          enrichedUi[k] = {
-            ...curUi,
-            'ui:placeholder': `请选择${def.title ?? ''}`,
-          };
-        }
-      }
-    }
-    return { visibleSchema: vs, visibleUiSchema: enrichedUi };
   }, [activeTemplate, formData]);
 
   const flowEntries = useMemo(

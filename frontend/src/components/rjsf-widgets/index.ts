@@ -5,6 +5,7 @@ import { CurrencyWidget } from './CurrencyWidget';
 import { DateRangeWidget } from './DateRangeWidget';
 import { DeptPickerWidget } from './DeptPickerWidget';
 import { DividerField, NoteField } from './DisplayFields';
+import { GridObjectFieldTemplate } from './GridObjectFieldTemplate';
 import { SubTableArrayTemplate } from './SubTableArrayTemplate';
 import { UserPickerWidget } from './UserPickerWidget';
 
@@ -25,4 +26,5 @@ export const OA_RJSF_FIELDS: RegistryFieldsType = {
 
 export const OA_RJSF_TEMPLATES: Partial<TemplatesType> = {
   ArrayFieldTemplate: SubTableArrayTemplate,
+  ObjectFieldTemplate: GridObjectFieldTemplate,
 };

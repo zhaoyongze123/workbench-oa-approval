@@ -223,4 +223,39 @@ describe('Form Studio Control Catalog & Linkage Round-Trip', () => {
     });
     expect(res.nextData[total.key]).toBe(2070.5);
   });
+
+  it('round-trips colSpan and evaluates multi-condition AND/OR require/readonly linkage', () => {
+    const amount = createControlItem('currency', new Set());
+    amount.colSpan = 6;
+    const type = createControlItem('select', new Set([amount.key]));
+    type.colSpan = 6;
+    const invoice = createControlItem('attachment', new Set([amount.key, type.key]));
+    invoice.linkage = {
+      whenField: amount.key,
+      op: 'gt',
+      value: '5000',
+      action: 'require',
+      match: 'all',
+      conditions: [
+        { whenField: amount.key, op: 'gt', value: '5000' },
+        { whenField: type.key, op: 'eq', value: '选项一' },
+      ],
+    };
+
+    const { formSchema, uiSchema } = controlsToSchema([amount, type, invoice]);
+    const parsed = schemaToControls(formSchema, uiSchema);
+    expect(parsed.controls[0]?.colSpan).toBe(6);
+
+    const notMatched = applyFormulasAndLinkage(formSchema, {
+      [amount.key]: 6000,
+      [type.key]: '选项二',
+    });
+    expect(notMatched.dynamicRequiredKeys.has(invoice.key)).toBe(false);
+
+    const matched = applyFormulasAndLinkage(formSchema, {
+      [amount.key]: 6000,
+      [type.key]: '选项一',
+    });
+    expect(matched.dynamicRequiredKeys.has(invoice.key)).toBe(true);
+  });
 });

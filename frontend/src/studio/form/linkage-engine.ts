@@ -1,34 +1,43 @@
 import { evaluate } from '@bpmn-io/feelin';
-import type { OaLinkageRule } from './control-catalog';
+import type { OaLinkageCondition, OaLinkageRule } from './control-catalog';
 
-function evalLinkageRule(
+function evalCondition(
+  cond: OaLinkageCondition,
+  data: Record<string, unknown>,
+): boolean {
+  const rawVal = data[cond.whenField];
+  const strVal = rawVal === undefined || rawVal === null ? '' : String(rawVal);
+  const target = cond.value ?? '';
+
+  switch (cond.op) {
+    case 'eq':
+      return strVal === target;
+    case 'neq':
+      return strVal !== target;
+    case 'gt':
+      return Number(rawVal) > Number(target);
+    case 'lt':
+      return Number(rawVal) < Number(target);
+    case 'contains':
+      return strVal.includes(target);
+  }
+}
+
+function evalLinkageConditions(
   rule: OaLinkageRule,
   data: Record<string, unknown>,
 ): boolean {
-  const rawVal = data[rule.whenField];
-  const strVal = rawVal === undefined || rawVal === null ? '' : String(rawVal);
-  const target = rule.value ?? '';
-
-  let matched = false;
-  switch (rule.op) {
-    case 'eq':
-      matched = strVal === target;
-      break;
-    case 'neq':
-      matched = strVal !== target;
-      break;
-    case 'gt':
-      matched = Number(rawVal) > Number(target);
-      break;
-    case 'lt':
-      matched = Number(rawVal) < Number(target);
-      break;
-    case 'contains':
-      matched = strVal.includes(target);
-      break;
+  const conditions =
+    rule.conditions && rule.conditions.length > 0
+      ? rule.conditions.filter((c) => c.whenField)
+      : rule.whenField
+        ? [{ whenField: rule.whenField, op: rule.op, value: rule.value }]
+        : [];
+  if (conditions.length === 0) return false;
+  if (rule.match === 'any') {
+    return conditions.some((c) => evalCondition(c, data));
   }
-
-  return rule.action === 'show' ? matched : !matched;
+  return conditions.every((c) => evalCondition(c, data));
 }
 
 export function preprocessSubtableFormulas(
@@ -72,6 +81,8 @@ export function applyFormulasAndLinkage(
 ): {
   nextData: Record<string, unknown>;
   hiddenKeys: Set<string>;
+  dynamicRequiredKeys: Set<string>;
+  dynamicReadonlyKeys: Set<string>;
 } {
   const xOa = (formSchema['x-oa'] ?? {}) as Record<string, unknown>;
   const formulasRaw = xOa.formulas;
@@ -121,30 +132,45 @@ export function applyFormulasAndLinkage(
   }
 
   const hiddenKeys = new Set<string>();
+  const dynamicRequiredKeys = new Set<string>();
+  const dynamicReadonlyKeys = new Set<string>();
+
   for (const [fieldKey, rule] of Object.entries(linkage)) {
-    if (!rule || !rule.whenField) continue;
-    const visible = evalLinkageRule(rule, nextData);
-    if (!visible) {
-      hiddenKeys.add(fieldKey);
+    if (!rule) continue;
+    const hasRef =
+      Boolean(rule.whenField) ||
+      Boolean(rule.conditions?.some((c) => c.whenField));
+    if (!hasRef) continue;
+
+    const matched = evalLinkageConditions(rule, nextData);
+    if (rule.action === 'show') {
+      if (!matched) hiddenKeys.add(fieldKey);
+    } else if (rule.action === 'hide') {
+      if (matched) hiddenKeys.add(fieldKey);
+    } else if (rule.action === 'require') {
+      if (matched) dynamicRequiredKeys.add(fieldKey);
+    } else if (rule.action === 'readonly') {
+      if (matched) dynamicReadonlyKeys.add(fieldKey);
     }
   }
 
-  return { nextData, hiddenKeys };
+  return { nextData, hiddenKeys, dynamicRequiredKeys, dynamicReadonlyKeys };
 }
 
 export function buildVisibleSchemaAndUi(
   formSchema: Record<string, unknown>,
   uiSchema: Record<string, unknown>,
   hiddenKeys: Set<string>,
+  dynamicRequiredKeys: Set<string> = new Set(),
+  dynamicReadonlyKeys: Set<string> = new Set(),
 ): {
   visibleSchema: Record<string, unknown>;
   visibleUiSchema: Record<string, unknown>;
 } {
-  if (hiddenKeys.size === 0) {
-    return { visibleSchema: formSchema, visibleUiSchema: uiSchema };
-  }
-
-  const origProps = (formSchema.properties ?? {}) as Record<string, unknown>;
+  const origProps = (formSchema.properties ?? {}) as Record<
+    string,
+    { enum?: unknown[]; title?: string }
+  >;
   const nextProps: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(origProps)) {
     if (!hiddenKeys.has(k)) {
@@ -155,6 +181,9 @@ export function buildVisibleSchemaAndUi(
   const origRequired = Array.isArray(formSchema.required)
     ? formSchema.required.filter((x): x is string => typeof x === 'string')
     : [];
+  const mergedRequired = Array.from(
+    new Set([...origRequired, ...dynamicRequiredKeys]),
+  ).filter((k) => !hiddenKeys.has(k));
 
   const nextUi: Record<string, unknown> = { ...uiSchema };
   if (Array.isArray(uiSchema['ui:order'])) {
@@ -163,12 +192,43 @@ export function buildVisibleSchemaAndUi(
     );
   }
 
+  for (const [k, def] of Object.entries(origProps)) {
+    if (hiddenKeys.has(k)) continue;
+    const curUi = ((nextUi[k] ?? {}) as Record<string, unknown>) || {};
+    const updates: Record<string, unknown> = {};
+    if (Array.isArray(def?.enum) && !curUi['ui:placeholder']) {
+      updates['ui:placeholder'] = `请选择${def.title ?? ''}`;
+    }
+    if (dynamicReadonlyKeys.has(k)) {
+      updates['ui:readonly'] = true;
+    }
+    if (Object.keys(updates).length > 0) {
+      nextUi[k] = { ...curUi, ...updates };
+    }
+  }
+
   return {
     visibleSchema: {
       ...formSchema,
       properties: nextProps,
-      required: origRequired.filter((k) => !hiddenKeys.has(k)),
+      required: mergedRequired,
     },
     visibleUiSchema: nextUi,
   };
+}
+
+export function buildRuntimeSchemaAndUi(
+  formSchema: Record<string, unknown>,
+  uiSchema: Record<string, unknown>,
+  formData: Record<string, unknown>,
+) {
+  const { hiddenKeys, dynamicRequiredKeys, dynamicReadonlyKeys } =
+    applyFormulasAndLinkage(formSchema, formData);
+  return buildVisibleSchemaAndUi(
+    formSchema,
+    uiSchema,
+    hiddenKeys,
+    dynamicRequiredKeys,
+    dynamicReadonlyKeys,
+  );
 }

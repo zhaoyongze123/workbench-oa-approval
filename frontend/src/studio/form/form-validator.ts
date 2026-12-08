@@ -125,12 +125,20 @@ export function validateFormDesign(
       });
     }
 
-    if (item.linkage?.whenField && !allKeys.has(item.linkage.whenField)) {
-      issues.push({
-        fieldKey: key,
-        fieldTitle: label,
-        message: `「${label}」的显隐联动引用了不存在的字段。`,
-      });
+    if (item.linkage) {
+      const refs =
+        item.linkage.conditions && item.linkage.conditions.length > 0
+          ? item.linkage.conditions.map((c) => c.whenField).filter(Boolean)
+          : item.linkage.whenField
+            ? [item.linkage.whenField]
+            : [];
+      if (refs.some((r) => !allKeys.has(r))) {
+        issues.push({
+          fieldKey: key,
+          fieldTitle: label,
+          message: `「${label}」的动态联动引用了不存在的字段。`,
+        });
+      }
     }
   }
 
