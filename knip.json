@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["src/main.ts", "scripts/*.mjs"],
+  "entry": ["src/main.ts", "scripts/*.mjs", "src/shared/form-rules/index.ts"],
   "project": ["src/**/*.ts", "test/**/*.ts", "e2e/**/*.ts", "scripts/*.mjs"],
   "ignoreDependencies": ["express"]
 }

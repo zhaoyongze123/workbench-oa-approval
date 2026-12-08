@@ -1,5 +1,6 @@
 import { evaluate } from '@bpmn-io/feelin';
-import type { FormControlItem } from './control-catalog';
+import { analyzeFormRules } from '../../../../src/shared/form-rules/index.js';
+import { controlsToSchema, type FormControlItem } from './control-catalog';
 import { preprocessSubtableFormulas } from './linkage-engine';
 
 export interface FormValidationIssue {
@@ -140,6 +141,20 @@ export function validateFormDesign(
         });
       }
     }
+  }
+
+  const { formSchema } = controlsToSchema(controls);
+  const analysis = analyzeFormRules(formSchema);
+  for (const ref of analysis.missingRefs) {
+    issues.push({
+      fieldKey: ref.fieldKey,
+      message: `规则「${ref.ruleName}」引用了不存在的字段「${ref.fieldKey}」。`,
+    });
+  }
+  for (const cycle of analysis.cycles) {
+    issues.push({
+      message: `表单公式或联动规则存在循环依赖：${cycle.join(' → ')}`,
+    });
   }
 
   return issues;

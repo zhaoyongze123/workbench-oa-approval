@@ -17,6 +17,7 @@ import {
   userGroupMembers,
   users,
 } from '../db/schema.js';
+import { analyzeFormRules } from '../shared/form-rules/index.js';
 import { assertSafeBpmnXml } from '../workflow/bpmn-workflow.adapter.js';
 import {
   type CompiledStageRule,
@@ -201,6 +202,18 @@ export class TemplateService {
       unknown
     >;
     this.validateFormSchema(formSchema);
+    const ruleAnalysis = analyzeFormRules(formSchema);
+    if (ruleAnalysis.missingRefs.length > 0) {
+      const first = ruleAnalysis.missingRefs[0];
+      throw new BadRequestException(
+        `动态规则「${first.ruleName}」引用了不存在的字段「${first.fieldKey}」`,
+      );
+    }
+    if (ruleAnalysis.cycles.length > 0) {
+      throw new BadRequestException(
+        `表单公式或联动规则存在循环依赖：${ruleAnalysis.cycles[0].join(' → ')}`,
+      );
+    }
 
     const rawDraftFlow = JSON.parse(tpl.draftFlowConfigJson) as Record<
       string,
