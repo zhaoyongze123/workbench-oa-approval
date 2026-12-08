@@ -16,6 +16,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
+import { FileAttachmentList } from '@/components/files/FileAttachmentList';
 import {
   OA_RJSF_FIELDS,
   OA_RJSF_TEMPLATES,
@@ -475,18 +476,8 @@ export function InstanceDetailSheet({
                             <span>{fieldLabelMap.get(k) ?? k}</span>
                           </div>
                           {isAttachmentList(v) ? (
-                            <div className="flex flex-wrap gap-1.5">
-                              {v.map((file) => (
-                                <a
-                                  key={file.id}
-                                  href={`/api/attachments/${file.id}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 rounded border bg-background px-2 py-0.5 text-xs font-medium text-primary hover:underline"
-                                >
-                                  {file.name}
-                                </a>
-                              ))}
+                            <div className="col-span-2">
+                              <FileAttachmentList files={v} />
                             </div>
                           ) : subtable ? (
                             <div className="overflow-x-auto rounded-md border bg-background">
