@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const SCREENSHOT_DIR =
   process.env.E2E_PME1_SCREENSHOT_DIR ||
-  '/Users/mac/.gemini/antigravity/brain/30de5ba6-965a-4150-99ea-775748ac51a5/screenshots/pme1';
+  path.join(process.cwd(), 'test-results', 'screenshots', 'pme1');
 
 async function switchDevUser(page: Page, optionPattern: RegExp) {
   await page.getByTestId('dev-user-switch').click();
