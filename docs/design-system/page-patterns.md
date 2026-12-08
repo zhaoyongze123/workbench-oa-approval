@@ -2,10 +2,12 @@
 
 ## 1. Global Shell & Dual Page Layouts (`AppShell`)
 - Outer shell locks to exact viewport height: `flex h-dvh overflow-hidden bg-background text-foreground`.
-- Left collapsible sidebar (`240px` expanded / `64px` collapsed on desktop) with `shrink-0 overflow-hidden` and internal `<nav className="min-h-0 flex-1 overflow-y-auto">`.
+- Left collapsible sidebar (`240px` expanded / `64px` collapsed on desktop) with `shrink-0 overflow-hidden`, grouped into **日常办公** (`审批工作台`, `发起审批`, `站内信`) and **管理后台** (`模板管理`, `用户管理`, `统计分析`, `权限管理`, `系统设置`).
+- **Single Primary CTA Rule**: Do not repeat the same primary CTA (`发起审批`) across sidebar, topbar, and page header simultaneously.
 - Right column (`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden`) contains a fixed `h-14 shrink-0` header and one of two layout modes:
   1. **Content Layout (`data-layout="content"`)** — Used by list, form-submission, inbox, analytics, and admin pages (`/`, `/new`, `/notifications`, `/templates`, `/admin/*`):
      - `<main data-layout="content" className="min-h-0 flex-1 overflow-y-auto">` wraps `<div className="mx-auto max-w-6xl p-6"><Outlet /></div>`.
+     - **Single Padding Ownership**: `AppShell` owns `mx-auto max-w-6xl p-6`; child pages MUST NOT add another outer `mx-auto max-w-6xl p-6` wrapper.
      - Normal single vertical scroll inside `<main>`; never clipped or locked.
   2. **Workspace Layout (`data-layout="workspace"`)** — Used by full-bleed editors (`/templates/:id/studio` Form Studio & Workflow Studio):
      - `<main data-layout="workspace" className="flex min-h-0 flex-1 flex-col overflow-hidden"><Outlet /></main>`.
@@ -14,19 +16,21 @@
      - **Prohibited**: `h-[calc(100vh-...)]` double-subtraction, `min-h-[640px]` forcing viewport overflow, hiding scrollbars via CSS, or disabling scroll on Content Layout pages.
 
 ## 2. List + Filter + Detail Drawer (`WorkbenchPage`)
-- Top filter toolbar: scope tabs (`待我审批` / `我发起的` / `我已处理` / `全部`), server-side search `Input`, status `Select`, and primary `发起审批` CTA.
-- Main content: `TanStack Table` wrapped in `shadcn/ui` `Table` with skeleton loading state and empty state.
+- Top filter toolbar: scope tabs (`待我审批` / `我已审批` / `我发起的` / `全部可见`), server-side search `Input`, status `Select`.
+- Main content: `TanStack Table` wrapped in `shadcn/ui` `Table` with skeleton loading state and `EmptyState` with CTA.
 - Row click opens `InstanceDetailSheet` on the right without losing list scroll or filter state.
 
-## 3. Multi-Tab Configuration Workbench (`TemplatesPage`)
-- Compact template selector list on the left + 4-tab editor on the right (`基本信息`, `表单设计`, `流程设计`, `版本历史`).
-- **表单设计**: 3-panel Form Builder (field palette / canvas / property inspector) with lossless JSON Schema mode toggle.
-- **流程设计**: Vertical visual flow designer with stage cards, approver rule selector (`指定成员` / `直属主管` / `按角色`), countersign/or-sign mode, and structured condition builder (raw FEEL behind advanced toggle).
-- Explicit header action bar: `保存草稿` (isolated draft) and `发布版本` (CAS `lock_version` protected).
+## 3. Multi-Tab Configuration Workbench (`TemplateStudioPage`)
+- Header action bar: `返回` (with dirty-state guard), template title + metadata badges, 4-tab switcher (`表单设计`, `流程设计`, `高级设置`, `版本历史`), `保存草稿`, and `发布版本` (with `ConfirmDialog`).
+- **表单设计**: 3-panel Form Builder (field palette / canvas / property inspector); technical keys and raw JSON Schema stay behind an explicit advanced/developer toggle.
+- **流程设计**: FlowGram Fixed Layout visual flow designer with stage cards, approver rule selector, countersign/or-sign mode, and structured condition builder (raw FEEL behind advanced toggle).
 
 ## 4. Dynamic Form Submission (`NewApprovalPage`)
-- Template `Select` + `@rjsf/shadcn` form rendered from the published template's JSON Schema.
+- Left template gallery (no internal version tags or raw codes) + right `@rjsf/shadcn` form rendered from the published template's JSON Schema + human-readable flow preview.
 - Preserves `idempotencyKey` across validation/network retries until submission succeeds or template changes.
 
-## 5. Notifications Inbox (`NotificationsPage`)
-- Clean list of in-app notifications with unread indicator, timestamp, and mark-as-read action.
+## 5. Admin Governance Pages (`/templates`, `/admin/*`)
+- Protected by route-level admin capability check (`AccessDeniedState` for unauthorized members).
+- Short/medium config flows (`新建模板`, `新建/编辑用户组`, `配置发起权限`, `停用用户处置`) MUST use `FormDialog` + `MemberGroupPicker` (never narrow `Sheet` + raw checkboxes).
+- Destructive actions (`删除用户组`, `批量停用`) MUST use `ConfirmDialog`.
+- Audit tables MUST use `audit-formatter.ts` instead of raw backend action strings or JSON.
