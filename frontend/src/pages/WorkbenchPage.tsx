@@ -10,6 +10,7 @@ import { Plus, RefreshCw, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { InstanceDetailSheet } from '@/components/InstanceDetailSheet';
 import { StatusBadge } from '@/components/StatusBadge';
+import { EmptyState } from '@/components/composite/EmptyState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,6 +32,7 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, type DirectoryUser, type InstanceSummary } from '@/lib/api';
+import { buildStageTitleMap, formatStageTitle } from '@/lib/stage-formatter';
 
 const PAGE_SIZE = 10;
 
@@ -91,6 +93,10 @@ export function WorkbenchPage() {
       new Map((templatesQuery.data?.templates ?? []).map((t) => [t.id, t.name])),
     [templatesQuery.data],
   );
+  const stageTitleMap = useMemo(
+    () => buildStageTitleMap(templatesQuery.data?.templates ?? []),
+    [templatesQuery.data],
+  );
 
   const filteredRows = listQuery.data?.items ?? [];
   const todoCount = todoCountQuery.data?.total ?? 0;
@@ -121,7 +127,7 @@ export function WorkbenchPage() {
       },
       {
         header: '当前环节',
-        accessorFn: (row) => row.currentStageId ?? '—',
+        accessorFn: (row) => formatStageTitle(row.currentStageId, stageTitleMap),
       },
       {
         header: '状态',
@@ -137,7 +143,7 @@ export function WorkbenchPage() {
         ),
       },
     ],
-    [tplMap, userMap],
+    [tplMap, userMap, stageTitleMap],
   );
 
   const table = useReactTable({
@@ -276,11 +282,18 @@ export function WorkbenchPage() {
               ))
             ) : table.getRowModel().rows.length === 0 ? (
               <TableRow>
-                <TableCell
-                  colSpan={columns.length}
-                  className="py-10 text-center text-muted-foreground"
-                >
-                  {EMPTY_SCOPE_MESSAGES[scope] ?? '暂无审批记录'}
+                <TableCell colSpan={columns.length} className="p-0">
+                  <EmptyState
+                    title={EMPTY_SCOPE_MESSAGES[scope] ?? '暂无审批记录'}
+                    description="你可以发起新的审批申请，或切换其他视图查看历史记录。"
+                    action={
+                      scope === 'todo' || scope === 'initiated' ? (
+                        <Button asChild size="sm">
+                          <Link to="/new">去发起审批</Link>
+                        </Button>
+                      ) : undefined
+                    }
+                  />
                 </TableCell>
               </TableRow>
             ) : (

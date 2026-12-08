@@ -7,6 +7,7 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,7 @@ import {
 } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import { api, type DirectoryUser } from '@/lib/api';
+import { buildStageTitleMap, formatStageTitle } from '@/lib/stage-formatter';
 
 interface InstanceDetailSheetProps {
   instanceId: string | null;
@@ -52,8 +54,20 @@ function isAttachmentList(
 
 function formatFieldValue(val: unknown): string {
   if (typeof val === 'boolean') return val ? '是' : '否';
-  if (val === null || val === undefined) return '—';
-  if (typeof val === 'object') return JSON.stringify(val);
+  if (val === null || val === undefined || val === '') return '—';
+  if (Array.isArray(val)) {
+    if (val.length === 0) return '—';
+    if (val.every((item) => typeof item !== 'object' || item === null)) {
+      return val.join('、');
+    }
+    return `共 ${val.length} 条明细`;
+  }
+  if (typeof val === 'object') {
+    const entries = Object.entries(val as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined && v !== null && v !== '')
+      .map(([, v]) => String(v));
+    return entries.length > 0 ? entries.join(' · ') : '—';
+  }
   return String(val);
 }
 
@@ -94,6 +108,11 @@ export function InstanceDetailSheet({
   const userName = (id: string) => userMap.get(id)?.displayName ?? id;
 
   const detail = detailQuery.data;
+
+  const stageTitleMap = useMemo(
+    () => buildStageTitleMap(templatesQuery.data?.templates ?? []),
+    [templatesQuery.data],
+  );
 
   const fieldLabelMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -136,16 +155,18 @@ export function InstanceDetailSheet({
         formDataPatch: hasPatch ? editedFields : undefined,
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (_, decision) => {
       setDecisionComment('');
       setEditedFields({});
       setConfirmAction(null);
       setActionError(null);
+      toast.success(decision === 'approved' ? '审批已处理' : '已驳回申请');
       await invalidateAll();
     },
     onError: (err) => {
       setConfirmAction(null);
       setActionError(`审批处理失败：${err.message}`);
+      toast.error(`审批处理失败：${err.message}`);
     },
   });
 
@@ -170,9 +191,13 @@ export function InstanceDetailSheet({
       setTransferTarget('');
       setDecisionComment('');
       setActionError(null);
+      toast.success('已转交审批任务');
       await invalidateAll();
     },
-    onError: (err) => setActionError(`转交失败：${err.message}`),
+    onError: (err) => {
+      setActionError(`转交失败：${err.message}`);
+      toast.error(`转交失败：${err.message}`);
+    },
   });
 
   const withdrawMutation = useMutation({
@@ -180,11 +205,13 @@ export function InstanceDetailSheet({
     onSuccess: async () => {
       setConfirmAction(null);
       setActionError(null);
+      toast.success('已撤回审批申请');
       await invalidateAll();
     },
     onError: (err) => {
       setConfirmAction(null);
       setActionError(`撤回失败：${err.message}`);
+      toast.error(`撤回失败：${err.message}`);
     },
   });
 
@@ -193,9 +220,13 @@ export function InstanceDetailSheet({
     onSuccess: async () => {
       setCommentText('');
       setActionError(null);
+      toast.success('评论已发送');
       await invalidateAll();
     },
-    onError: (err) => setActionError(`发送评论失败：${err.message}`),
+    onError: (err) => {
+      setActionError(`发送评论失败：${err.message}`);
+      toast.error(`发送评论失败：${err.message}`);
+    },
   });
 
   const currentUserId = meQuery.data?.user.localUserId;
@@ -231,8 +262,7 @@ export function InstanceDetailSheet({
           </div>
           {detail && (
             <p className="text-xs text-muted-foreground">
-              单号：{detail.instance.id.slice(0, 8)} · 发起人：
-              {userName(detail.instance.requesterId)} ·{' '}
+              发起人：{userName(detail.instance.requesterId)} ·{' '}
               {new Date(detail.instance.createdAt).toLocaleString('zh-CN')}
             </p>
           )}
@@ -366,7 +396,7 @@ export function InstanceDetailSheet({
                                 </Badge>
                               )}
                               <span className="text-xs font-normal text-muted-foreground">
-                                {t.stageId}
+                                {formatStageTitle(t.stageId, stageTitleMap)}
                               </span>
                             </div>
                             {t.transferredFrom && (
