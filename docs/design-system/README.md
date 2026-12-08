@@ -28,3 +28,4 @@ When visual, interaction, or product questions arise, resolve in this exact orde
   - Hardcoded colors (`#hex`, `rgb(...)`, `rgba(...)`) and `border-black`
   - Layout anti-patterns (`h-[calc(100vh-...)]`, `min-h-[640px]`)
 - `frontend/.storybook/` provides isolated Storybook stories and `npm run build-storybook` verification for all L3 composite components.
+- `docs/design-system/product-maturity-engineering.md` defines **Product Maturity Engineering** (module-level maturity matrix, 7-dimension product review criteria, and PME-1 → PME-4 roadmap).

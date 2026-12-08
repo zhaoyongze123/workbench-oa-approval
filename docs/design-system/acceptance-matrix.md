@@ -9,4 +9,5 @@
 | **Theme Compatibility** | Light (`:root`) & Dark (`.dark`) toggle | All text, inputs, badges, and borders maintain legible contrast |
 | **Real E2E Flow** | `npx playwright test` | Submit, approve/reject, template draft/publish, notifications pass with 0 console/page errors |
 | **Mixed-Size Grid & DnD Regression** | `e2e/form-studio-layout-dnd.spec.ts` + video/screenshots | Zero card overlap, single-line long title truncation, no `scale` transform during drag, container-width `< 512px` stacks to 1 col, undo/redo restores layout & order |
+| **Form Rules E2E & Backend Consistency** | `e2e/form-rules-end-to-end.spec.ts` + `test/form-rules-engine.spec.ts` | No-code condition builder -> preview -> publish -> submit with hidden required field succeeds on backend; stage permissions cannot be bypassed |
 | **Keyboard & A11y** | Keyboard drag (`KeyboardSensor`) + `aria-label` + `focus-within` | Icon buttons labeled, floating toolbars keyboard-reachable, sortable handles support Space/Arrow sorting |
