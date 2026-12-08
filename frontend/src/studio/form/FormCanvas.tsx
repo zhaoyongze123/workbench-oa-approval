@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import {
   SortableContext,
+  rectSortingStrategy,
   useSortable,
-  verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import Form from '@rjsf/shadcn';
@@ -15,11 +15,14 @@ import {
   Copy,
   Eye,
   GripVertical,
+  Monitor,
   PenLine,
   Redo2,
+  Smartphone,
   Trash2,
   Undo2,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   OA_RJSF_FIELDS,
   OA_RJSF_TEMPLATES,
@@ -35,7 +38,7 @@ import {
 } from './control-catalog';
 import {
   applyFormulasAndLinkage,
-  buildVisibleSchemaAndUi,
+  buildRuntimeSchemaAndUi,
 } from './linkage-engine';
 
 interface SortableFieldCardProps {
@@ -87,6 +90,7 @@ function SortableFieldCard({
       onClick={onSelect}
       className={cn(
         'group relative rounded-lg border bg-card p-3.5 transition-all',
+        item.colSpan === 6 ? 'col-span-12 md:col-span-6' : 'col-span-12',
         selected
           ? 'border-primary ring-2 ring-primary/15'
           : 'border-border hover:border-primary/40',
@@ -105,23 +109,42 @@ function SortableFieldCard({
             <GripVertical className="h-4 w-4" />
           </button>
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="truncate text-sm font-medium text-foreground">
                 {item.title}
               </span>
               {item.required && (
                 <span className="text-xs font-semibold text-destructive">*</span>
               )}
-              <Badge variant="secondary" className="text-[10px] font-normal">
+              <Badge
+                variant="secondary"
+                className="shrink-0 whitespace-nowrap text-[10px] font-normal"
+              >
                 {metaLabel}
               </Badge>
+              {item.colSpan === 6 && (
+                <Badge
+                  variant="outline"
+                  className="shrink-0 whitespace-nowrap text-[10px] font-normal"
+                >
+                  半行
+                </Badge>
+              )}
               {item.formula && (
-                <Badge variant="outline" className="text-[10px] font-normal">
+                <Badge
+                  variant="outline"
+                  className="shrink-0 whitespace-nowrap text-[10px] font-normal"
+                >
                   公式
                 </Badge>
               )}
-              {item.linkage?.whenField && (
-                <Badge variant="outline" className="text-[10px] font-normal">
+              {(item.linkage?.whenField ||
+                (item.linkage?.conditions &&
+                  item.linkage.conditions.length > 0)) && (
+                <Badge
+                  variant="outline"
+                  className="shrink-0 whitespace-nowrap text-[10px] font-normal"
+                >
                   联动
                 </Badge>
               )}
@@ -217,6 +240,9 @@ export function FormCanvas({
   onRedo,
 }: FormCanvasProps) {
   const [mode, setMode] = useState<'design' | 'preview'>('design');
+  const [previewViewport, setPreviewViewport] = useState<'desktop' | 'mobile'>(
+    'desktop',
+  );
   const [previewData, setPreviewData] = useState<Record<string, unknown>>({});
 
   const { setNodeRef, isOver } = useDroppable({
@@ -228,10 +254,10 @@ export function FormCanvas({
     [controls, rootExtras, rootUiExtras],
   );
 
-  const { visibleSchema, visibleUiSchema } = useMemo(() => {
-    const { hiddenKeys } = applyFormulasAndLinkage(formSchema, previewData);
-    return buildVisibleSchemaAndUi(formSchema, uiSchema, hiddenKeys);
-  }, [formSchema, uiSchema, previewData]);
+  const { visibleSchema, visibleUiSchema } = useMemo(
+    () => buildRuntimeSchemaAndUi(formSchema, uiSchema, previewData),
+    [formSchema, uiSchema, previewData],
+  );
 
   return (
     <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-muted/25">
@@ -265,37 +291,70 @@ export function FormCanvas({
           )}
           <span>共 {controls.length} 个控件</span>
         </div>
-        <div className="flex items-center gap-1 rounded-md border bg-muted/40 p-0.5">
-          <Button
-            type="button"
-            variant={mode === 'design' ? 'secondary' : 'ghost'}
-            size="sm"
-            className="h-7 gap-1.5 px-2.5 text-xs"
-            onClick={() => setMode('design')}
-          >
-            <PenLine className="h-3.5 w-3.5" />
-            设计画布
-          </Button>
-          <Button
-            type="button"
-            variant={mode === 'preview' ? 'secondary' : 'ghost'}
-            size="sm"
-            className="h-7 gap-1.5 px-2.5 text-xs"
-            onClick={() => setMode('preview')}
-          >
-            <Eye className="h-3.5 w-3.5" />
-            真实预览
-          </Button>
+        <div className="flex items-center gap-2">
+          {mode === 'preview' && (
+            <div className="flex items-center gap-1 rounded-md border bg-muted/40 p-0.5">
+              <Button
+                type="button"
+                variant={previewViewport === 'desktop' ? 'secondary' : 'ghost'}
+                size="sm"
+                className="h-7 gap-1 px-2 text-xs"
+                onClick={() => setPreviewViewport('desktop')}
+              >
+                <Monitor className="h-3.5 w-3.5" />
+                桌面端
+              </Button>
+              <Button
+                type="button"
+                variant={previewViewport === 'mobile' ? 'secondary' : 'ghost'}
+                size="sm"
+                className="h-7 gap-1 px-2 text-xs"
+                onClick={() => setPreviewViewport('mobile')}
+              >
+                <Smartphone className="h-3.5 w-3.5" />
+                移动端
+              </Button>
+            </div>
+          )}
+          <div className="flex items-center gap-1 rounded-md border bg-muted/40 p-0.5">
+            <Button
+              type="button"
+              variant={mode === 'design' ? 'secondary' : 'ghost'}
+              size="sm"
+              className="h-7 gap-1.5 px-2.5 text-xs"
+              onClick={() => setMode('design')}
+            >
+              <PenLine className="h-3.5 w-3.5" />
+              设计画布
+            </Button>
+            <Button
+              type="button"
+              variant={mode === 'preview' ? 'secondary' : 'ghost'}
+              size="sm"
+              className="h-7 gap-1.5 px-2.5 text-xs"
+              onClick={() => setMode('preview')}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              真实预览
+            </Button>
+          </div>
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-2xl">
+        <div
+          className={cn(
+            'mx-auto',
+            mode === 'preview' && previewViewport === 'mobile'
+              ? 'max-w-sm'
+              : 'max-w-2xl',
+          )}
+        >
           {mode === 'design' ? (
             <div
               ref={setNodeRef}
               className={cn(
-                'min-h-[420px] space-y-2.5 rounded-xl border bg-background p-5 shadow-xs transition-colors',
+                'min-h-[420px] rounded-xl border bg-background p-5 shadow-xs transition-colors',
                 isOver && 'border-primary bg-primary/5',
               )}
             >
@@ -311,21 +370,23 @@ export function FormCanvas({
               ) : (
                 <SortableContext
                   items={controls.map((c) => c.key)}
-                  strategy={verticalListSortingStrategy}
+                  strategy={rectSortingStrategy}
                 >
-                  {controls.map((item, idx) => (
-                    <SortableFieldCard
-                      key={item.key}
-                      item={item}
-                      index={idx}
-                      total={controls.length}
-                      selected={selectedKey === item.key}
-                      onSelect={() => onSelectKey(item.key)}
-                      onMove={onMove}
-                      onDuplicate={onDuplicate}
-                      onDelete={onDelete}
-                    />
-                  ))}
+                  <div className="grid grid-cols-12 gap-2.5">
+                    {controls.map((item, idx) => (
+                      <SortableFieldCard
+                        key={item.key}
+                        item={item}
+                        index={idx}
+                        total={controls.length}
+                        selected={selectedKey === item.key}
+                        onSelect={() => onSelectKey(item.key)}
+                        onMove={onMove}
+                        onDuplicate={onDuplicate}
+                        onDelete={onDelete}
+                      />
+                    ))}
+                  </div>
                 </SortableContext>
               )}
             </div>
@@ -352,10 +413,13 @@ export function FormCanvas({
                     );
                     setPreviewData(nextData);
                   }}
+                  onSubmit={() => {
+                    toast.success('表单校验通过，可正常提交');
+                  }}
                 >
                   <div className="pt-2">
-                    <Button type="button" variant="outline" size="sm">
-                      预览校验通过
+                    <Button type="submit" size="sm">
+                      测试表单校验
                     </Button>
                   </div>
                 </Form>

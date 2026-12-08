@@ -26,11 +26,21 @@ export interface OaControlMeta {
   deprecated?: boolean;
 }
 
+export type OaLinkageOp = 'eq' | 'neq' | 'gt' | 'lt' | 'contains';
+
+export interface OaLinkageCondition {
+  whenField: string;
+  op: OaLinkageOp;
+  value: string;
+}
+
 export interface OaLinkageRule {
   whenField: string;
-  op: 'eq' | 'neq' | 'gt' | 'lt' | 'contains';
+  op: OaLinkageOp;
   value: string;
-  action: 'show' | 'hide';
+  action: 'show' | 'hide' | 'require' | 'readonly';
+  match?: 'all' | 'any';
+  conditions?: OaLinkageCondition[];
 }
 
 export type SubTableColumnType = 'text' | 'number' | 'currency' | 'date' | 'select';
@@ -67,6 +77,7 @@ export interface FormControlItem {
   showUppercaseRmb?: boolean;
   decimalPlaces?: number;
   subtableColumns?: SubTableColumn[];
+  colSpan?: 12 | 6;
   formula?: string;
   linkage?: OaLinkageRule;
   rawSchemaExtras: Record<string, unknown>;
@@ -390,6 +401,7 @@ export function schemaToControls(
             : 2
           : undefined,
       subtableColumns,
+      colSpan: uiOptions.colSpan === 6 ? 6 : 12,
       formula: typeof formulas[key] === 'string' ? formulas[key] : undefined,
       linkage: linkageMap[key],
       rawSchemaExtras,
@@ -467,6 +479,13 @@ export function controlsToSchema(
     if (item.readonly) {
       propUi['ui:readonly'] = true;
     }
+    if (item.colSpan === 6) {
+      const existingOpts = (propUi['ui:options'] ?? {}) as Record<
+        string,
+        unknown
+      >;
+      propUi['ui:options'] = { ...existingOpts, colSpan: 6 };
+    }
 
     switch (item.controlType) {
       case 'text':
@@ -497,7 +516,12 @@ export function controlsToSchema(
           item.showUppercaseRmb === false ||
           (item.decimalPlaces !== undefined && item.decimalPlaces !== 2)
         ) {
+          const curOpts = (propUi['ui:options'] ?? {}) as Record<
+            string,
+            unknown
+          >;
           propUi['ui:options'] = {
+            ...curOpts,
             ...(item.showUppercaseRmb === false ? { showUppercaseRmb: false } : {}),
             ...(item.decimalPlaces !== undefined && item.decimalPlaces !== 2
               ? { decimalPlaces: item.decimalPlaces }
@@ -540,7 +564,11 @@ export function controlsToSchema(
         if (item.multiple) {
           prop.type = 'array';
           prop.items = { type: 'string' };
-          propUi['ui:options'] = { multiple: true };
+          const curOpts = (propUi['ui:options'] ?? {}) as Record<
+            string,
+            unknown
+          >;
+          propUi['ui:options'] = { ...curOpts, multiple: true };
         } else {
           prop.type = 'string';
         }
@@ -641,7 +669,11 @@ export function controlsToSchema(
       formulas.push({ targetKey: key, feel: item.formula.trim() });
       propUi['ui:readonly'] = true;
     }
-    if (item.linkage && item.linkage.whenField) {
+    if (
+      item.linkage &&
+      (item.linkage.whenField ||
+        (item.linkage.conditions ?? []).some((c) => c.whenField))
+    ) {
       linkage[key] = item.linkage;
     }
 
