@@ -8,3 +8,5 @@
 | **Visual Hierarchy** | Screenshot inspection (`1440px` desktop & `390px` mobile) | Low-contrast `--border` hairlines (no harsh black boxes), no subtitles under page titles, balanced density |
 | **Theme Compatibility** | Light (`:root`) & Dark (`.dark`) toggle | All text, inputs, badges, and borders maintain legible contrast |
 | **Real E2E Flow** | `npx playwright test` | Submit, approve/reject, template draft/publish, notifications pass with 0 console/page errors |
+| **Mixed-Size Grid & DnD Regression** | `e2e/form-studio-layout-dnd.spec.ts` + video/screenshots | Zero card overlap, single-line long title truncation, no `scale` transform during drag, container-width `< 512px` stacks to 1 col, undo/redo restores layout & order |
+| **Keyboard & A11y** | Keyboard drag (`KeyboardSensor`) + `aria-label` + `focus-within` | Icon buttons labeled, floating toolbars keyboard-reachable, sortable handles support Space/Arrow sorting |

@@ -22,7 +22,7 @@
 
 ## 3. Multi-Tab Configuration Workbench (`TemplateStudioPage`)
 - Header action bar: `返回` (with dirty-state guard), template title + metadata badges, 4-tab switcher (`表单设计`, `流程设计`, `高级设置`, `版本历史`), `保存草稿`, and `发布版本` (with `ConfirmDialog`).
-- **表单设计**: 3-panel Form Builder (field palette / canvas / property inspector); technical keys and raw JSON Schema stay behind an explicit advanced/developer toggle.
+- **表单设计**: 3-panel Form Builder (field palette / canvas / property inspector); technical keys and raw JSON Schema stay behind an explicit advanced/developer toggle. Design Canvas, Real Preview, and Runtime Approval Form MUST share `frontend/src/lib/form-grid-layout.ts` (`@container` + `@lg:col-span-6`) so full-width/half-width layout and narrow-container single-column degradation behave identically everywhere.
 - **流程设计**: FlowGram Fixed Layout visual flow designer with stage cards, approver rule selector, countersign/or-sign mode, and structured condition builder (raw FEEL behind advanced toggle).
 
 ## 4. Dynamic Form Submission (`NewApprovalPage`)

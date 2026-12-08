@@ -3,23 +3,33 @@ import {
   closestCenter,
   DndContext,
   DragOverlay,
+  KeyboardSensor,
+  MeasuringStrategy,
   PointerSensor,
+  pointerWithin,
+  rectIntersection,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
+  type DragOverEvent,
   type DragStartEvent,
+  type DropAnimation,
 } from '@dnd-kit/core';
-import { arrayMove } from '@dnd-kit/sortable';
+import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
+import { GripVertical } from 'lucide-react';
 import {
   CONTROL_CATALOG,
   controlsToSchema,
   createControlItem,
   schemaToControls,
   type FormControlItem,
+  type OaControlMeta,
   type OaControlType,
 } from './control-catalog';
 import { ControlPalette } from './ControlPalette';
 import { FieldInspector } from './FieldInspector';
+import { FieldVisualPreview } from './FieldVisualPreview';
 import { FormCanvas } from './FormCanvas';
 
 interface FormStudioProps {
@@ -31,6 +41,15 @@ interface FormStudioProps {
   }) => void;
 }
 
+type ActiveDragItem =
+  | { source: 'palette'; id: string; meta: OaControlMeta }
+  | { source: 'canvas'; id: string; item: FormControlItem };
+
+const DROP_ANIMATION: DropAnimation = {
+  duration: 180,
+  easing: 'cubic-bezier(0.18, 0.67, 0.6, 1.22)',
+};
+
 export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) {
   const parsed = useMemo(
     () => schemaToControls(formSchema, uiSchema),
@@ -39,7 +58,11 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
   const [selectedKey, setSelectedKey] = useState<string | null>(
     parsed.controls[0]?.key ?? null,
   );
-  const [activeDragLabel, setActiveDragLabel] = useState<string | null>(null);
+  const [activeDrag, setActiveDrag] = useState<ActiveDragItem | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
+  const [overPosition, setOverPosition] = useState<'before' | 'after' | null>(
+    null,
+  );
   const [past, setPast] = useState<
     Array<{ formSchema: Record<string, unknown>; uiSchema: Record<string, unknown> }>
   >([]);
@@ -49,7 +72,17 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+
+  // Pointer-first collision detection prevents jitter when dragging across mixed-span cards.
+  const collisionDetection: CollisionDetection = useCallback((args) => {
+    const pointerCollisions = pointerWithin(args);
+    if (pointerCollisions.length > 0) return pointerCollisions;
+    const rectCollisions = rectIntersection(args);
+    if (rectCollisions.length > 0) return rectCollisions;
+    return closestCenter(args);
+  }, []);
 
   const commitControls = (nextControls: FormControlItem[], nextSelected?: string | null) => {
     setPast((prev) => [...prev.slice(-29), { formSchema, uiSchema }]);
@@ -129,6 +162,16 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
     commitControls(arrayMove(parsed.controls, from, to));
   };
 
+  const handleToggleColSpan = (index: number) => {
+    const target = parsed.controls[index];
+    if (!target) return;
+    const nextColSpan: 12 | 6 = target.colSpan === 6 ? 12 : 6;
+    const next = parsed.controls.map((item, i) =>
+      i === index ? { ...item, colSpan: nextColSpan } : item,
+    );
+    commitControls(next, target.key);
+  };
+
   const handleDuplicate = (index: number) => {
     const source = parsed.controls[index];
     if (!source) return;
@@ -166,25 +209,74 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
     commitControls(next, nextKey);
   };
 
+  const clearDragState = () => {
+    setActiveDrag(null);
+    setOverId(null);
+    setOverPosition(null);
+  };
+
   const handleDragStart = (event: DragStartEvent) => {
     const data = event.active.data.current as
       | { source: 'palette'; controlType: OaControlType }
       | { source: 'canvas'; index: number }
       | undefined;
     if (data?.source === 'palette') {
-      const label =
-        CONTROL_CATALOG.find((c) => c.type === data.controlType)?.label ??
-        data.controlType;
-      setActiveDragLabel(label);
+      const meta = CONTROL_CATALOG.find((c) => c.type === data.controlType);
+      if (meta) {
+        setActiveDrag({
+          source: 'palette',
+          id: String(event.active.id),
+          meta,
+        });
+      }
     } else if (data?.source === 'canvas') {
       const item = parsed.controls[data.index];
-      setActiveDragLabel(item?.title ?? null);
+      if (item) {
+        setActiveDrag({
+          source: 'canvas',
+          id: String(event.active.id),
+          item,
+        });
+      }
+    }
+  };
+
+  const handleDragOver = (event: DragOverEvent) => {
+    const { active, over } = event;
+    if (!over) {
+      setOverId(null);
+      setOverPosition(null);
+      return;
+    }
+    const overKey = String(over.id);
+    setOverId(overKey);
+
+    if (overKey === 'form-canvas-dropzone') {
+      setOverPosition('after');
+      return;
+    }
+
+    const overItem = parsed.controls.find((c) => c.key === overKey);
+    const activeRect = active.rect.current.translated ?? active.rect.current.initial;
+    if (overItem && activeRect) {
+      if (overItem.colSpan === 6) {
+        const activeCenterX = activeRect.left + activeRect.width / 2;
+        const overCenterX = over.rect.left + over.rect.width / 2;
+        setOverPosition(activeCenterX < overCenterX ? 'before' : 'after');
+      } else {
+        const activeCenterY = activeRect.top + activeRect.height / 2;
+        const overCenterY = over.rect.top + over.rect.height / 2;
+        setOverPosition(activeCenterY < overCenterY ? 'before' : 'after');
+      }
+    } else {
+      setOverPosition('after');
     }
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
-    setActiveDragLabel(null);
     const { active, over } = event;
+    const dropPos = overPosition;
+    clearDragState();
     if (!over) return;
 
     const activeData = active.data.current as
@@ -194,10 +286,11 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
 
     if (activeData?.source === 'palette') {
       const overIdx = parsed.controls.findIndex((c) => c.key === over.id);
-      handleAddControl(
-        activeData.controlType,
-        overIdx >= 0 ? overIdx : parsed.controls.length,
-      );
+      const insertIdx =
+        overIdx >= 0
+          ? overIdx + (dropPos === 'after' ? 1 : 0)
+          : parsed.controls.length;
+      handleAddControl(activeData.controlType, insertIdx);
       return;
     }
 
@@ -216,9 +309,12 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCenter}
+      collisionDetection={collisionDetection}
+      measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
       onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
+      onDragCancel={clearDragState}
     >
       <div className="flex min-h-0 flex-1 overflow-hidden rounded-lg border bg-background">
         <ControlPalette onAddControl={(t) => handleAddControl(t)} />
@@ -227,8 +323,12 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
           rootExtras={parsed.rootExtras}
           rootUiExtras={parsed.rootUiExtras}
           selectedKey={selectedKey}
+          activeDragId={activeDrag?.id ?? null}
+          overId={overId}
+          overPosition={overPosition}
           onSelectKey={setSelectedKey}
           onMove={handleMove}
+          onToggleColSpan={handleToggleColSpan}
           onDuplicate={handleDuplicate}
           onDelete={handleDelete}
           canUndo={past.length > 0}
@@ -245,10 +345,33 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
         />
       </div>
 
-      <DragOverlay>
-        {activeDragLabel ? (
-          <div className="rounded-md border bg-card px-3 py-1.5 text-xs font-medium shadow-md">
-            {activeDragLabel}
+      <DragOverlay dropAnimation={DROP_ANIMATION}>
+        {activeDrag?.source === 'canvas' ? (
+          <div
+            data-testid="dnd-drag-overlay"
+            className="w-72 rounded-lg border border-primary bg-card p-3.5 shadow-lg ring-2 ring-primary/20"
+          >
+            <div className="flex items-center gap-1.5">
+              <GripVertical className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                {activeDrag.item.title}
+              </span>
+              {activeDrag.item.required && (
+                <span className="shrink-0 text-xs font-semibold text-destructive">
+                  *
+                </span>
+              )}
+            </div>
+            <div className="mt-2 pointer-events-none select-none">
+              <FieldVisualPreview item={activeDrag.item} />
+            </div>
+          </div>
+        ) : activeDrag?.source === 'palette' ? (
+          <div
+            data-testid="dnd-drag-overlay"
+            className="w-56 rounded-md border border-primary bg-card px-3 py-2 text-xs font-medium shadow-lg ring-2 ring-primary/20"
+          >
+            + {activeDrag.meta.label}
           </div>
         ) : null}
       </DragOverlay>

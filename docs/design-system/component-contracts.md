@@ -41,3 +41,16 @@ Before writing any modal, drawer, picker, empty state, or 403 screen in a page, 
 - `harsh-border` (`border-black`)
 - `layout-calc-vh` (`h-[calc(100vh-...)]`)
 - `layout-min-h-640` (`min-h-[640px]`)
+
+## 5. Frontend Layout, Container Query & Mixed-Size DnD Contracts
+1. **Flex/Grid Text Overflow & Zero-Squeeze Actions**:
+   - Any Flex/Grid row containing dynamic titles or labels MUST set `min-w-0` on the text wrapper and `truncate` on the title, with `shrink-0 whitespace-nowrap` on adjacent icons/badges.
+   - Multi-button card toolbars (`整行/半行`、上移/下移、复制、删除) in canvas editors MUST float outside the text flow (`absolute -top-3 right-2`) or occupy a dedicated non-shrinking action row; never squeeze field titles into vertical character wrapping.
+2. **Container-Query Responsive Grids (`form-grid-layout.ts`)**:
+   - Multi-column form layouts MUST respond to the container's actual available width via Tailwind v4 `@container` + `@lg:col-span-6` (`512px` threshold) rather than browser viewport breakpoints (`md:`).
+   - Design Canvas (`FormCanvas`), Real Preview, and Runtime Approval Form (`GridObjectFieldTemplate`) MUST share `frontend/src/lib/form-grid-layout.ts` as the single layout source of truth.
+3. **`@dnd-kit` Mixed-Size Grid Sortable Contract**:
+   - **Translate Only**: Use `CSS.Translate.toString(transform)` instead of `CSS.Transform.toString(transform)` so sorting mixed `col-span-12` and `col-span-6` items never injects `scaleX`/`scaleY` stretching.
+   - **No `transition-all` Conflicts**: Never apply `transition-all` to sortable cards (it conflicts with `@dnd-kit`'s inline `transform`/`transition`); restrict CSS transitions to `transition-[border-color,box-shadow,background-color]`.
+   - **Measurement & Collision**: Configure `DndContext` with `measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}` and pointer-first collision detection (`pointerWithin` → `rectIntersection` → `closestCenter`) + `KeyboardSensor` (`sortableKeyboardCoordinates`).
+   - **DragOverlay & Placeholder**: Render a fixed-width, non-deforming `<DragOverlay>` preview (`FieldVisualPreview`) while keeping the source slot as a dashed placeholder (`border-dashed`) and showing a directional drop indicator line on the hovered target.

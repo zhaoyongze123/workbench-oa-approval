@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import {
   SortableContext,
+  defaultAnimateLayoutChanges,
   rectSortingStrategy,
   useSortable,
+  type AnimateLayoutChanges,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import Form from '@rjsf/shadcn';
@@ -12,12 +14,14 @@ import validator from '@rjsf/validator-ajv8';
 import {
   ArrowDown,
   ArrowUp,
+  Columns2,
   Copy,
   Eye,
   GripVertical,
   Monitor,
   PenLine,
   Redo2,
+  Rows2,
   Smartphone,
   Trash2,
   Undo2,
@@ -30,24 +34,35 @@ import {
 } from '@/components/rjsf-widgets';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  FORM_GRID_CANVAS_CLASS,
+  FORM_GRID_CONTAINER_CLASS,
+  getFieldGridSpanClass,
+} from '@/lib/form-grid-layout';
 import { cn } from '@/lib/utils';
 import {
-  CONTROL_CATALOG,
   controlsToSchema,
   type FormControlItem,
 } from './control-catalog';
+import { FieldVisualPreview } from './FieldVisualPreview';
 import {
   applyFormulasAndLinkage,
   buildRuntimeSchemaAndUi,
 } from './linkage-engine';
+
+const animateLayoutChanges: AnimateLayoutChanges = (args) =>
+  defaultAnimateLayoutChanges({ ...args, wasDragging: true });
 
 interface SortableFieldCardProps {
   item: FormControlItem;
   index: number;
   total: number;
   selected: boolean;
+  isDropTarget: boolean;
+  dropPosition: 'before' | 'after' | null;
   onSelect: () => void;
   onMove: (from: number, to: number) => void;
+  onToggleColSpan?: (index: number) => void;
   onDuplicate: (index: number) => void;
   onDelete: (index: number) => void;
 }
@@ -57,8 +72,11 @@ function SortableFieldCard({
   index,
   total,
   selected,
+  isDropTarget,
+  dropPosition,
   onSelect,
   onMove,
+  onToggleColSpan,
   onDuplicate,
   onDelete,
 }: SortableFieldCardProps) {
@@ -72,138 +90,182 @@ function SortableFieldCard({
   } = useSortable({
     id: item.key,
     data: { source: 'canvas', index },
+    animateLayoutChanges,
   });
 
+  // Use CSS.Translate (not CSS.Transform) so mixed-span cards never scaleX/scaleY deform.
   const style = {
-    transform: CSS.Transform.toString(transform),
+    transform: CSS.Translate.toString(transform),
     transition,
   };
 
-  const metaLabel =
-    CONTROL_CATALOG.find((c) => c.type === item.controlType)?.label ??
-    item.controlType;
+  const isHalf = item.colSpan === 6;
+  const hasLinkage = Boolean(
+    item.linkage?.whenField ||
+      (item.linkage?.conditions && item.linkage.conditions.length > 0),
+  );
 
   return (
     <div
       ref={setNodeRef}
       style={style}
+      data-testid={`canvas-field-${item.key}`}
+      data-col-span={item.colSpan ?? 12}
+      data-dragging={isDragging ? 'true' : 'false'}
       onClick={onSelect}
       className={cn(
-        'group relative rounded-lg border bg-card p-3.5 transition-all',
-        item.colSpan === 6 ? 'col-span-12 md:col-span-6' : 'col-span-12',
-        selected
+        'group relative rounded-lg border bg-card p-3.5 transition-[border-color,box-shadow,background-color]',
+        getFieldGridSpanClass(item.colSpan),
+        selected && !isDragging
           ? 'border-primary ring-2 ring-primary/15'
           : 'border-border hover:border-primary/40',
-        isDragging && 'opacity-50 shadow-lg',
+        isDragging &&
+          'border-dashed border-primary/50 bg-primary/5 shadow-none',
+        isDropTarget && !isDragging && 'ring-2 ring-primary/40 border-primary',
       )}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+      {isDropTarget && !isDragging && dropPosition && (
+        <div
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute z-20 rounded-full bg-primary',
+            isHalf
+              ? cn(
+                  'top-2 bottom-2 w-1',
+                  dropPosition === 'before' ? '-left-2' : '-right-2',
+                )
+              : cn(
+                  'left-2 right-2 h-1',
+                  dropPosition === 'before' ? '-top-2' : '-bottom-2',
+                ),
+          )}
+        />
+      )}
+
+      {!isDragging && (
+        <div
+          className={cn(
+            'absolute -top-3 right-2 z-10 flex items-center gap-0.5 rounded-md border bg-background px-1 py-0.5 shadow-xs transition-opacity',
+            selected
+              ? 'opacity-100'
+              : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100',
+          )}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {onToggleColSpan && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 gap-1 px-1.5 text-[11px]"
+              aria-label={isHalf ? '切换为整行' : '切换为半行'}
+              onClick={() => onToggleColSpan(index)}
+            >
+              {isHalf ? (
+                <>
+                  <Rows2 className="h-3 w-3" />
+                  <span>整行</span>
+                </>
+              ) : (
+                <>
+                  <Columns2 className="h-3 w-3" />
+                  <span>半行</span>
+                </>
+              )}
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 w-6 p-0"
+            disabled={index === 0}
+            aria-label="上移"
+            onClick={() => onMove(index, index - 1)}
+          >
+            <ArrowUp className="h-3 w-3" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 w-6 p-0"
+            disabled={index === total - 1}
+            aria-label="下移"
+            onClick={() => onMove(index, index + 1)}
+          >
+            <ArrowDown className="h-3 w-3" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 w-6 p-0"
+            aria-label="复制字段"
+            onClick={() => onDuplicate(index)}
+          >
+            <Copy className="h-3 w-3" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
+            aria-label="删除字段"
+            onClick={() => onDelete(index)}
+          >
+            <Trash2 className="h-3 w-3" />
+          </Button>
+        </div>
+      )}
+
+      <div className={cn('space-y-2', isDragging && 'opacity-35')}>
+        <div className="flex min-w-0 items-center gap-1.5">
           <button
             type="button"
-            className="cursor-grab text-muted-foreground hover:text-foreground active:cursor-grabbing"
+            className="shrink-0 cursor-grab touch-none rounded-xs text-muted-foreground hover:text-foreground active:cursor-grabbing"
             aria-label={`拖拽排序 ${item.title}`}
             {...attributes}
             {...listeners}
           >
             <GripVertical className="h-4 w-4" />
           </button>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="truncate text-sm font-medium text-foreground">
-                {item.title}
-              </span>
-              {item.required && (
-                <span className="text-xs font-semibold text-destructive">*</span>
-              )}
-              <Badge
-                variant="secondary"
-                className="shrink-0 whitespace-nowrap text-[10px] font-normal"
-              >
-                {metaLabel}
-              </Badge>
-              {item.colSpan === 6 && (
-                <Badge
-                  variant="outline"
-                  className="shrink-0 whitespace-nowrap text-[10px] font-normal"
-                >
-                  半行
-                </Badge>
-              )}
-              {item.formula && (
-                <Badge
-                  variant="outline"
-                  className="shrink-0 whitespace-nowrap text-[10px] font-normal"
-                >
-                  公式
-                </Badge>
-              )}
-              {(item.linkage?.whenField ||
-                (item.linkage?.conditions &&
-                  item.linkage.conditions.length > 0)) && (
-                <Badge
-                  variant="outline"
-                  className="shrink-0 whitespace-nowrap text-[10px] font-normal"
-                >
-                  联动
-                </Badge>
-              )}
-            </div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
-              {item.placeholder || item.description || '点击右侧配置字段属性'}
-            </div>
-          </div>
+          <span
+            title={item.title}
+            className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+          >
+            {item.title}
+          </span>
+          {item.required && (
+            <span className="shrink-0 text-xs font-semibold text-destructive">
+              *
+            </span>
+          )}
+          {item.formula && (
+            <Badge
+              variant="outline"
+              className="shrink-0 whitespace-nowrap text-[10px] font-normal"
+            >
+              公式
+            </Badge>
+          )}
+          {hasLinkage && (
+            <Badge
+              variant="outline"
+              className="shrink-0 whitespace-nowrap text-[10px] font-normal"
+            >
+              联动
+            </Badge>
+          )}
         </div>
 
-        <div
-          className={cn(
-            'flex items-center gap-0.5 transition-opacity',
-            selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+        <div className="pointer-events-none select-none">
+          <FieldVisualPreview item={item} />
+          {item.description && item.controlType !== 'note' && (
+            <p className="mt-1 truncate text-[11px] text-muted-foreground">
+              {item.description}
+            </p>
           )}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 w-7 p-0"
-            disabled={index === 0}
-            aria-label="上移"
-            onClick={() => onMove(index, index - 1)}
-          >
-            <ArrowUp className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 w-7 p-0"
-            disabled={index === total - 1}
-            aria-label="下移"
-            onClick={() => onMove(index, index + 1)}
-          >
-            <ArrowDown className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 w-7 p-0"
-            aria-label="复制字段"
-            onClick={() => onDuplicate(index)}
-          >
-            <Copy className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-            aria-label="删除字段"
-            onClick={() => onDelete(index)}
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
         </div>
       </div>
     </div>
@@ -215,8 +277,12 @@ interface FormCanvasProps {
   rootExtras: Record<string, unknown>;
   rootUiExtras: Record<string, unknown>;
   selectedKey: string | null;
+  activeDragId?: string | null;
+  overId?: string | null;
+  overPosition?: 'before' | 'after' | null;
   onSelectKey: (key: string) => void;
   onMove: (from: number, to: number) => void;
+  onToggleColSpan?: (index: number) => void;
   onDuplicate: (index: number) => void;
   onDelete: (index: number) => void;
   canUndo?: boolean;
@@ -230,8 +296,12 @@ export function FormCanvas({
   rootExtras,
   rootUiExtras,
   selectedKey,
+  activeDragId = null,
+  overId = null,
+  overPosition = null,
   onSelectKey,
   onMove,
+  onToggleColSpan,
   onDuplicate,
   onDelete,
   canUndo = false,
@@ -261,7 +331,7 @@ export function FormCanvas({
 
   return (
     <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-muted/25">
-      <div className="flex items-center justify-between border-b bg-background px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-2.5">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {onUndo && onRedo && (
             <div className="flex items-center gap-1 pr-2">
@@ -289,7 +359,9 @@ export function FormCanvas({
               </Button>
             </div>
           )}
-          <span>共 {controls.length} 个控件</span>
+          <span className="shrink-0 whitespace-nowrap">
+            共 {controls.length} 个控件
+          </span>
         </div>
         <div className="flex items-center gap-2">
           {mode === 'preview' && (
@@ -341,7 +413,7 @@ export function FormCanvas({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-4 xl:p-6">
         <div
           className={cn(
             'mx-auto',
@@ -353,8 +425,10 @@ export function FormCanvas({
           {mode === 'design' ? (
             <div
               ref={setNodeRef}
+              data-testid="form-canvas-dropzone"
               className={cn(
-                'min-h-[420px] rounded-xl border bg-background p-5 shadow-xs transition-colors',
+                FORM_GRID_CONTAINER_CLASS,
+                'min-h-[420px] rounded-xl border bg-background p-3 shadow-xs transition-colors sm:p-5',
                 isOver && 'border-primary bg-primary/5',
               )}
             >
@@ -372,7 +446,7 @@ export function FormCanvas({
                   items={controls.map((c) => c.key)}
                   strategy={rectSortingStrategy}
                 >
-                  <div className="grid grid-cols-12 gap-2.5">
+                  <div className={FORM_GRID_CANVAS_CLASS}>
                     {controls.map((item, idx) => (
                       <SortableFieldCard
                         key={item.key}
@@ -380,8 +454,15 @@ export function FormCanvas({
                         index={idx}
                         total={controls.length}
                         selected={selectedKey === item.key}
+                        isDropTarget={
+                          overId === item.key && activeDragId !== item.key
+                        }
+                        dropPosition={
+                          overId === item.key ? overPosition : null
+                        }
                         onSelect={() => onSelectKey(item.key)}
                         onMove={onMove}
+                        onToggleColSpan={onToggleColSpan}
                         onDuplicate={onDuplicate}
                         onDelete={onDelete}
                       />
@@ -391,7 +472,10 @@ export function FormCanvas({
               )}
             </div>
           ) : (
-            <div className="rounded-xl border bg-background p-6 shadow-xs">
+            <div
+              data-testid="form-preview-container"
+              className="rounded-xl border bg-background p-6 shadow-xs"
+            >
               {controls.length === 0 ? (
                 <p className="py-12 text-center text-sm text-muted-foreground">
                   暂无控件可预览

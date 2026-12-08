@@ -1,5 +1,9 @@
 import type { ObjectFieldTemplateProps } from '@rjsf/utils';
-import { cn } from '@/lib/utils';
+import {
+  FORM_GRID_CONTAINER_CLASS,
+  FORM_GRID_RUNTIME_CLASS,
+  getFieldGridSpanClass,
+} from '@/lib/form-grid-layout';
 
 export function GridObjectFieldTemplate(props: ObjectFieldTemplateProps) {
   const { properties, fieldPathId } = props;
@@ -16,8 +20,8 @@ export function GridObjectFieldTemplate(props: ObjectFieldTemplateProps) {
   }
 
   return (
-    <div className="@container">
-      <div className="grid grid-cols-12 gap-x-4 gap-y-1">
+    <div className={FORM_GRID_CONTAINER_CLASS}>
+      <div className={FORM_GRID_RUNTIME_CLASS}>
         {properties.map((prop) => {
           const uiSchema = (
             prop.content?.props as
@@ -27,12 +31,11 @@ export function GridObjectFieldTemplate(props: ObjectFieldTemplateProps) {
           const uiOptions = (uiSchema?.['ui:options'] ?? {}) as {
             colSpan?: number;
           };
-          const isHalf = uiOptions.colSpan === 6;
 
           return (
             <div
               key={prop.name}
-              className={cn('col-span-12', isHalf && '@sm:col-span-6')}
+              className={getFieldGridSpanClass(uiOptions.colSpan)}
             >
               {prop.content}
             </div>
