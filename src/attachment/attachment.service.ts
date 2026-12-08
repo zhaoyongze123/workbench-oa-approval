@@ -16,6 +16,7 @@ import {
   approvalInstances,
   approvalTasks,
   attachments,
+  notifications,
   users,
 } from '../db/schema.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
@@ -266,6 +267,19 @@ export class AttachmentService {
       )
       .get();
     if (task) return true;
+
+    const ccNotif = this.dbCtx.db
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.instanceId, record.instanceId),
+          eq(notifications.userId, actorId),
+          eq(notifications.type, 'cc'),
+        ),
+      )
+      .get();
+    if (ccNotif) return true;
 
     const actor = this.dbCtx.db
       .select({ role: users.role })
