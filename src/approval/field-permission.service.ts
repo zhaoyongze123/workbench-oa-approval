@@ -1,41 +1,52 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
-import { evaluateSafeFeel } from '../workflow/bpmn-workflow.adapter.js';
+import {
+  buildEffectiveFormSchema,
+  evaluateFormRules,
+  type FormRuleEvaluationResult,
+} from '../shared/form-rules/index.js';
 import type { FieldPermissionLevel } from '../workflow/flow-model.js';
-
-interface OaFormFormula {
-  targetKey: string;
-  feel: string;
-}
-
-interface OaFormExtension {
-  formulas?: OaFormFormula[];
-}
 
 @Injectable()
 export class FieldPermissionService {
   /**
-   * Authoritatively evaluates server-side FEEL formulas (x-oa.formulas) on formData
+   * Authoritatively evaluates formulas & dynamic form rules on formData
+   * and returns the converged data plus the effective dynamic AJV schema.
+   */
+  evaluateAuthoritativeForm(
+    formSchema: Record<string, unknown>,
+    rawFormData: Record<string, unknown>,
+    options?: {
+      phase?: 'editing' | 'submit';
+      stageFieldPermissions?: Record<string, FieldPermissionLevel>;
+    },
+  ): {
+    formData: Record<string, unknown>;
+    effectiveSchema: Record<string, unknown>;
+    evalResult: FormRuleEvaluationResult;
+  } {
+    const evalResult = evaluateFormRules(formSchema, rawFormData, {
+      phase: options?.phase ?? 'submit',
+      stageFieldPermissions: options?.stageFieldPermissions,
+    });
+    const effectiveSchema = buildEffectiveFormSchema(formSchema, evalResult);
+    return {
+      formData: evalResult.nextData,
+      effectiveSchema,
+      evalResult,
+    };
+  }
+
+  /**
+   * Authoritatively evaluates server-side FEEL formulas and data rules on formData
    * so derived totals/durations cannot be spoofed by clients.
    */
   applyServerFormulas(
     formSchema: Record<string, unknown>,
     formData: Record<string, unknown>,
   ): Record<string, unknown> {
-    const xOa = formSchema['x-oa'] as OaFormExtension | undefined;
-    const formulas = xOa?.formulas;
-    if (!Array.isArray(formulas) || formulas.length === 0) {
-      return formData;
-    }
-
-    const next = { ...formData };
-    for (const formula of formulas) {
-      if (!formula?.targetKey || !formula?.feel) continue;
-      const computed = evaluateSafeFeel(formula.feel, { form: next });
-      if (computed !== undefined) {
-        next[formula.targetKey] = computed;
-      }
-    }
-    return next;
+    return this.evaluateAuthoritativeForm(formSchema, formData, {
+      phase: 'submit',
+    }).formData;
   }
 
   /**
@@ -57,17 +68,26 @@ export class FieldPermissionService {
 
   /**
    * Validates a formDataPatch submitted during an approval/handling task
-   * against the stage's fieldPermissions. Any attempt to modify a non-editable
-   * (readonly or hidden) field throws 403 Forbidden.
+   * against the stage's fieldPermissions, then runs authoritative formulas & rules.
    */
-  applyAuthorizedFormPatch(
+  applyAuthorizedFormPatchWithSchema(
     currentFormData: Record<string, unknown>,
     patch: Record<string, unknown> | undefined,
     fieldPermissions: Record<string, FieldPermissionLevel> | undefined,
     formSchema: Record<string, unknown>,
-  ): Record<string, unknown> {
+  ): {
+    formData: Record<string, unknown>;
+    effectiveSchema: Record<string, unknown>;
+  } {
     if (!patch || Object.keys(patch).length === 0) {
-      return currentFormData;
+      return {
+        formData: currentFormData,
+        effectiveSchema: this.evaluateAuthoritativeForm(
+          formSchema,
+          currentFormData,
+          { phase: 'submit', stageFieldPermissions: fieldPermissions },
+        ).effectiveSchema,
+      };
     }
 
     for (const key of Object.keys(patch)) {
@@ -80,6 +100,25 @@ export class FieldPermissionService {
     }
 
     const merged = { ...currentFormData, ...patch };
-    return this.applyServerFormulas(formSchema, merged);
+    const { formData, effectiveSchema } = this.evaluateAuthoritativeForm(
+      formSchema,
+      merged,
+      { phase: 'submit', stageFieldPermissions: fieldPermissions },
+    );
+    return { formData, effectiveSchema };
+  }
+
+  applyAuthorizedFormPatch(
+    currentFormData: Record<string, unknown>,
+    patch: Record<string, unknown> | undefined,
+    fieldPermissions: Record<string, FieldPermissionLevel> | undefined,
+    formSchema: Record<string, unknown>,
+  ): Record<string, unknown> {
+    return this.applyAuthorizedFormPatchWithSchema(
+      currentFormData,
+      patch,
+      fieldPermissions,
+      formSchema,
+    ).formData;
   }
 }

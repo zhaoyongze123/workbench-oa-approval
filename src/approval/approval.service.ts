@@ -117,10 +117,13 @@ export class ApprovalService {
   }
 
   private validateFormData(
-    formSchemaJson: string,
+    formSchemaOrJson: string | Record<string, unknown>,
     formData: Record<string, unknown>,
   ): void {
-    const schema = JSON.parse(formSchemaJson);
+    const schema =
+      typeof formSchemaOrJson === 'string'
+        ? (JSON.parse(formSchemaOrJson) as Record<string, unknown>)
+        : formSchemaOrJson;
     const validate = this.ajv.compile(schema);
     const valid = validate(formData);
     if (!valid) {
@@ -201,11 +204,13 @@ export class ApprovalService {
     this.templates.assertCanLaunchTemplate(requesterId, input.templateId);
     const version = this.templates.getLatestPublishedVersion(input.templateId);
     const parsedSchema = JSON.parse(version.formSchemaJson) as Record<string, unknown>;
-    const authoritativeFormData = this.fieldPermissions.applyServerFormulas(
-      parsedSchema,
-      input.formData,
-    );
-    this.validateFormData(version.formSchemaJson, authoritativeFormData);
+    const { formData: authoritativeFormData, effectiveSchema } =
+      this.fieldPermissions.evaluateAuthoritativeForm(
+        parsedSchema,
+        input.formData,
+        { phase: 'submit' },
+      );
+    this.validateFormData(effectiveSchema, authoritativeFormData);
 
     const isV2 = (version.flowSchemaVersion ?? 1) === 2;
     const rawRules = JSON.parse(version.flowRulesJson) as Record<string, unknown>;
@@ -1160,12 +1165,16 @@ export class ApprovalService {
 
     const parsedSchema = JSON.parse(version.formSchemaJson) as Record<string, unknown>;
     const currentFormData = JSON.parse(instance.formDataJson) as Record<string, unknown>;
-    const updatedFormData = this.fieldPermissions.applyAuthorizedFormPatch(
-      currentFormData,
-      input.formDataPatch,
-      stageRule.fieldPermissions,
-      parsedSchema,
-    );
+    const { formData: updatedFormData, effectiveSchema } =
+      this.fieldPermissions.applyAuthorizedFormPatchWithSchema(
+        currentFormData,
+        input.formDataPatch,
+        stageRule.fieldPermissions,
+        parsedSchema,
+      );
+    if (input.formDataPatch && Object.keys(input.formDataPatch).length > 0) {
+      this.validateFormData(effectiveSchema, updatedFormData);
+    }
 
     const stageTasks = allTasks.filter((t) => t.stageId === targetTask.stageId);
     const activeSiblingTasks = stageTasks.filter(
