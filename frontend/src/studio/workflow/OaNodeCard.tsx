@@ -1,6 +1,7 @@
 import { useContext } from 'react';
 import { useClientContext, useNodeRender } from '@flowgram.ai/fixed-layout-editor';
 import {
+  AlertTriangle,
   CheckCircle2,
   GitBranch,
   GitFork,
@@ -13,6 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import type { CanvasNodeData, OaCanvasNodeKind } from './flowgram-adapter';
 import { WorkflowStudioContext } from './workflow-context';
+import { hasNodeConfigIssue } from './workflow-validator';
 
 const NODE_META: Record<
   OaCanvasNodeKind,
@@ -55,6 +57,7 @@ export function OaNodeCard() {
   const meta = NODE_META[kind] ?? NODE_META.approval;
   const Icon = meta.icon;
   const isSelected = selectedId === node.id;
+  const configIssue = hasNodeConfigIssue(kind, data);
 
   const canDelete =
     kind !== 'start' &&
@@ -101,6 +104,16 @@ export function OaNodeCard() {
           </span>
         </div>
         <div className="flex items-center gap-1">
+          {configIssue && (
+            <Badge
+              variant="destructive"
+              className="gap-0.5 px-1.5 text-[10px] font-normal"
+              title={configIssue}
+            >
+              <AlertTriangle className="h-2.5 w-2.5" />
+              未配置
+            </Badge>
+          )}
           <Badge variant="secondary" className="text-[10px] font-normal">
             {meta.label}
           </Badge>
