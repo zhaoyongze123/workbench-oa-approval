@@ -379,8 +379,6 @@ export interface AnalyticsDashboardResponse {
 export interface SystemSettingsBundle {
   general: {
     appName: string;
-    locale: string;
-    timezone: string;
   };
   approval: {
     defaultEmptyPolicy: 'admin' | 'auto_pass';
@@ -402,7 +400,6 @@ export interface SystemSettingsBundle {
   };
   security: {
     auditRetentionDays: number;
-    strictLaunchPolicy: boolean;
   };
 }
 
@@ -705,6 +702,8 @@ export const api = {
     }
     return res.blob();
   },
+  getPublicSettings: () =>
+    request<{ appName: string }>('/api/settings/public'),
   getSettings: () => request<SystemSettingsBundle>('/api/admin/settings'),
   updateSettingsCategory: (
     category: keyof SystemSettingsBundle,
@@ -714,11 +713,32 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  resetSettingsCategory: (category: keyof SystemSettingsBundle) =>
+    request<SystemSettingsBundle>(`/api/admin/settings/${category}/reset`, {
+      method: 'POST',
+    }),
   backupDatabase: () =>
     request<{ filename: string; sizeBytes: number; createdAt: string }>(
       '/api/admin/settings/backup',
       { method: 'POST' },
     ),
+  listBackups: () =>
+    request<{
+      items: Array<{
+        filename: string;
+        sizeBytes: number;
+        createdAt: string;
+      }>;
+    }>('/api/admin/system/backups'),
+  getBackupDownloadUrl: (filename: string) =>
+    `/api/admin/system/backups/${encodeURIComponent(filename)}`,
+  pruneAuditLogs: (retentionDays?: number) =>
+    request<{ deletedCount: number }>('/api/admin/settings/audit/prune', {
+      method: 'POST',
+      body: JSON.stringify(
+        typeof retentionDays === 'number' ? { retentionDays } : {},
+      ),
+    }),
   listAuditLogs: (params: {
     search?: string;
     targetType?: string;

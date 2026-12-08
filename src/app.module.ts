@@ -6,7 +6,10 @@ import { WorkbenchModule } from '@basilos-ai/workbench-sdk/nestjs';
 import { AttachmentController } from './attachment/attachment.controller.js';
 import { AttachmentService } from './attachment/attachment.service.js';
 import { ReminderService } from './scheduler/reminder.service.js';
-import { SettingsController } from './settings/settings.controller.js';
+import {
+  SettingsController,
+  SettingsPublicController,
+} from './settings/settings.controller.js';
 import { SettingsService } from './settings/settings.service.js';
 import { AnalyticsController } from './analytics/analytics.controller.js';
 import { AnalyticsService } from './analytics/analytics.service.js';
@@ -62,6 +65,7 @@ export class AppModule {
         AnalyticsController,
         AttachmentController,
         SettingsController,
+        SettingsPublicController,
         ApprovalActionsController,
         UserSyncController,
       ],
