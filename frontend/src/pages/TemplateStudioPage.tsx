@@ -1,17 +1,18 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
-  CheckCircle2,
   History,
   Rocket,
   Save,
   Settings2,
 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -96,8 +97,52 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
   const [flowConfig, setFlowConfig] = useState<AdminTemplate['flowConfig']>(
     () => template.flowConfig,
   );
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [savedSnapshot, setSavedSnapshot] = useState(() =>
+    JSON.stringify({
+      name: template.name,
+      category: template.category || '通用审批',
+      description: template.description || '',
+      formSchema: template.formSchema ?? { type: 'object', properties: {} },
+      uiSchema: template.uiSchema ?? {},
+      flowConfig: template.flowConfig,
+    }),
+  );
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
+
+  const currentSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        name,
+        category,
+        description,
+        formSchema,
+        uiSchema,
+        flowConfig,
+      }),
+    [name, category, description, formSchema, uiSchema, flowConfig],
+  );
+  const isDirty = currentSnapshot !== savedSnapshot;
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
+
+  const fieldCount = Object.keys(
+    (formSchema?.properties ?? {}) as Record<string, unknown>,
+  ).length;
+  const nodeCount =
+    flowConfig && 'nodes' in flowConfig && Array.isArray(flowConfig.nodes)
+      ? flowConfig.nodes.length
+      : flowConfig && 'stages' in flowConfig && Array.isArray(flowConfig.stages)
+        ? flowConfig.stages.length
+        : 0;
 
   const versionsQuery = useQuery({
     queryKey: ['template-versions', template.id],
@@ -121,13 +166,12 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
       });
     },
     onSuccess: async () => {
-      setError(null);
-      setNotice('草稿已保存');
+      setSavedSnapshot(currentSnapshot);
+      toast.success('草稿已保存');
       await queryClient.invalidateQueries({ queryKey: ['admin-templates'] });
     },
     onError: (err) => {
-      setNotice(null);
-      setError(err instanceof Error ? err.message : '保存失败');
+      toast.error(err instanceof Error ? err.message : '保存失败');
     },
   });
 
@@ -137,8 +181,9 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
       return api.publishTemplate(saved.id);
     },
     onSuccess: async (res) => {
-      setError(null);
-      setNotice(`已发布新版本 v${res.versionNo}`);
+      setConfirmPublish(false);
+      setSavedSnapshot(currentSnapshot);
+      toast.success(`已发布新版本 v${res.versionNo}`);
       await queryClient.invalidateQueries({ queryKey: ['admin-templates'] });
       await queryClient.invalidateQueries({ queryKey: ['templates'] });
       await queryClient.invalidateQueries({
@@ -146,10 +191,18 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
       });
     },
     onError: (err) => {
-      setNotice(null);
-      setError(err instanceof Error ? err.message : '发布失败');
+      setConfirmPublish(false);
+      toast.error(err instanceof Error ? err.message : '发布失败');
     },
   });
+
+  const handleBack = () => {
+    if (isDirty) {
+      setConfirmLeave(true);
+      return;
+    }
+    void navigate('/templates');
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
@@ -160,7 +213,7 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
             variant="ghost"
             size="sm"
             className="gap-1.5"
-            onClick={() => void navigate('/templates')}
+            onClick={handleBack}
           >
             <ArrowLeft className="h-4 w-4" />
             返回
@@ -175,6 +228,11 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
                 ? `v${template.latestVersionNo}`
                 : '未发布'}
             </Badge>
+            {isDirty && (
+              <Badge variant="outline" className="text-[11px] text-muted-foreground">
+                未保存
+              </Badge>
+            )}
           </div>
         </div>
 
@@ -193,13 +251,6 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
         </Tabs>
 
         <div className="flex items-center gap-2">
-          {notice && (
-            <span className="flex items-center gap-1 text-xs text-primary">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              {notice}
-            </span>
-          )}
-          {error && <span className="text-xs text-destructive">{error}</span>}
           <Button
             type="button"
             variant="outline"
@@ -217,7 +268,7 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
             size="sm"
             className="gap-1.5"
             disabled={saveMutation.isPending || publishMutation.isPending}
-            onClick={() => publishMutation.mutate()}
+            onClick={() => setConfirmPublish(true)}
           >
             <Rocket className="h-3.5 w-3.5" />
             发布版本
@@ -286,10 +337,6 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium">模板编码</label>
-                    <Input value={code} disabled />
-                  </div>
-                  <div className="space-y-1.5">
                     <label className="text-xs font-medium">所属分类</label>
                     <Select value={category} onValueChange={setCategory}>
                       <SelectTrigger>
@@ -312,6 +359,15 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
                       onChange={(e) => setDescription(e.target.value)}
                     />
                   </div>
+                  <details className="rounded-md border bg-muted/20 px-3 py-2 text-xs">
+                    <summary className="cursor-pointer font-medium text-muted-foreground">
+                      开发者信息
+                    </summary>
+                    <div className="mt-2 space-y-1.5">
+                      <label className="text-xs font-medium">模板编码</label>
+                      <Input value={code} disabled />
+                    </div>
+                  </details>
                 </CardContent>
               </Card>
             </div>
@@ -370,6 +426,30 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
           </TabsContent>
         </Tabs>
       </div>
+
+      <ConfirmDialog
+        open={confirmLeave}
+        onOpenChange={setConfirmLeave}
+        title="放弃未保存的修改？"
+        description="当前模板存在未保存的表单或流程修改，离开后将丢失这些更改。"
+        confirmLabel="确认离开"
+        cancelLabel="继续编辑"
+        variant="destructive"
+        onConfirm={() => {
+          setConfirmLeave(false);
+          void navigate('/templates');
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmPublish}
+        onOpenChange={setConfirmPublish}
+        title="确认发布新版本？"
+        description={`将基于当前配置（${fieldCount} 个表单字段、${nodeCount} 个流程节点）发布新版本并立即对可见员工生效。`}
+        confirmLabel="确认发布"
+        loading={publishMutation.isPending}
+        onConfirm={() => publishMutation.mutate()}
+      />
     </div>
   );
 }
