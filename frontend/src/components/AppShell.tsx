@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
@@ -48,6 +48,12 @@ export function AppShell() {
   );
 
   const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const publicSettingsQuery = useQuery({
+    queryKey: ['public-settings'],
+    queryFn: api.getPublicSettings,
+    staleTime: 60_000,
+  });
+  const appName = publicSettingsQuery.data?.appName || 'OA 审批平台';
   const abilitiesQuery = useQuery({
     queryKey: ['me-abilities'],
     queryFn: api.meAbilities,
@@ -74,7 +80,11 @@ export function AppShell() {
   );
   const pageTitle = isWorkspaceRoute
     ? '模板工作台'
-    : (ROUTE_TITLES[location.pathname] ?? 'OA 审批');
+    : (ROUTE_TITLES[location.pathname] ?? appName);
+
+  useEffect(() => {
+    document.title = `${pageTitle} - ${appName}`;
+  }, [pageTitle, appName]);
 
   const dailyNavItems = [
     { to: '/', label: '审批工作台', icon: Inbox, end: true },
@@ -177,7 +187,9 @@ export function AppShell() {
             <CheckSquare className="h-4 w-4" />
           </div>
           {!collapsed && (
-            <span className="text-sm font-semibold tracking-tight">OA 审批</span>
+            <span className="truncate text-sm font-semibold tracking-tight">
+              {appName}
+            </span>
           )}
         </div>
 
@@ -270,7 +282,7 @@ export function AppShell() {
             </Button>
             <Separator orientation="vertical" className="h-4" />
             <div className="flex items-center gap-1.5 text-sm">
-              <span className="text-muted-foreground">OA 审批</span>
+              <span className="text-muted-foreground">{appName}</span>
               <span className="text-muted-foreground/50">/</span>
               <span className="font-medium text-foreground">{pageTitle}</span>
             </div>

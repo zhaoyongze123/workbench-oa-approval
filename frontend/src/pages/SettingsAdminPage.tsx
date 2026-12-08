@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Database, RotateCcw, Save } from 'lucide-react';
+import { Database, Download, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { AdminAttachmentManager } from '@/components/files/AdminAttachmentManager';
+import { formatFileSize } from '@/components/files/file-utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,9 +17,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { AdminAttachmentManager } from '@/components/files/AdminAttachmentManager';
 import { api, type SystemSettingsBundle } from '@/lib/api';
+
+type SettingsTab = 'general' | 'approval' | 'notification' | 'file' | 'workbench';
 
 export function SettingsAdminPage() {
   const settingsQuery = useQuery({
@@ -31,54 +42,77 @@ export function SettingsAdminPage() {
 
   if (settingsQuery.isLoading || !settingsQuery.data) {
     return (
-      <div className="p-8 text-center text-sm text-muted-foreground">
-        正在加载系统设置...
+      <div className="rounded-lg border bg-card p-10 text-center text-sm text-muted-foreground">
+        加载系统设置中…
       </div>
     );
   }
 
   return (
-    <SettingsAdminEditor
-      initial={settingsQuery.data}
+    <SettingsEditor
+      initialData={settingsQuery.data}
       statusData={statusQuery.data}
     />
   );
 }
 
-function SettingsAdminEditor({
-  initial,
+function SettingsEditor({
+  initialData,
   statusData,
 }: {
-  initial: SystemSettingsBundle;
-  statusData?: Awaited<ReturnType<typeof api.getSystemStatus>>;
+  initialData: SystemSettingsBundle;
+  statusData: Awaited<ReturnType<typeof api.getSystemStatus>> | undefined;
 }) {
-  const queryClient = useQueryClient();
-  const [tab, setTab] = useState('general');
-  const [savedSnapshot, setSavedSnapshot] = useState<SystemSettingsBundle>(initial);
-  const [draft, setDraft] = useState<SystemSettingsBundle>(initial);
-  const [pendingTab, setPendingTab] = useState<string | null>(null);
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState<SystemSettingsBundle>(initialData);
+  const [tab, setTab] = useState<SettingsTab>('general');
+  const [pendingTab, setPendingTab] = useState<SettingsTab | null>(null);
+  const [resetTarget, setResetTarget] = useState<
+    keyof SystemSettingsBundle | null
+  >(null);
+  const [confirmPruneAudit, setConfirmPruneAudit] = useState(false);
 
-  const isCategoryDirty = (category: keyof SystemSettingsBundle) =>
-    JSON.stringify(draft[category]) !== JSON.stringify(savedSnapshot[category]);
+  const backupsQuery = useQuery({
+    queryKey: ['admin-backups'],
+    queryFn: api.listBackups,
+  });
 
-  const currentTabDirty =
-    tab === 'general' || tab === 'approval' || tab === 'notification' || tab === 'file'
-      ? isCategoryDirty(tab)
-      : false;
+  const isDirty = (cat: keyof SystemSettingsBundle) =>
+    JSON.stringify(draft[cat]) !== JSON.stringify(initialData[cat]);
 
-  const handleTabChange = (nextTab: string) => {
-    if (currentTabDirty) {
-      setPendingTab(nextTab);
-      return;
-    }
-    setTab(nextTab);
+  const tabDirty = (t: SettingsTab) => {
+    if (t === 'general') return isDirty('general');
+    if (t === 'approval') return isDirty('approval');
+    if (t === 'notification') return isDirty('notification');
+    if (t === 'file') return isDirty('file') || isDirty('data');
+    if (t === 'workbench') return isDirty('security');
+    return false;
   };
 
-  const resetCategory = (category: keyof SystemSettingsBundle) => {
-    setDraft((prev) => ({
-      ...prev,
-      [category]: savedSnapshot[category],
-    }));
+  const anyDirty =
+    isDirty('general') ||
+    isDirty('approval') ||
+    isDirty('notification') ||
+    isDirty('file') ||
+    isDirty('data') ||
+    isDirty('security');
+
+  useEffect(() => {
+    if (!anyDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [anyDirty]);
+
+  const handleTabChange = (nextTab: string) => {
+    const typed = nextTab as SettingsTab;
+    if (tabDirty(tab)) {
+      setPendingTab(typed);
+      return;
+    }
+    setTab(typed);
   };
 
   const saveMutation = useMutation({
@@ -89,55 +123,80 @@ function SettingsAdminEditor({
       category: keyof SystemSettingsBundle;
       patch: Record<string, unknown>;
     }) => api.updateSettingsCategory(category, patch),
-    onSuccess: async (updated) => {
-      setSavedSnapshot(updated);
-      setDraft(updated);
+    onSuccess: (updated, vars) => {
       toast.success('设置已保存');
-      await queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
+      setDraft((prev) => ({
+        ...prev,
+        [vars.category]: updated[vars.category],
+      }));
+      void qc.invalidateQueries({ queryKey: ['admin-settings'] });
+      void qc.invalidateQueries({ queryKey: ['public-settings'] });
+      void qc.invalidateQueries({ queryKey: ['attachment-config'] });
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : '保存设置失败');
+      toast.error(err instanceof Error ? err.message : '保存失败');
+    },
+  });
+
+  const resetMutation = useMutation({
+    mutationFn: (category: keyof SystemSettingsBundle) =>
+      api.resetSettingsCategory(category),
+    onSuccess: (updated, category) => {
+      toast.success('已恢复默认设置');
+      setDraft((prev) => ({
+        ...prev,
+        [category]: updated[category],
+      }));
+      setResetTarget(null);
+      void qc.invalidateQueries({ queryKey: ['admin-settings'] });
+      void qc.invalidateQueries({ queryKey: ['public-settings'] });
+      void qc.invalidateQueries({ queryKey: ['attachment-config'] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : '恢复默认失败');
     },
   });
 
   const backupMutation = useMutation({
-    mutationFn: api.backupDatabase,
-    onSuccess: async (res) => {
-      toast.success(`备份完成：${res.filename}`);
-      await queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
+    mutationFn: () => api.backupDatabase(),
+    onSuccess: (res) => {
+      toast.success(`备份完成：${res.filename} (${formatFileSize(res.sizeBytes)})`);
+      setDraft((prev) => ({
+        ...prev,
+        data: { ...prev.data, lastBackupAt: res.createdAt },
+      }));
+      void qc.invalidateQueries({ queryKey: ['admin-settings'] });
+      void qc.invalidateQueries({ queryKey: ['admin-backups'] });
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : '数据库备份失败');
+      toast.error(err instanceof Error ? err.message : '备份失败');
+    },
+  });
+
+  const pruneAuditMutation = useMutation({
+    mutationFn: () => api.pruneAuditLogs(draft.security.auditRetentionDays),
+    onSuccess: (res) => {
+      toast.success(`已清理 ${res.deletedCount} 条过期审计日志`);
+      setConfirmPruneAudit(false);
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : '清理失败');
     },
   });
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <h1 className="text-xl font-semibold tracking-tight">系统设置</h1>
-          {currentTabDirty && (
-            <Badge variant="secondary" className="text-[11px]">
-              有未保存修改
-            </Badge>
-          )}
-        </div>
-        {currentTabDirty && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-8 gap-1 text-xs text-muted-foreground"
-            onClick={() => resetCategory(tab as keyof SystemSettingsBundle)}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            撤销修改
-          </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-semibold tracking-tight">系统设置</h2>
+        {anyDirty && (
+          <Badge variant="outline" className="text-xs">
+            有未保存更改
+          </Badge>
         )}
       </div>
 
       <Tabs value={tab} onValueChange={handleTabChange}>
-        <TabsList className="flex-wrap">
+        <TabsList>
           <TabsTrigger value="general">通用设置</TabsTrigger>
           <TabsTrigger value="approval">审批规则</TabsTrigger>
           <TabsTrigger value="notification">通知催办</TabsTrigger>
@@ -148,12 +207,20 @@ function SettingsAdminEditor({
         <TabsContent value="general" className="mt-4">
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold">基础配置</CardTitle>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="text-sm font-semibold">基础平台设置</CardTitle>
+                <Badge variant="secondary" className="text-[11px]">
+                  立即全局生效
+                </Badge>
+              </div>
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">应用名称</label>
+              <div className="max-w-md space-y-1.5">
+                <label className="text-xs font-medium" htmlFor="setting-app-name">
+                  平台显示名称
+                </label>
                 <Input
+                  id="setting-app-name"
                   value={draft.general.appName}
                   onChange={(e) =>
                     setDraft((p) => ({
@@ -163,176 +230,182 @@ function SettingsAdminEditor({
                   }
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium">默认语言</label>
-                  <Select
-                    value={draft.general.locale}
-                    onValueChange={(v) =>
-                      setDraft((p) => ({
-                        ...p,
-                        general: { ...p.general, locale: v },
-                      }))
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={saveMutation.isPending}
+                  onClick={() =>
+                    saveMutation.mutate({
+                      category: 'general',
+                      patch: draft.general,
+                    })
+                  }
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  保存通用设置
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={() => setResetTarget('general')}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  恢复默认
+                </Button>
+                {isDirty('general') && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setDraft((p) => ({ ...p, general: initialData.general }))
                     }
                   >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="zh-CN">简体中文 (zh-CN)</SelectItem>
-                      <SelectItem value="en-US">English (en-US)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium">系统时区</label>
-                  <Input
-                    value={draft.general.timezone}
-                    onChange={(e) =>
-                      setDraft((p) => ({
-                        ...p,
-                        general: { ...p.general, timezone: e.target.value },
-                      }))
-                    }
-                  />
-                </div>
+                    放弃修改
+                  </Button>
+                )}
               </div>
-              <Button
-                size="sm"
-                className="gap-1.5"
-                disabled={saveMutation.isPending}
-                onClick={() =>
-                  saveMutation.mutate({
-                    category: 'general',
-                    patch: draft.general,
-                  })
-                }
-              >
-                <Save className="h-3.5 w-3.5" />
-                保存通用设置
-              </Button>
             </CardContent>
           </Card>
-          <AdminAttachmentManager />
         </TabsContent>
 
         <TabsContent value="approval" className="mt-4">
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold">默认审批策略</CardTitle>
-              <p className="text-xs text-muted-foreground">
-                新建模板的默认规则，不影响已发布模板与运行中实例。
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="text-sm font-semibold">审批流转默认策略</CardTitle>
+                <Badge variant="secondary" className="text-[11px]">
+                  立即全局生效
+                </Badge>
+              </div>
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">默认审批人为空策略</label>
+              <div className="max-w-xs space-y-1.5">
+                <label className="text-xs font-medium">空审批人默认处理</label>
                 <Select
                   value={draft.approval.defaultEmptyPolicy}
-                  onValueChange={(v) =>
+                  onValueChange={(v: 'admin' | 'auto_pass') =>
                     setDraft((p) => ({
                       ...p,
-                      approval: {
-                        ...p.approval,
-                        defaultEmptyPolicy: v as 'admin' | 'auto_pass',
-                      },
+                      approval: { ...p.approval, defaultEmptyPolicy: v },
                     }))
                   }
                 >
-                  <SelectTrigger className="w-60">
+                  <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="admin">转交管理员处理</SelectItem>
-                    <SelectItem value="auto_pass">自动通过</SelectItem>
+                    <SelectItem value="admin">转交管理员兜底</SelectItem>
+                    <SelectItem value="auto_pass">自动跳过通过</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex items-center gap-2">
+              <label className="flex items-center gap-2 text-xs">
                 <Checkbox
-                  id="set-allow-withdraw"
                   checked={draft.approval.allowWithdraw}
-                  onCheckedChange={(checked) =>
+                  onCheckedChange={(c) =>
                     setDraft((p) => ({
                       ...p,
-                      approval: {
-                        ...p.approval,
-                        allowWithdraw: Boolean(checked),
-                      },
+                      approval: { ...p.approval, allowWithdraw: Boolean(c) },
                     }))
                   }
                 />
-                <label htmlFor="set-allow-withdraw" className="cursor-pointer text-xs">
-                  允许发起人撤回审批中的单据
-                </label>
-              </div>
-              <div className="flex items-center gap-2">
+                允许发起人在审批流转中主动撤回申请
+              </label>
+              <label className="flex items-center gap-2 text-xs">
                 <Checkbox
-                  id="set-require-reject"
                   checked={draft.approval.requireRejectComment}
-                  onCheckedChange={(checked) =>
+                  onCheckedChange={(c) =>
                     setDraft((p) => ({
                       ...p,
                       approval: {
                         ...p.approval,
-                        requireRejectComment: Boolean(checked),
+                        requireRejectComment: Boolean(c),
                       },
                     }))
                   }
                 />
-                <label htmlFor="set-require-reject" className="cursor-pointer text-xs">
-                  驳回时强制要求填写驳回原因
-                </label>
+                审批驳回时必须填写驳回理由
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={saveMutation.isPending}
+                  onClick={() =>
+                    saveMutation.mutate({
+                      category: 'approval',
+                      patch: draft.approval,
+                    })
+                  }
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  保存审批规则
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={() => setResetTarget('approval')}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  恢复默认
+                </Button>
               </div>
-              <Button
-                size="sm"
-                className="gap-1.5"
-                disabled={saveMutation.isPending}
-                onClick={() =>
-                  saveMutation.mutate({
-                    category: 'approval',
-                    patch: draft.approval,
-                  })
-                }
-              >
-                <Save className="h-3.5 w-3.5" />
-                保存审批规则
-              </Button>
             </CardContent>
           </Card>
-          <AdminAttachmentManager />
         </TabsContent>
 
         <TabsContent value="notification" className="mt-4">
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold">通知与定时催办</CardTitle>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="text-sm font-semibold">通知与超时催办</CardTitle>
+                <Badge variant="secondary" className="text-[11px]">
+                  立即全局生效
+                </Badge>
+              </div>
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
-              <div className="flex items-center gap-2">
+              <label className="flex items-center gap-2 text-xs">
                 <Checkbox
-                  id="set-reminder-enabled"
-                  checked={draft.notification.reminderEnabled}
-                  onCheckedChange={(checked) =>
+                  checked={draft.notification.inAppEnabled}
+                  onCheckedChange={(c) =>
                     setDraft((p) => ({
                       ...p,
                       notification: {
                         ...p.notification,
-                        reminderEnabled: Boolean(checked),
+                        inAppEnabled: Boolean(c),
                       },
                     }))
                   }
                 />
-                <label htmlFor="set-reminder-enabled" className="cursor-pointer text-xs">
-                  开启待办超时自动催办（Cron 巡检）
-                </label>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">重复催办冷却时间（小时）</label>
+                启用站内消息通知（关闭后将停止生成待办/结果/催办站内信，抄送记录除外）
+              </label>
+              <label className="flex items-center gap-2 text-xs">
+                <Checkbox
+                  checked={draft.notification.reminderEnabled}
+                  onCheckedChange={(c) =>
+                    setDraft((p) => ({
+                      ...p,
+                      notification: {
+                        ...p.notification,
+                        reminderEnabled: Boolean(c),
+                      },
+                    }))
+                  }
+                />
+                启用审批超时自动催办定时扫描
+              </label>
+              <div className="max-w-xs space-y-1.5">
+                <label className="text-xs font-medium">催办冷却间隔 (小时)</label>
                 <Input
                   type="number"
                   min={1}
-                  className="w-40"
+                  max={72}
                   value={draft.notification.reminderCooldownHours}
                   onChange={(e) =>
                     setDraft((p) => ({
@@ -345,32 +418,48 @@ function SettingsAdminEditor({
                   }
                 />
               </div>
-              <Button
-                size="sm"
-                className="gap-1.5"
-                disabled={saveMutation.isPending}
-                onClick={() =>
-                  saveMutation.mutate({
-                    category: 'notification',
-                    patch: draft.notification,
-                  })
-                }
-              >
-                <Save className="h-3.5 w-3.5" />
-                保存通知设置
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={saveMutation.isPending}
+                  onClick={() =>
+                    saveMutation.mutate({
+                      category: 'notification',
+                      patch: draft.notification,
+                    })
+                  }
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  保存通知设置
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={() => setResetTarget('notification')}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  恢复默认
+                </Button>
+              </div>
             </CardContent>
           </Card>
-          <AdminAttachmentManager />
         </TabsContent>
 
         <TabsContent value="file" className="mt-4 space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold">附件限制与数据备份</CardTitle>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="text-sm font-semibold">附件上传限制与清理策略</CardTitle>
+                <Badge variant="secondary" className="text-[11px]">
+                  上传实时校验 · 每小时定时清理
+                </Badge>
+              </div>
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium">单文件大小上限 (MB)</label>
                   <Input
@@ -390,7 +479,7 @@ function SettingsAdminEditor({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium">孤儿附件保留 (小时)</label>
+                  <label className="text-xs font-medium">孤立附件保留时长 (小时)</label>
                   <Input
                     type="number"
                     min={1}
@@ -427,6 +516,65 @@ function SettingsAdminEditor({
                   variant="outline"
                   size="sm"
                   className="gap-1.5"
+                  onClick={() => setResetTarget('file')}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  恢复默认
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="text-sm font-semibold">SQLite 数据库备份与保留</CardTitle>
+                <Badge variant="secondary" className="text-[11px]">
+                  支持在线热备份与下载
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4 text-sm">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="w-48 space-y-1.5">
+                  <label className="text-xs font-medium">备份保留天数</label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={draft.data.backupRetentionDays}
+                    onChange={(e) =>
+                      setDraft((p) => ({
+                        ...p,
+                        data: {
+                          ...p.data,
+                          backupRetentionDays: Number(e.target.value) || 30,
+                        },
+                      }))
+                    }
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5"
+                  disabled={saveMutation.isPending}
+                  onClick={() =>
+                    saveMutation.mutate({
+                      category: 'data',
+                      patch: {
+                        backupRetentionDays: draft.data.backupRetentionDays,
+                      },
+                    })
+                  }
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  保存保留策略
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="gap-1.5"
                   disabled={backupMutation.isPending}
                   onClick={() => backupMutation.mutate()}
                 >
@@ -439,12 +587,64 @@ function SettingsAdminEditor({
                   </span>
                 )}
               </div>
+
+              <div className="overflow-x-auto rounded-md border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="text-xs">备份文件名</TableHead>
+                      <TableHead className="text-xs">大小</TableHead>
+                      <TableHead className="text-xs">备份时间</TableHead>
+                      <TableHead className="text-right text-xs">操作</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {!backupsQuery.data || backupsQuery.data.items.length === 0 ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={4}
+                          className="py-6 text-center text-xs text-muted-foreground"
+                        >
+                          暂无数据库备份记录
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      backupsQuery.data.items.map((item) => (
+                        <TableRow key={item.filename}>
+                          <TableCell className="font-mono text-xs">
+                            {item.filename}
+                          </TableCell>
+                          <TableCell className="text-xs tabular-nums">
+                            {formatFileSize(item.sizeBytes)}
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground tabular-nums">
+                            {new Date(item.createdAt).toLocaleString('zh-CN')}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button asChild variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs">
+                              <a
+                                href={api.getBackupDownloadUrl(item.filename)}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                                下载
+                              </a>
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
             </CardContent>
           </Card>
+
           <AdminAttachmentManager />
         </TabsContent>
 
-        <TabsContent value="workbench" className="mt-4">
+        <TabsContent value="workbench" className="mt-4 space-y-4">
           <Card>
             <CardHeader>
               <CardTitle className="text-sm font-semibold">
@@ -454,27 +654,27 @@ function SettingsAdminEditor({
             <CardContent className="space-y-3 text-xs">
               {statusData ? (
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-md border p-3 space-y-1">
+                  <div className="space-y-1 rounded-md border p-3">
                     <div className="text-muted-foreground">服务健康状态</div>
                     <div className="flex items-center gap-2 font-medium">
                       <Badge>{statusData.status}</Badge>
                       <span>v{statusData.version} · {statusData.nodeVersion}</span>
                     </div>
                   </div>
-                  <div className="rounded-md border p-3 space-y-1">
+                  <div className="space-y-1 rounded-md border p-3">
                     <div className="text-muted-foreground">Workbench 应用配置</div>
                     <div className="font-medium">
                       App ID: {statusData.workbench.applicationId} · Scopes:{' '}
                       {statusData.workbench.registeredScopes.join(', ')}
                     </div>
                   </div>
-                  <div className="rounded-md border p-3 space-y-1">
+                  <div className="space-y-1 rounded-md border p-3">
                     <div className="text-muted-foreground">核心数据规模</div>
                     <div className="font-medium tabular-nums">
                       用户 {statusData.counts.users} · 模板 {statusData.counts.templates} · 审批单 {statusData.counts.instances} · 附件 {statusData.counts.attachments}
                     </div>
                   </div>
-                  <div className="rounded-md border p-3 space-y-1">
+                  <div className="space-y-1 rounded-md border p-3">
                     <div className="text-muted-foreground">最近用户同步</div>
                     <div className="font-medium">
                       {statusData.workbench.lastSyncedAt
@@ -488,7 +688,75 @@ function SettingsAdminEditor({
               )}
             </CardContent>
           </Card>
-          <AdminAttachmentManager />
+
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="text-sm font-semibold">
+                  安全审计日志保留策略
+                </CardTitle>
+                <Badge variant="secondary" className="text-[11px]">
+                  每日定时任务自动清理
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4 text-sm">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="w-48 space-y-1.5">
+                  <label className="text-xs font-medium">审计日志保留天数</label>
+                  <Input
+                    type="number"
+                    min={7}
+                    max={3650}
+                    value={draft.security.auditRetentionDays}
+                    onChange={(e) =>
+                      setDraft((p) => ({
+                        ...p,
+                        security: {
+                          ...p.security,
+                          auditRetentionDays: Number(e.target.value) || 180,
+                        },
+                      }))
+                    }
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={saveMutation.isPending}
+                  onClick={() =>
+                    saveMutation.mutate({
+                      category: 'security',
+                      patch: draft.security,
+                    })
+                  }
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  保存保留天数
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={() => setConfirmPruneAudit(true)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  清理过期审计日志
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  onClick={() => setResetTarget('security')}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  恢复默认
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
 
@@ -501,17 +769,48 @@ function SettingsAdminEditor({
         cancelLabel="继续编辑"
         variant="destructive"
         onConfirm={() => {
-          if (
-            tab === 'general' ||
-            tab === 'approval' ||
-            tab === 'notification' ||
-            tab === 'file'
-          ) {
-            resetCategory(tab);
+          if (tab === 'general') {
+            setDraft((p) => ({ ...p, general: initialData.general }));
+          } else if (tab === 'approval') {
+            setDraft((p) => ({ ...p, approval: initialData.approval }));
+          } else if (tab === 'notification') {
+            setDraft((p) => ({ ...p, notification: initialData.notification }));
+          } else if (tab === 'file') {
+            setDraft((p) => ({
+              ...p,
+              file: initialData.file,
+              data: initialData.data,
+            }));
+          } else if (tab === 'workbench') {
+            setDraft((p) => ({ ...p, security: initialData.security }));
           }
           if (pendingTab) setTab(pendingTab);
           setPendingTab(null);
         }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(resetTarget)}
+        onOpenChange={(open) => !open && setResetTarget(null)}
+        title="恢复该分类的默认设置？"
+        description="将把当前分类的所有配置项恢复为系统默认值并记录审计日志。"
+        confirmLabel="确认恢复默认"
+        cancelLabel="取消"
+        variant="destructive"
+        onConfirm={() => {
+          if (resetTarget) resetMutation.mutate(resetTarget);
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmPruneAudit}
+        onOpenChange={setConfirmPruneAudit}
+        title="清理过期审计日志？"
+        description={`将永久删除超过 ${draft.security.auditRetentionDays} 天的系统与权限审计记录。`}
+        confirmLabel="确认清理"
+        cancelLabel="取消"
+        variant="destructive"
+        onConfirm={() => pruneAuditMutation.mutate()}
       />
     </div>
   );

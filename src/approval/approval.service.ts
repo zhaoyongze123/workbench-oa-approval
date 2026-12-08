@@ -316,19 +316,16 @@ export class ApprovalService {
           })
           .run();
 
-        this.dbCtx.db
-          .insert(notifications)
-          .values({
-            id: randomUUID(),
-            userId: assigneeId,
-            instanceId,
-            type: 'task_assigned',
-            title: '您有新的待审批任务',
-            content: `审批单 ${instanceId} 等待您处理（环节：${step.waitingStageId}）`,
-            isRead: 0,
-            createdAt: now,
-          })
-          .run();
+        this.insertNotification({
+          id: randomUUID(),
+          userId: assigneeId,
+          instanceId,
+          type: 'task_assigned',
+          title: '您有新的待审批任务',
+          content: `审批单 ${instanceId} 等待您处理（环节：${step.waitingStageId}）`,
+          isRead: 0,
+          createdAt: now,
+        });
       }
 
       this.dbCtx.db
@@ -550,19 +547,16 @@ export class ApprovalService {
           })
           .run();
 
-        this.dbCtx.db
-          .insert(notifications)
-          .values({
-            id: randomUUID(),
-            userId: assigneeId,
-            instanceId: instance.id,
-            type: 'task_assigned',
-            title: '您有新的待审批任务',
-            content: `审批单 ${instance.id} 已流转至环节 ${nextStageId}`,
-            isRead: 0,
-            createdAt: now,
-          })
-          .run();
+        this.insertNotification({
+          id: randomUUID(),
+          userId: assigneeId,
+          instanceId: instance.id,
+          type: 'task_assigned',
+          title: '您有新的待审批任务',
+          content: `审批单 ${instance.id} 已流转至环节 ${nextStageId}`,
+          isRead: 0,
+          createdAt: now,
+        });
       }
 
       if (input.injectFailureBeforeNotify) {
@@ -570,20 +564,17 @@ export class ApprovalService {
       }
 
       if (nextInstanceStatus === 'approved' || nextInstanceStatus === 'rejected') {
-        this.dbCtx.db
-          .insert(notifications)
-          .values({
-            id: randomUUID(),
-            userId: instance.requesterId,
-            instanceId: instance.id,
-            type: `instance_${nextInstanceStatus}`,
-            title:
-              nextInstanceStatus === 'approved' ? '审批已通过' : '审批已驳回',
-            content: `您的审批单 ${instance.id} 最终结果为：${nextInstanceStatus}`,
-            isRead: 0,
-            createdAt: now,
-          })
-          .run();
+        this.insertNotification({
+          id: randomUUID(),
+          userId: instance.requesterId,
+          instanceId: instance.id,
+          type: `instance_${nextInstanceStatus}`,
+          title:
+            nextInstanceStatus === 'approved' ? '审批已通过' : '审批已驳回',
+          content: `您的审批单 ${instance.id} 最终结果为：${nextInstanceStatus}`,
+          isRead: 0,
+          createdAt: now,
+        });
       }
 
       this.dbCtx.db
@@ -699,19 +690,16 @@ export class ApprovalService {
         })
         .run();
 
-      this.dbCtx.db
-        .insert(notifications)
-        .values({
-          id: randomUUID(),
-          userId: input.targetUserId,
-          instanceId: instance.id,
-          type: 'task_transferred',
-          title: '收到转交的审批任务',
-          content: `${actorUserId} 将审批单 ${instance.id} 转交给您处理`,
-          isRead: 0,
-          createdAt: now,
-        })
-        .run();
+      this.insertNotification({
+        id: randomUUID(),
+        userId: input.targetUserId,
+        instanceId: instance.id,
+        type: 'task_transferred',
+        title: '收到转交的审批任务',
+        content: `${actorUserId} 将审批单 ${instance.id} 转交给您处理`,
+        isRead: 0,
+        createdAt: now,
+      });
 
       this.dbCtx.db
         .insert(auditLogs)
@@ -1261,19 +1249,16 @@ export class ApprovalService {
 
     const commitTx = this.dbCtx.sqlite.transaction(() => {
       for (const userId of remindedUserIds) {
-        this.dbCtx.db
-          .insert(notifications)
-          .values({
-            id: randomUUID(),
-            userId,
-            instanceId: instance.id,
-            type: 'reminder',
-            title: '审批催办提醒',
-            content: `发起人催办审批单「${titleText}」，请尽快处理`,
-            isRead: 0,
-            createdAt: now,
-          })
-          .run();
+        this.insertNotification({
+          id: randomUUID(),
+          userId,
+          instanceId: instance.id,
+          type: 'reminder',
+          title: '审批催办提醒',
+          content: `发起人催办审批单「${titleText}」，请尽快处理`,
+          isRead: 0,
+          createdAt: now,
+        });
       }
       this.dbCtx.db
         .insert(auditLogs)
@@ -1538,19 +1523,16 @@ export class ApprovalService {
             createdAt: now,
           })
           .run();
-        this.dbCtx.db
-          .insert(notifications)
-          .values({
-            id: randomUUID(),
-            userId: assigneeId,
-            instanceId: instance.id,
-            type: 'task_returned',
-            title: '审批单已退回至您的环节',
-            content: `审批单 ${instance.id} 被退回至「${destRule.name}」，原因：${input.comment}`,
-            isRead: 0,
-            createdAt: now,
-          })
-          .run();
+        this.insertNotification({
+          id: randomUUID(),
+          userId: assigneeId,
+          instanceId: instance.id,
+          type: 'task_returned',
+          title: '审批单已退回至您的环节',
+          content: `审批单 ${instance.id} 被退回至「${destRule.name}」，原因：${input.comment}`,
+          isRead: 0,
+          createdAt: now,
+        });
       });
 
       this.dbCtx.db
@@ -1749,19 +1731,16 @@ export class ApprovalService {
             })
             .run();
 
-          this.dbCtx.db
-            .insert(notifications)
-            .values({
-              id: randomUUID(),
-              userId: assigneeId,
-              instanceId,
-              type: 'task_assigned',
-              title: st.rule.taskType === 'handling' ? '您有新的待办理任务' : '您有新的待审批任务',
-              content: `审批单 ${instanceId} 等待您处理（环节：${st.rule.name}）`,
-              isRead: 0,
-              createdAt: now,
-            })
-            .run();
+          this.insertNotification({
+            id: randomUUID(),
+            userId: assigneeId,
+            instanceId,
+            type: 'task_assigned',
+            title: st.rule.taskType === 'handling' ? '您有新的待办理任务' : '您有新的待审批任务',
+            content: `审批单 ${instanceId} 等待您处理（环节：${st.rule.name}）`,
+            isRead: 0,
+            createdAt: now,
+          });
         });
       }
 
@@ -2059,19 +2038,16 @@ export class ApprovalService {
               createdAt: now,
             })
             .run();
-          this.dbCtx.db
-            .insert(notifications)
-            .values({
-              id: randomUUID(),
-              userId: assigneeId,
-              instanceId: instance.id,
-              type: 'task_assigned',
-              title: st.rule.taskType === 'handling' ? '您有新的待办理任务' : '您有新的待审批任务',
-              content: `审批单 ${instance.id} 已流转至环节 ${st.rule.name}`,
-              isRead: 0,
-              createdAt: now,
-            })
-            .run();
+          this.insertNotification({
+            id: randomUUID(),
+            userId: assigneeId,
+            instanceId: instance.id,
+            type: 'task_assigned',
+            title: st.rule.taskType === 'handling' ? '您有新的待办理任务' : '您有新的待审批任务',
+            content: `审批单 ${instance.id} 已流转至环节 ${st.rule.name}`,
+            isRead: 0,
+            createdAt: now,
+          });
         });
       }
 
@@ -2100,19 +2076,16 @@ export class ApprovalService {
       }
 
       if (nextInstanceStatus === 'approved' || nextInstanceStatus === 'rejected') {
-        this.dbCtx.db
-          .insert(notifications)
-          .values({
-            id: randomUUID(),
-            userId: instance.requesterId,
-            instanceId: instance.id,
-            type: `instance_${nextInstanceStatus}`,
-            title: nextInstanceStatus === 'approved' ? '审批已通过' : '审批已驳回',
-            content: `您的审批单 ${instance.id} 最终结果为：${nextInstanceStatus}`,
-            isRead: 0,
-            createdAt: now,
-          })
-          .run();
+        this.insertNotification({
+          id: randomUUID(),
+          userId: instance.requesterId,
+          instanceId: instance.id,
+          type: `instance_${nextInstanceStatus}`,
+          title: nextInstanceStatus === 'approved' ? '审批已通过' : '审批已驳回',
+          content: `您的审批单 ${instance.id} 最终结果为：${nextInstanceStatus}`,
+          isRead: 0,
+          createdAt: now,
+        });
       }
 
       this.dbCtx.db
@@ -2391,6 +2364,16 @@ export class ApprovalService {
       throw new NotFoundException('站内信不存在');
     }
     return { ok: true };
+  }
+
+  private insertNotification(values: typeof notifications.$inferInsert): void {
+    if (
+      values.type !== 'cc' &&
+      this.settings?.getAllSettings().notification.inAppEnabled === false
+    ) {
+      return;
+    }
+    this.dbCtx.db.insert(notifications).values(values).run();
   }
 
   markAllNotificationsRead(userId: string) {

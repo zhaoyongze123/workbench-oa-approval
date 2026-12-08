@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, like, or, sql } from 'drizzle-orm';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { and, desc, eq, like, lt, or, sql } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
 import {
   approvalInstances,
@@ -27,8 +28,6 @@ export type SettingsCategory =
 export interface SystemSettingsBundle {
   general: {
     appName: string;
-    locale: string;
-    timezone: string;
   };
   approval: {
     defaultEmptyPolicy: 'admin' | 'auto_pass';
@@ -50,15 +49,12 @@ export interface SystemSettingsBundle {
   };
   security: {
     auditRetentionDays: number;
-    strictLaunchPolicy: boolean;
   };
 }
 
 const DEFAULT_SETTINGS: SystemSettingsBundle = {
   general: {
     appName: 'OA 审批平台',
-    locale: 'zh-CN',
-    timezone: 'Asia/Shanghai',
   },
   approval: {
     defaultEmptyPolicy: 'admin',
@@ -80,7 +76,6 @@ const DEFAULT_SETTINGS: SystemSettingsBundle = {
   },
   security: {
     auditRetentionDays: 180,
-    strictLaunchPolicy: true,
   },
 };
 
@@ -94,10 +89,19 @@ function resolveBackupDir(): string {
 
 @Injectable()
 export class SettingsService {
+  private readonly logger = new Logger(SettingsService.name);
+
   constructor(
     @Inject(DB_CONTEXT) private readonly dbCtx: DatabaseContext,
     @Inject(APPLICATION_ID) private readonly applicationId: string,
   ) {}
+
+  getPublicSettings() {
+    const all = this.getAllSettings();
+    return {
+      appName: all.general.appName,
+    };
+  }
 
   getAllSettings(): SystemSettingsBundle {
     const rows = this.dbCtx.db.select().from(systemSettings).all();
@@ -183,6 +187,64 @@ export class SettingsService {
     return this.getAllSettings();
   }
 
+  resetCategory(actorId: string, category: SettingsCategory) {
+    const current = this.getAllSettings();
+    const defaults = { ...DEFAULT_SETTINGS[category] } as Record<
+      string,
+      unknown
+    >;
+    if (category === 'data') {
+      defaults.lastBackupAt = current.data.lastBackupAt;
+    }
+    const now = new Date().toISOString();
+
+    const tx = this.dbCtx.sqlite.transaction(() => {
+      const existing = this.dbCtx.db
+        .select()
+        .from(systemSettings)
+        .where(eq(systemSettings.key, category))
+        .get();
+      if (existing) {
+        this.dbCtx.db
+          .update(systemSettings)
+          .set({
+            valueJson: JSON.stringify(defaults),
+            updatedBy: actorId,
+            updatedAt: now,
+          })
+          .where(eq(systemSettings.key, category))
+          .run();
+      } else {
+        this.dbCtx.db
+          .insert(systemSettings)
+          .values({
+            key: category,
+            category,
+            valueJson: JSON.stringify(defaults),
+            updatedBy: actorId,
+            updatedAt: now,
+          })
+          .run();
+      }
+
+      this.dbCtx.db
+        .insert(permissionAuditLogs)
+        .values({
+          id: randomUUID(),
+          actorId,
+          targetType: 'settings',
+          targetId: category,
+          action: `reset_settings_${category}`,
+          beforeJson: JSON.stringify(current[category]),
+          afterJson: JSON.stringify(defaults),
+          createdAt: now,
+        })
+        .run();
+    });
+    tx();
+    return this.getAllSettings();
+  }
+
   async createDatabaseBackup(actorId: string) {
     const dir = resolveBackupDir();
     fs.mkdirSync(dir, { recursive: true });
@@ -209,11 +271,91 @@ export class SettingsService {
       })
       .run();
 
+    this.pruneOldBackups();
+
     return {
       filename,
       sizeBytes: stat.size,
       createdAt: now,
     };
+  }
+
+  listBackups() {
+    const dir = resolveBackupDir();
+    if (!fs.existsSync(dir)) return [];
+    const entries = fs.readdirSync(dir);
+    return entries
+      .filter((name) => name.endsWith('.sqlite'))
+      .map((name) => {
+        const stat = fs.statSync(path.join(dir, name));
+        return {
+          filename: name,
+          sizeBytes: stat.size,
+          createdAt: stat.mtime.toISOString(),
+        };
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  getBackupFilePath(filename: string): string {
+    const safeName = path.basename(filename);
+    if (safeName !== filename || !safeName.endsWith('.sqlite')) {
+      throw new NotFoundException('备份文件不存在');
+    }
+    const dir = resolveBackupDir();
+    const resolved = path.resolve(dir, safeName);
+    if (!resolved.startsWith(dir + path.sep) || !fs.existsSync(resolved)) {
+      throw new NotFoundException('备份文件不存在');
+    }
+    return resolved;
+  }
+
+  pruneOldBackups(retentionDays?: number): number {
+    const days = retentionDays ?? this.getAllSettings().data.backupRetentionDays;
+    const dir = resolveBackupDir();
+    if (!fs.existsSync(dir)) return 0;
+    const cutoffMs = Date.now() - Math.max(1, days) * 24 * 60 * 60 * 1000;
+    let deleted = 0;
+    for (const name of fs.readdirSync(dir)) {
+      if (!name.endsWith('.sqlite')) continue;
+      const fullPath = path.join(dir, name);
+      const stat = fs.statSync(fullPath);
+      if (stat.mtimeMs < cutoffMs) {
+        fs.unlinkSync(fullPath);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
+
+  pruneAuditLogs(retentionDays?: number): { deletedCount: number } {
+    const days =
+      retentionDays ?? this.getAllSettings().security.auditRetentionDays;
+    const cutoff = new Date(
+      Date.now() - Math.max(1, days) * 24 * 60 * 60 * 1000,
+    ).toISOString();
+    const result = this.dbCtx.db
+      .delete(permissionAuditLogs)
+      .where(lt(permissionAuditLogs.createdAt, cutoff))
+      .run();
+    return { deletedCount: result.changes };
+  }
+
+  @Cron(CronExpression.EVERY_DAY_AT_3AM)
+  scheduledAuditAndBackupPrune() {
+    try {
+      const backupsDeleted = this.pruneOldBackups();
+      const { deletedCount } = this.pruneAuditLogs();
+      if (backupsDeleted > 0 || deletedCount > 0) {
+        this.logger.log(
+          `Scheduled maintenance removed ${backupsDeleted} old backups and ${deletedCount} audit logs`,
+        );
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Scheduled maintenance failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   listAuditLogs(query: {

@@ -23,7 +23,10 @@ export class ReminderService {
 
   scanAndSendOverdueReminders(nowIso = new Date().toISOString()): number {
     const notifCfg = this.settings?.getAllSettings().notification;
-    if (notifCfg && notifCfg.reminderEnabled === false) {
+    if (
+      notifCfg &&
+      (notifCfg.reminderEnabled === false || notifCfg.inAppEnabled === false)
+    ) {
       return 0;
     }
     const cooldownMs =
