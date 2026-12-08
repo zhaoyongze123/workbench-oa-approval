@@ -5,6 +5,8 @@ import validator from '@rjsf/validator-ajv8';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Search, UserCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
+import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
 import {
   OA_RJSF_FIELDS,
   OA_RJSF_TEMPLATES,
@@ -13,11 +15,11 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { api, type DirectoryUser, type PublishedTemplate } from '@/lib/api';
+import { buildStageTitleMap, formatStageTitle } from '@/lib/stage-formatter';
 import { cn } from '@/lib/utils';
 import {
   applyFormulasAndLinkage,
@@ -102,6 +104,11 @@ export function NewApprovalPage() {
 
   const activeTemplate = selected ?? filteredTemplates[0] ?? templates[0] ?? null;
 
+  const stageTitleMap = useMemo(
+    () => buildStageTitleMap(templates),
+    [templates],
+  );
+
   const { visibleSchema, visibleUiSchema } = useMemo(() => {
     if (!activeTemplate) {
       return { visibleSchema: {}, visibleUiSchema: {} };
@@ -110,11 +117,29 @@ export function NewApprovalPage() {
       activeTemplate.formSchema,
       formData,
     );
-    return buildVisibleSchemaAndUi(
-      activeTemplate.formSchema,
-      activeTemplate.uiSchema ?? {},
-      hiddenKeys,
-    );
+    const { visibleSchema: vs, visibleUiSchema: vuis } =
+      buildVisibleSchemaAndUi(
+        activeTemplate.formSchema,
+        activeTemplate.uiSchema ?? {},
+        hiddenKeys,
+      );
+    const props = (vs.properties ?? {}) as Record<
+      string,
+      { enum?: unknown[]; title?: string }
+    >;
+    const enrichedUi: Record<string, unknown> = { ...vuis };
+    for (const [k, def] of Object.entries(props)) {
+      if (Array.isArray(def?.enum)) {
+        const curUi = (enrichedUi[k] ?? {}) as Record<string, unknown>;
+        if (!curUi['ui:placeholder']) {
+          enrichedUi[k] = {
+            ...curUi,
+            'ui:placeholder': `请选择${def.title ?? ''}`,
+          };
+        }
+      }
+    }
+    return { visibleSchema: vs, visibleUiSchema: enrichedUi };
   }, [activeTemplate, formData]);
 
   const flowEntries = useMemo(
@@ -156,6 +181,7 @@ export function NewApprovalPage() {
     onSuccess: async () => {
       setIdempotencyKey(crypto.randomUUID());
       await queryClient.invalidateQueries({ queryKey: ['instances'] });
+      toast.success('审批申请已提交');
       void navigate('/');
     },
     onError: (err) => setSubmitError(err.message),
@@ -218,7 +244,11 @@ export function NewApprovalPage() {
                         <FileText className="h-4 w-4 text-muted-foreground" />
                         {tpl.name}
                       </span>
-                      <Badge variant="secondary">v{tpl.versionNo}</Badge>
+                      {tpl.category && (
+                        <Badge variant="outline" className="text-[11px] font-normal">
+                          {tpl.category}
+                        </Badge>
+                      )}
                     </div>
                     {tpl.description && (
                       <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">
@@ -281,30 +311,20 @@ export function NewApprovalPage() {
                           className="mb-4 space-y-2 rounded-lg border bg-muted/20 p-3 text-xs"
                         >
                           <div className="font-medium text-foreground">
-                            自选审批人（{stageId}）
+                            自选审批人（{formatStageTitle(stageId, stageTitleMap)}）
                           </div>
-                          <div className="flex flex-wrap gap-3">
-                            {(usersQuery.data?.users ?? []).map((u) => (
-                              <label
-                                key={u.id}
-                                className="flex cursor-pointer items-center gap-1.5"
-                              >
-                                <Checkbox
-                                  checked={picked.includes(u.id)}
-                                  onCheckedChange={(checked) => {
-                                    setSelectedApprovers((prev) => {
-                                      const cur = prev[stageId] ?? [];
-                                      const next = checked
-                                        ? [...cur, u.id]
-                                        : cur.filter((x) => x !== u.id);
-                                      return { ...prev, [stageId]: next };
-                                    });
-                                  }}
-                                />
-                                <span>{u.displayName}</span>
-                              </label>
-                            ))}
-                          </div>
+                          <MemberGroupPicker
+                            mode="users-only"
+                            users={usersQuery.data?.users ?? []}
+                            selectedUserIds={picked}
+                            onChangeUsers={(ids) =>
+                              setSelectedApprovers((prev) => ({
+                                ...prev,
+                                [stageId]: ids,
+                              }))
+                            }
+                            searchPlaceholder="搜索审批人…"
+                          />
                         </div>
                       );
                     })}
@@ -362,7 +382,7 @@ export function NewApprovalPage() {
                         <span className="absolute -left-5 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-background bg-foreground/70" />
                         <div className="min-w-0">
                           <span className="font-medium">
-                            第 {idx + 1} 级 · {stageId}
+                            第 {idx + 1} 级 · {formatStageTitle(stageId, stageTitleMap)}
                           </span>
                           <Separator orientation="vertical" className="mx-2 inline-block h-3" />
                           <span className="text-xs text-muted-foreground">

@@ -14,7 +14,7 @@ import {
   Sun,
   Users,
 } from 'lucide-react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -76,7 +76,7 @@ export function AppShell() {
     ? '模板工作台'
     : (ROUTE_TITLES[location.pathname] ?? 'OA 审批');
 
-  const navItems = [
+  const dailyNavItems = [
     { to: '/', label: '审批工作台', icon: Inbox, end: true },
     { to: '/new', label: '发起审批', icon: FilePlus2 },
     {
@@ -85,22 +85,65 @@ export function AppShell() {
       icon: Bell,
       badge: unreadCount > 0 ? unreadCount : undefined,
     },
+  ];
+
+  const adminNavItems = [
     ...(ability.can('manage', 'Template') || currentUser?.role === 'admin'
-      ? [{ to: '/templates', label: '模板管理', icon: Settings2 }]
+      ? [{ to: '/templates', label: '模板管理', icon: Settings2, end: false }]
       : []),
     ...(ability.can('manage', 'User') || currentUser?.role === 'admin'
-      ? [{ to: '/admin/users', label: '用户管理', icon: Users }]
+      ? [{ to: '/admin/users', label: '用户管理', icon: Users, end: false }]
       : []),
     ...(ability.can('read', 'Analytics') || currentUser?.role === 'admin'
-      ? [{ to: '/admin/analytics', label: '统计分析', icon: BarChart3 }]
+      ? [{ to: '/admin/analytics', label: '统计分析', icon: BarChart3, end: false }]
       : []),
     ...(ability.can('read', 'AuditLog') || currentUser?.role === 'admin'
-      ? [{ to: '/admin/permissions', label: '权限管理', icon: ShieldCheck }]
+      ? [{ to: '/admin/permissions', label: '权限管理', icon: ShieldCheck, end: false }]
       : []),
     ...(ability.can('manage', 'Settings') || currentUser?.role === 'admin'
-      ? [{ to: '/admin/settings', label: '系统设置', icon: Settings }]
+      ? [{ to: '/admin/settings', label: '系统设置', icon: Settings, end: false }]
       : []),
   ];
+
+  const renderNavItem = (item: {
+    to: string;
+    label: string;
+    icon: typeof Inbox;
+    end?: boolean;
+    badge?: number;
+  }) => (
+    <NavLink
+      key={item.to}
+      to={item.to}
+      end={item.end}
+      title={collapsed ? item.label : undefined}
+      className={({ isActive }) =>
+        cn(
+          'flex items-center rounded-md px-2.5 py-2 text-sm font-medium transition-colors',
+          collapsed ? 'justify-center' : 'justify-between',
+          isActive
+            ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+            : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground',
+        )
+      }
+    >
+      <span className="relative flex items-center gap-2.5">
+        <item.icon className="h-4 w-4 shrink-0" />
+        {collapsed && item.badge !== undefined && (
+          <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-destructive" />
+        )}
+        {!collapsed && <span>{item.label}</span>}
+      </span>
+      {!collapsed && item.badge !== undefined && (
+        <Badge
+          variant="secondary"
+          className="h-5 min-w-5 justify-center px-1.5 text-[11px]"
+        >
+          {item.badge}
+        </Badge>
+      )}
+    </NavLink>
+  );
 
   const handleSwitchDevUser = (userId: string) => {
     setDevUserId(userId);
@@ -138,40 +181,27 @@ export function AppShell() {
           )}
         </div>
 
-        <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2.5">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              title={collapsed ? item.label : undefined}
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center rounded-md px-2.5 py-2 text-sm font-medium transition-colors',
-                  collapsed ? 'justify-center' : 'justify-between',
-                  isActive
-                    ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-                    : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground',
-                )
-              }
-            >
-              <span className="relative flex items-center gap-2.5">
-                <item.icon className="h-4 w-4 shrink-0" />
-                {collapsed && item.badge !== undefined && (
-                  <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-destructive" />
-                )}
-                {!collapsed && <span>{item.label}</span>}
-              </span>
-              {!collapsed && item.badge !== undefined && (
-                <Badge
-                  variant="secondary"
-                  className="h-5 min-w-5 justify-center px-1.5 text-[11px]"
-                >
-                  {item.badge}
-                </Badge>
+        <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto p-2.5">
+          <div className="space-y-1">
+            {!collapsed && (
+              <div className="px-2.5 pb-1 text-[11px] font-medium text-muted-foreground">
+                日常办公
+              </div>
+            )}
+            {dailyNavItems.map(renderNavItem)}
+          </div>
+          {adminNavItems.length > 0 && (
+            <div className="space-y-1">
+              {collapsed ? (
+                <Separator className="my-2" />
+              ) : (
+                <div className="px-2.5 pb-1 text-[11px] font-medium text-muted-foreground">
+                  管理后台
+                </div>
               )}
-            </NavLink>
-          ))}
+              {adminNavItems.map(renderNavItem)}
+            </div>
+          )}
         </nav>
 
         <div className="shrink-0 border-t border-sidebar-border p-3 space-y-2.5">
@@ -256,11 +286,6 @@ export function AppShell() {
             >
               {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </Button>
-            {location.pathname !== '/new' && (
-              <Button asChild size="sm" className="h-8">
-                <Link to="/new">发起审批</Link>
-              </Button>
-            )}
           </div>
         </header>
 

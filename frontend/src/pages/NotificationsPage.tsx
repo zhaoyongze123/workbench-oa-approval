@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CheckCheck, RefreshCw } from 'lucide-react';
+import { Bell, Check, CheckCheck, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import { InstanceDetailSheet } from '@/components/InstanceDetailSheet';
+import { EmptyState } from '@/components/composite/EmptyState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -21,6 +23,12 @@ export function NotificationsPage() {
     queryFn: () => api.listNotifications(filter === 'unread'),
   });
 
+  const unreadCountQuery = useQuery({
+    queryKey: ['notifications', 'unread'],
+    queryFn: () => api.listNotifications(true),
+  });
+  const unreadCount = unreadCountQuery.data?.notifications.length ?? 0;
+
   const markReadMutation = useMutation({
     mutationFn: (id: string) => api.markNotificationRead(id),
     onSuccess: () =>
@@ -29,8 +37,10 @@ export function NotificationsPage() {
 
   const markAllMutation = useMutation({
     mutationFn: api.markAllNotificationsRead,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    onSuccess: async () => {
+      toast.success('已将全部消息标为已读');
+      await queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
   });
 
   const items = listQuery.data?.notifications ?? [];
@@ -56,7 +66,17 @@ export function NotificationsPage() {
       >
         <TabsList>
           <TabsTrigger value="all">全部消息</TabsTrigger>
-          <TabsTrigger value="unread">仅未读</TabsTrigger>
+          <TabsTrigger value="unread" className="gap-1.5">
+            <span>仅未读</span>
+            {unreadCount > 0 && (
+              <Badge
+                variant="secondary"
+                className="h-4 min-w-4 px-1 text-[10px]"
+              >
+                {unreadCount}
+              </Badge>
+            )}
+          </TabsTrigger>
         </TabsList>
       </Tabs>
 
@@ -82,8 +102,12 @@ export function NotificationsPage() {
             </Button>
           </Card>
         ) : items.length === 0 ? (
-          <Card className="p-8 text-center text-sm text-muted-foreground">
-            {filter === 'unread' ? '暂无未读消息' : '暂无站内信通知'}
+          <Card>
+            <EmptyState
+              icon={<Bell className="h-5 w-5" />}
+              title={filter === 'unread' ? '暂无未读消息' : '暂无站内信通知'}
+              description="有新的待办提醒或审批进度变更时会第一时间通知你。"
+            />
           </Card>
         ) : (
           items.map((n) => (
