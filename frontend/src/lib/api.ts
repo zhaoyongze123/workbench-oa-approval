@@ -69,6 +69,9 @@ export interface FlowNodeDataV2 {
   duplicatePolicy?: 'keep' | 'auto_pass';
   timeoutHours?: number;
   conditionFeel?: string;
+  conditionGroup?: Record<string, unknown>;
+  returnPolicy?: 'reject_end' | 'return_to_previous' | 'return_to_stage';
+  returnTargetStageId?: string;
   actionPermissions?: FlowActionPermissionsV2;
   fieldPermissions?: Record<string, FieldPermissionLevel>;
 }
@@ -191,7 +194,7 @@ export interface ApprovalTask {
   taskType?: 'approval' | 'handling';
   stepOrder?: number | null;
   dueAt?: string | null;
-  status: 'pending' | 'approved' | 'rejected' | 'canceled' | 'transferred';
+  status: 'pending' | 'approved' | 'rejected' | 'canceled' | 'transferred' | 'returned';
   decision: string | null;
   comment: string | null;
   transferredFrom: string | null;
@@ -224,6 +227,8 @@ export interface InstanceDetail {
   auditLogs: AuditLog[];
   fieldPermissions?: Record<string, FieldPermissionLevel>;
   actionPermissions?: FlowActionPermissionsV2;
+  returnPolicy?: 'reject_end' | 'return_to_previous' | 'return_to_stage';
+  returnTargetStageId?: string;
   upcomingStages?: PreviewFlowStage[];
 }
 
@@ -715,6 +720,14 @@ export const api = {
     payload: { taskId: string; targetUserId: string; comment?: string },
   ) =>
     request<InstanceDetail>(`/api/approvals/${instanceId}/transfer`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  returnTask: (
+    instanceId: string,
+    payload: { taskId: string; targetStageId?: string; comment: string },
+  ) =>
+    request<InstanceDetail>(`/api/approvals/${instanceId}/return`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

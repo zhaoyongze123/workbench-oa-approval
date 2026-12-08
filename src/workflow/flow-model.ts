@@ -24,6 +24,13 @@ export type EmptyApproverPolicy = z.infer<typeof EmptyApproverPolicySchema>;
 const DuplicateApproverPolicySchema = z.enum(['keep', 'auto_pass']);
 type DuplicateApproverPolicy = z.infer<typeof DuplicateApproverPolicySchema>;
 
+const ReturnPolicySchema = z.enum([
+  'reject_end',
+  'return_to_previous',
+  'return_to_stage',
+]);
+type ReturnPolicy = z.infer<typeof ReturnPolicySchema>;
+
 const ActionPermissionsSchema = z.object({
   approve: z.boolean().default(true),
   reject: z.boolean().default(true),
@@ -45,6 +52,9 @@ const NodeDataV2Schema = z.object({
   duplicatePolicy: DuplicateApproverPolicySchema.optional(),
   timeoutHours: z.number().int().min(1).max(720).optional(),
   conditionFeel: z.string().max(500).optional(),
+  conditionGroup: z.record(z.unknown()).optional(),
+  returnPolicy: ReturnPolicySchema.optional(),
+  returnTargetStageId: z.string().min(1).optional(),
   actionPermissions: ActionPermissionsSchema.optional(),
   fieldPermissions: z.record(z.string(), FieldPermissionLevelSchema).optional(),
 });
@@ -102,6 +112,8 @@ export interface CompiledStageRuleV2 {
   fallbackUserId?: string;
   duplicatePolicy: DuplicateApproverPolicy;
   timeoutHours?: number;
+  returnPolicy?: ReturnPolicy;
+  returnTargetStageId?: string;
   actionPermissions: {
     approve: boolean;
     reject: boolean;

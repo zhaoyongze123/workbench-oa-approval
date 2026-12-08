@@ -902,6 +902,8 @@ export class ApprovalService {
           ...detail,
           fieldPermissions: rule?.fieldPermissions,
           actionPermissions: rule?.actionPermissions,
+          returnPolicy: rule?.returnPolicy ?? 'reject_end',
+          returnTargetStageId: rule?.returnTargetStageId,
         };
       }
 
@@ -1306,6 +1308,221 @@ export class ApprovalService {
       succeededCount,
       failedCount: results.length - succeededCount,
     };
+  }
+
+  async returnTask(
+    actorUserId: string,
+    input: {
+      instanceId: string;
+      taskId: string;
+      targetStageId?: string;
+      comment: string;
+      channel?: ActionChannel;
+    },
+  ) {
+    const instance = this.dbCtx.db
+      .select()
+      .from(approvalInstances)
+      .where(eq(approvalInstances.id, input.instanceId))
+      .get();
+    if (!instance) {
+      throw new NotFoundException('审批实例不存在');
+    }
+    if (instance.status !== 'pending') {
+      throw new ConflictException('审批实例已结束，无法退回');
+    }
+
+    const allTasks = this.dbCtx.db
+      .select()
+      .from(approvalTasks)
+      .where(eq(approvalTasks.instanceId, instance.id))
+      .all();
+    const targetTask = allTasks.find((t) => t.id === input.taskId);
+    if (!targetTask) {
+      throw new NotFoundException('审批任务不存在');
+    }
+    this.policy.assertCanActOnTask(actorUserId, targetTask);
+
+    const version = this.templates.getVersionById(instance.templateVersionId);
+    if ((version.flowSchemaVersion ?? 1) !== 2) {
+      throw new BadRequestException('当前模板版本不支持退回指定节点');
+    }
+
+    const flowRules = JSON.parse(version.flowRulesJson) as Record<
+      string,
+      CompiledStageRuleV2
+    >;
+    const currentRule = flowRules[targetTask.stageId];
+    const returnPolicy = currentRule?.returnPolicy ?? 'reject_end';
+    if (returnPolicy === 'reject_end') {
+      throw new ForbiddenException('当前节点未开启退回功能');
+    }
+
+    let resolvedTargetStageId: string | undefined;
+    if (returnPolicy === 'return_to_stage') {
+      resolvedTargetStageId =
+        input.targetStageId ?? currentRule?.returnTargetStageId;
+    } else if (returnPolicy === 'return_to_previous') {
+      const prevApproved = allTasks
+        .filter(
+          (t) =>
+            t.status === 'approved' && t.stageId !== targetTask.stageId,
+        )
+        .at(-1);
+      resolvedTargetStageId = prevApproved?.stageId;
+    }
+
+    if (!resolvedTargetStageId) {
+      throw new BadRequestException('当前为首节点或未配置退回目标节点，无法退回');
+    }
+    if (resolvedTargetStageId === targetTask.stageId) {
+      throw new BadRequestException('不能退回到当前所在节点');
+    }
+    const destRule = flowRules[resolvedTargetStageId];
+    if (!destRule) {
+      throw new BadRequestException('目标退回节点不存在');
+    }
+
+    const formData = JSON.parse(instance.formDataJson) as Record<
+      string,
+      unknown
+    >;
+
+    // Rewind BPMN state by replaying from start until waitingStageIds includes resolvedTargetStageId
+    let step = await this.bpmn.startProcessV2(version.bpmnXml, {
+      form: formData,
+      requesterId: instance.requesterId,
+    });
+
+    for (let hop = 0; hop < 20 && step.status === 'waiting'; hop++) {
+      if (step.waitingStageIds.includes(resolvedTargetStageId)) {
+        break;
+      }
+      const nextToSignal = step.waitingStageIds[0];
+      if (!nextToSignal) break;
+      step = await this.bpmn.signalStageV2(step.stateJson, nextToSignal, {
+        approved: true,
+        outcome: 'approved',
+        form: formData,
+      });
+    }
+
+    if (
+      step.status !== 'waiting' ||
+      !step.waitingStageIds.includes(resolvedTargetStageId)
+    ) {
+      throw new BadRequestException('目标退回节点不在当前审批路径中');
+    }
+
+    const resolvedAssignees = this.approverResolver.resolveStageApprovers({
+      rule: destRule,
+      requesterId: instance.requesterId,
+      formData,
+      priorApprovedUserIds: new Set(),
+    });
+    const nextAssigneeIds =
+      destRule.mode === 'sequential'
+        ? resolvedAssignees.assigneeIds.slice(0, 1)
+        : resolvedAssignees.assigneeIds;
+    if (nextAssigneeIds.length === 0) {
+      throw new BadRequestException('目标退回节点未匹配到可用审批人');
+    }
+
+    const now = new Date().toISOString();
+    const channel: ActionChannel = input.channel ?? 'web';
+    const expectedLockVersion = instance.lockVersion;
+
+    const commitTx = this.dbCtx.sqlite.transaction(() => {
+      const casRes = this.dbCtx.db
+        .update(approvalInstances)
+        .set({
+          currentStageId: resolvedTargetStageId,
+          bpmnStateJson: step.stateJson,
+          lockVersion: expectedLockVersion + 1,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(approvalInstances.id, instance.id),
+            eq(approvalInstances.lockVersion, expectedLockVersion),
+          ),
+        )
+        .run();
+      if (casRes.changes !== 1) {
+        throw new ConflictException('并发冲突，请重试');
+      }
+
+      this.dbCtx.db
+        .update(approvalTasks)
+        .set({
+          status: 'returned',
+          decision: 'returned',
+          comment: input.comment,
+          handledAt: now,
+        })
+        .where(eq(approvalTasks.id, targetTask.id))
+        .run();
+
+      for (const other of allTasks) {
+        if (other.id !== targetTask.id && other.status === 'pending') {
+          this.dbCtx.db
+            .update(approvalTasks)
+            .set({ status: 'canceled', handledAt: now })
+            .where(eq(approvalTasks.id, other.id))
+            .run();
+        }
+      }
+
+      nextAssigneeIds.forEach((assigneeId, idx) => {
+        this.dbCtx.db
+          .insert(approvalTasks)
+          .values({
+            id: randomUUID(),
+            instanceId: instance.id,
+            stageId: resolvedTargetStageId!,
+            assigneeId,
+            taskType: destRule.taskType,
+            stepOrder: idx,
+            status: 'pending',
+            createdAt: now,
+          })
+          .run();
+        this.dbCtx.db
+          .insert(notifications)
+          .values({
+            id: randomUUID(),
+            userId: assigneeId,
+            instanceId: instance.id,
+            type: 'task_returned',
+            title: '审批单已退回至您的环节',
+            content: `审批单 ${instance.id} 被退回至「${destRule.name}」，原因：${input.comment}`,
+            isRead: 0,
+            createdAt: now,
+          })
+          .run();
+      });
+
+      this.dbCtx.db
+        .insert(auditLogs)
+        .values({
+          id: randomUUID(),
+          instanceId: instance.id,
+          actorId: actorUserId,
+          channel,
+          action: 'task_returned',
+          payloadJson: JSON.stringify({
+            fromTaskId: targetTask.id,
+            fromStageId: targetTask.stageId,
+            targetStageId: resolvedTargetStageId,
+            comment: input.comment,
+          }),
+          createdAt: now,
+        })
+        .run();
+    });
+
+    commitTx();
+    return this.getInstanceWithUpcoming(actorUserId, instance.id);
   }
 
   private async resolveV2AutoPasses(params: {

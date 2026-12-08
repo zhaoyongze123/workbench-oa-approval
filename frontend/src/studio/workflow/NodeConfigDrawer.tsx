@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { ConditionRuleBuilder } from '@/components/composite/ConditionRuleBuilder';
+import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -18,6 +20,13 @@ import {
   type FlowActionPermissionsV2,
   type FlowNodeDataV2,
 } from '@/lib/api';
+import { cn } from '@/lib/utils';
+import type { OaConditionGroup } from '../../../../src/shared/form-rules/index.js';
+import {
+  buildWorkflowConditionFields,
+  feelToOaGroup,
+  oaGroupToFeel,
+} from './condition-feel-bridge';
 import type { CanvasNodeData, OaCanvasNodeKind } from './flowgram-adapter';
 
 interface NodeConfigDrawerProps {
@@ -25,26 +34,19 @@ interface NodeConfigDrawerProps {
   nodeKind: OaCanvasNodeKind | null;
   data: Partial<CanvasNodeData> | null;
   formSchema: Record<string, unknown>;
+  availableStages: Array<{ id: string; title: string }>;
   onUpdateField: <K extends keyof CanvasNodeData>(
     key: K,
     val: CanvasNodeData[K],
   ) => void;
 }
 
-const ROLE_OPTIONS = [
-  { value: 'manager', label: '部门主管 (manager)' },
-  { value: 'finance', label: '财务 (finance)' },
-  { value: 'hr', label: '人事行政 (hr)' },
-  { value: 'legal', label: '法务 (legal)' },
-  { value: 'vp', label: '分管副总 (vp)' },
-  { value: 'admin', label: '系统管理员 (admin)' },
-];
-
 export function NodeConfigDrawer({
   nodeId,
   nodeKind,
   data,
   formSchema,
+  availableStages,
   onUpdateField,
 }: NodeConfigDrawerProps) {
   const usersQuery = useQuery({
@@ -57,10 +59,6 @@ export function NodeConfigDrawer({
     queryFn: api.listUserGroups,
     staleTime: 60_000,
   });
-
-  const [condField, setCondField] = useState('');
-  const [condOp, setCondOp] = useState('>=');
-  const [condValue, setCondValue] = useState('');
 
   const users = useMemo(() => usersQuery.data?.users ?? [], [usersQuery.data]);
   const groups = useMemo(
@@ -77,6 +75,10 @@ export function NodeConfigDrawer({
       title: typeof prop.title === 'string' ? prop.title : key,
     }));
   }, [formSchema]);
+  const conditionFields = useMemo(
+    () => buildWorkflowConditionFields(formSchema, users),
+    [formSchema, users],
+  );
 
   if (!nodeId || !nodeKind || !data) {
     return (
@@ -98,18 +100,15 @@ export function NodeConfigDrawer({
 
   const selectedUserIds = data.assigneeIds ?? [];
   const selectedGroupIds = data.assigneeGroupIds ?? [];
-  const toggleUser = (uid: string) => {
-    const next = selectedUserIds.includes(uid)
-      ? selectedUserIds.filter((x) => x !== uid)
-      : [...selectedUserIds, uid];
-    onUpdateField('assigneeIds', next);
-  };
-  const toggleGroup = (gid: string) => {
-    const next = selectedGroupIds.includes(gid)
-      ? selectedGroupIds.filter((x) => x !== gid)
-      : [...selectedGroupIds, gid];
-    onUpdateField('assigneeGroupIds', next);
-  };
+  const otherStages = availableStages.filter((s) => s.id !== nodeId);
+
+  const conditionGroupValue: OaConditionGroup =
+    (data.conditionGroup as OaConditionGroup | undefined) ??
+    feelToOaGroup(data.conditionFeel ?? '') ?? {
+      id: 'root',
+      combinator: 'and',
+      rules: [],
+    };
 
   const defaultActions: FlowActionPermissionsV2 = {
     approve: data.actionPermissions?.approve ?? true,
@@ -119,7 +118,12 @@ export function NodeConfigDrawer({
   };
 
   return (
-    <aside className="flex min-h-0 w-80 shrink-0 flex-col border-l bg-background">
+    <aside
+      className={cn(
+        'flex min-h-0 shrink-0 flex-col border-l bg-background',
+        nodeKind === 'condition_branch' ? 'w-[440px]' : 'w-80',
+      )}
+    >
       <div className="flex items-center justify-between border-b px-4 py-3">
         <span className="text-xs font-semibold">节点属性配置</span>
         <Badge variant="outline" className="text-[10px] font-normal">
@@ -160,94 +164,59 @@ export function NodeConfigDrawer({
                   {nodeKind !== 'cc' && (
                     <SelectItem value="self_select">发起人自选</SelectItem>
                   )}
-                  <SelectItem value="manager">直属主管（历史兼容）</SelectItem>
-                  <SelectItem value="role">指定角色（历史兼容）</SelectItem>
+                  <SelectItem value="manager">直属主管</SelectItem>
+                  <SelectItem value="multi_manager">连续多级主管</SelectItem>
+                  <SelectItem value="dept_head">部门负责人</SelectItem>
+                  {data.assigneeType === 'role' && (
+                    <SelectItem value="role">指定角色（历史兼容）</SelectItem>
+                  )}
                 </SelectContent>
               </Select>
             </div>
 
             {(data.assigneeType ?? 'users') === 'users' && (
-              <div className="space-y-1.5">
+              <div className="space-y-1.5" data-testid="node-users-picker">
                 <label className="font-medium text-foreground">选择成员</label>
-                <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border p-2">
-                  {users.map((u) => (
-                    <div
-                      key={u.id}
-                      className="flex items-center gap-2 rounded px-1 py-1 hover:bg-muted/40"
-                    >
-                      <Checkbox
-                        id={`node-user-${u.id}`}
-                        checked={selectedUserIds.includes(u.id)}
-                        onCheckedChange={() => toggleUser(u.id)}
-                      />
-                      <label
-                        htmlFor={`node-user-${u.id}`}
-                        className="flex-1 cursor-pointer text-xs"
-                      >
-                        {u.displayName}{' '}
-                        <span className="text-muted-foreground">
-                          ({u.department})
-                        </span>
-                      </label>
-                    </div>
-                  ))}
-                </div>
+                <MemberGroupPicker
+                  mode="users-only"
+                  users={users}
+                  selectedUserIds={selectedUserIds}
+                  onChangeUsers={(ids) => onUpdateField('assigneeIds', ids)}
+                  searchPlaceholder="搜索成员…"
+                />
               </div>
             )}
 
             {data.assigneeType === 'user_group' && (
-              <div className="space-y-1.5">
+              <div className="space-y-1.5" data-testid="node-groups-picker">
                 <label className="font-medium text-foreground">选择用户组</label>
-                <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border p-2">
-                  {groups.length === 0 ? (
-                    <p className="py-2 text-center text-[11px] text-muted-foreground">
-                      暂无用户组，请先在「用户管理」中创建
-                    </p>
-                  ) : (
-                    groups.map((g) => (
-                      <div
-                        key={g.id}
-                        className="flex items-center gap-2 rounded px-1 py-1 hover:bg-muted/40"
-                      >
-                        <Checkbox
-                          id={`node-group-${g.id}`}
-                          checked={selectedGroupIds.includes(g.id)}
-                          onCheckedChange={() => toggleGroup(g.id)}
-                        />
-                        <label
-                          htmlFor={`node-group-${g.id}`}
-                          className="flex-1 cursor-pointer text-xs"
-                        >
-                          {g.name}{' '}
-                          <span className="text-muted-foreground">
-                            ({g.members.length} 人)
-                          </span>
-                        </label>
-                      </div>
-                    ))
-                  )}
-                </div>
+                <MemberGroupPicker
+                  mode="groups-only"
+                  users={users}
+                  groups={groups.map((g) => ({
+                    id: g.id,
+                    name: g.name,
+                    memberCount: g.members.length,
+                  }))}
+                  selectedUserIds={[]}
+                  selectedGroupIds={selectedGroupIds}
+                  onChangeUsers={() => {}}
+                  onChangeGroups={(ids) =>
+                    onUpdateField('assigneeGroupIds', ids)
+                  }
+                  searchPlaceholder="搜索用户组…"
+                />
               </div>
             )}
 
             {data.assigneeType === 'role' && (
-              <div className="space-y-1.5">
-                <label className="font-medium text-foreground">选择角色</label>
-                <Select
-                  value={data.assigneeRole ?? 'manager'}
-                  onValueChange={(val) => onUpdateField('assigneeRole', val)}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ROLE_OPTIONS.map((r) => (
-                      <SelectItem key={r.value} value={r.value}>
-                        {r.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <div className="space-y-1.5 rounded-md border border-amber-500/30 bg-amber-500/5 p-2.5">
+                <div className="font-medium text-foreground">
+                  历史角色配置：{data.assigneeRole ?? '未指定'}
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  硬编码角色策略已废弃，建议切换为「用户组」或「指定成员」以匹配真实组织架构。
+                </p>
               </div>
             )}
 
@@ -363,6 +332,100 @@ export function NodeConfigDrawer({
               </div>
             </div>
 
+            {data.emptyApproverPolicy === 'fallback_user' && (
+              <div className="space-y-1.5" data-testid="fallback-user-picker">
+                <label className="font-medium text-foreground">
+                  指定兜底审批人
+                </label>
+                <MemberGroupPicker
+                  mode="users-only"
+                  users={users}
+                  selectedUserIds={
+                    data.fallbackUserId ? [data.fallbackUserId] : []
+                  }
+                  onChangeUsers={(ids) =>
+                    onUpdateField('fallbackUserId', ids[ids.length - 1] ?? undefined)
+                  }
+                  searchPlaceholder="选择兜底人…"
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1.5">
+                <label className="font-medium text-foreground">
+                  退回策略
+                </label>
+                <Select
+                  value={data.returnPolicy ?? 'reject_end'}
+                  onValueChange={(val) =>
+                    onUpdateField(
+                      'returnPolicy',
+                      val as FlowNodeDataV2['returnPolicy'],
+                    )
+                  }
+                >
+                  <SelectTrigger data-testid="return-policy-select">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="reject_end">仅驳回终止</SelectItem>
+                    <SelectItem value="return_to_previous">
+                      允许退回上一节点
+                    </SelectItem>
+                    <SelectItem value="return_to_stage">
+                      允许退回指定节点
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-medium text-foreground">
+                  超时提醒（小时）
+                </label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={720}
+                  value={data.timeoutHours ?? ''}
+                  placeholder="不限"
+                  onChange={(e) => {
+                    const num = Number(e.target.value);
+                    onUpdateField(
+                      'timeoutHours',
+                      e.target.value && !Number.isNaN(num) ? num : undefined,
+                    );
+                  }}
+                />
+              </div>
+            </div>
+
+            {data.returnPolicy === 'return_to_stage' && (
+              <div className="space-y-1.5">
+                <label className="font-medium text-foreground">
+                  指定退回目标节点
+                </label>
+                <Select
+                  value={data.returnTargetStageId ?? ''}
+                  onValueChange={(val) =>
+                    onUpdateField('returnTargetStageId', val || undefined)
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="选择目标审批节点…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {otherStages.map((st) => (
+                      <SelectItem key={st.id} value={st.id}>
+                        {st.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
             <Separator />
             <div className="space-y-2">
               <div className="font-medium text-foreground">节点操作权限</div>
@@ -449,76 +512,27 @@ export function NodeConfigDrawer({
         {nodeKind === 'condition_branch' && (
           <>
             <Separator />
-            <div className="space-y-2">
-              <div className="font-medium text-foreground">分支条件表达式</div>
-              <div className="grid grid-cols-3 gap-1.5">
-                <Select
-                  value={condField || formFields[0]?.key || ''}
-                  onValueChange={(val) => {
-                    setCondField(val);
-                    if (condValue !== '') {
-                      onUpdateField(
-                        'conditionFeel',
-                        `form.${val} ${condOp} ${condValue}`,
-                      );
-                    }
-                  }}
-                >
-                  <SelectTrigger className="h-7 text-[11px]">
-                    <SelectValue placeholder="字段" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {formFields.map((f) => (
-                      <SelectItem key={f.key} value={f.key}>
-                        {f.title}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select
-                  value={condOp}
-                  onValueChange={(val) => {
-                    setCondOp(val);
-                    const f = condField || formFields[0]?.key;
-                    if (f && condValue !== '') {
-                      onUpdateField('conditionFeel', `form.${f} ${val} ${condValue}`);
-                    }
-                  }}
-                >
-                  <SelectTrigger className="h-7 text-[11px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="=">等于 (=)</SelectItem>
-                    <SelectItem value="!=">不等于 (!=)</SelectItem>
-                    <SelectItem value=">">大于 (&gt;)</SelectItem>
-                    <SelectItem value=">=">大于等于 (&gt;=)</SelectItem>
-                    <SelectItem value="<">小于 (&lt;)</SelectItem>
-                    <SelectItem value="<=">小于等于 (&lt;=)</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Input
-                  className="h-7 text-[11px]"
-                  value={condValue}
-                  placeholder="对比值"
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setCondValue(nextVal);
-                    const f = condField || formFields[0]?.key;
-                    if (f && nextVal !== '') {
-                      const rhs = Number.isNaN(Number(nextVal))
-                        ? `"${nextVal}"`
-                        : nextVal;
-                      onUpdateField('conditionFeel', `form.${f} ${condOp} ${rhs}`);
-                    }
-                  }}
-                />
-              </div>
+            <div className="space-y-3" data-testid="workflow-condition-builder">
+              <div className="font-medium text-foreground">分支流转条件</div>
+              <ConditionRuleBuilder
+                value={conditionGroupValue}
+                fields={conditionFields}
+                maxDepth={2}
+                onChange={(nextGroup) => {
+                  onUpdateField(
+                    'conditionGroup',
+                    nextGroup as unknown as Record<string, unknown>,
+                  );
+                  const feel = oaGroupToFeel(nextGroup, conditionFields);
+                  onUpdateField('conditionFeel', feel || undefined);
+                }}
+              />
               <div className="space-y-1">
                 <label className="text-[11px] text-muted-foreground">
-                  FEEL 条件（留空则为默认分支）
+                  FEEL 条件表达式（留空则为默认分支）
                 </label>
                 <Input
+                  data-testid="condition-feel-input"
                   value={data.conditionFeel ?? ''}
                   onChange={(e) =>
                     onUpdateField('conditionFeel', e.target.value || undefined)

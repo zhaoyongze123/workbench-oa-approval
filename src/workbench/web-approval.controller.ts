@@ -89,6 +89,12 @@ const transferTaskSchema = z.object({
   comment: z.string().max(1000).optional(),
 });
 
+const returnTaskSchema = z.object({
+  taskId: z.string().min(1),
+  targetStageId: z.string().min(1).optional(),
+  comment: z.string().trim().min(1).max(1000),
+});
+
 const commentSchema = z.object({
   content: z.string().trim().min(1).max(2000),
 });
@@ -256,6 +262,20 @@ export class WebApprovalController {
   ) {
     const parsed = transferTaskSchema.parse(body);
     return this.approvals.transferTask(req.member.localUserId, {
+      instanceId: id,
+      ...parsed,
+      channel: 'web',
+    });
+  }
+
+  @Post('approvals/:id/return')
+  returnTask(
+    @Req() req: MemberRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = returnTaskSchema.parse(body);
+    return this.approvals.returnTask(req.member.localUserId, {
       instanceId: id,
       ...parsed,
       channel: 'web',

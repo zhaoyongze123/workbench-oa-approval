@@ -24,6 +24,42 @@ import {
   type CanvasNodeData,
   type OaCanvasNodeKind,
 } from './flowgram-adapter';
+import type { FlowNodeV2 } from '@/lib/api';
+
+function collectStageNodes(nodes: FlowNodeV2[]): Array<{ id: string; title: string }> {
+  const out: Array<{ id: string; title: string }> = [];
+  for (const n of nodes) {
+    if (n.kind === 'approval' || n.kind === 'handling') {
+      out.push({ id: n.id, title: n.data?.title || n.id });
+    }
+    if (n.branches && n.branches.length > 0) {
+      out.push(...collectStageNodes(n.branches));
+    }
+  }
+  return out;
+}
+
+function applyOverrides(
+  nodes: FlowNodeV2[],
+  overrides: Map<string, Partial<CanvasNodeData>>,
+): FlowNodeV2[] {
+  return nodes.map((n) => {
+    const patch = overrides.get(n.id);
+    const nextData = patch ? { ...n.data, ...patch } : n.data;
+    if (patch) {
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined) {
+          delete (nextData as unknown as Record<string, unknown>)[k];
+        }
+      }
+    }
+    return {
+      ...n,
+      data: nextData,
+      ...(n.branches ? { branches: applyOverrides(n.branches, overrides) } : {}),
+    };
+  });
+}
 import { InlineNodeAdder } from './InlineNodeAdder';
 import { NodeConfigDrawer } from './NodeConfigDrawer';
 import { OaNodeCard } from './OaNodeCard';
@@ -139,23 +175,34 @@ export function WorkflowStudio({
   onChange,
 }: WorkflowStudioProps) {
   const editorRef = useRef<FixedLayoutPluginContext | null>(null);
+  const nodeDataOverridesRef = useRef<Map<string, Partial<CanvasNodeData>>>(
+    new Map(),
+  );
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedKind, setSelectedKind] = useState<OaCanvasNodeKind | null>(
     null,
   );
   const [selectedData, setSelectedData] =
     useState<Partial<CanvasNodeData> | null>(null);
+  const [availableStages, setAvailableStages] = useState<
+    Array<{ id: string; title: string }>
+  >(() => collectStageNodes(normalizeToFlowV2(flowConfig).nodes));
 
   const syncFromEditor = useCallback(() => {
     if (!editorRef.current) return;
     const fgJson = editorRef.current.document.toJSON();
-    onChange(fromFlowGramDocument(fgJson));
+    const v2 = fromFlowGramDocument(fgJson);
+    const mergedNodes = applyOverrides(v2.nodes, nodeDataOverridesRef.current);
+    setAvailableStages(collectStageNodes(mergedNodes));
+    onChange({ ...v2, nodes: mergedNodes });
   }, [onChange]);
 
   const handleSelectNode = useCallback((node: FlowNodeEntity) => {
     setSelectedNodeId(node.id);
     setSelectedKind((node.flowNodeType as OaCanvasNodeKind) || 'approval');
-    setSelectedData((node.toJSON().data as Partial<CanvasNodeData>) ?? {});
+    const baseData = (node.toJSON().data as Partial<CanvasNodeData>) ?? {};
+    const override = nodeDataOverridesRef.current.get(node.id) ?? {};
+    setSelectedData({ ...baseData, ...override });
   }, []);
 
   const updateSelectedField = useCallback(
@@ -163,6 +210,12 @@ export function WorkflowStudio({
       if (!selectedNodeId || !editorRef.current) return;
       const node = editorRef.current.document.getNode(selectedNodeId);
       if (!node) return;
+      const prevOverride =
+        nodeDataOverridesRef.current.get(selectedNodeId) ?? {};
+      nodeDataOverridesRef.current.set(selectedNodeId, {
+        ...prevOverride,
+        [key]: val,
+      });
       setSelectedData((prev) => ({ ...(prev ?? {}), [key]: val }));
       editorRef.current.operation.setFormValue(node, key, val);
       syncFromEditor();
@@ -223,6 +276,7 @@ export function WorkflowStudio({
             nodeKind={selectedKind}
             data={selectedData}
             formSchema={formSchema}
+            availableStages={availableStages}
             onUpdateField={updateSelectedField}
           />
         </div>
