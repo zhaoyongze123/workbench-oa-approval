@@ -146,6 +146,17 @@ export interface AdminTemplate {
   lockVersion: number;
   createdAt: string;
   updatedAt: string;
+  myPendingTaskId?: string | null;
+}
+
+export interface PreviewFlowStage {
+  id: string;
+  name: string;
+  kind: 'approval' | 'handling' | 'cc';
+  mode?: 'all' | 'any' | 'sequential';
+  assigneeIds: string[];
+  autoPassedReason?: string;
+  unresolved?: boolean;
 }
 
 export interface InstanceSummary {
@@ -159,6 +170,17 @@ export interface InstanceSummary {
   lockVersion: number;
   createdAt: string;
   updatedAt: string;
+  myPendingTaskId?: string | null;
+}
+
+export interface PreviewFlowStage {
+  id: string;
+  name: string;
+  kind: 'approval' | 'handling' | 'cc';
+  mode?: 'all' | 'any' | 'sequential';
+  assigneeIds: string[];
+  autoPassedReason?: string;
+  unresolved?: boolean;
 }
 
 export interface ApprovalTask {
@@ -202,6 +224,7 @@ export interface InstanceDetail {
   auditLogs: AuditLog[];
   fieldPermissions?: Record<string, FieldPermissionLevel>;
   actionPermissions?: FlowActionPermissionsV2;
+  upcomingStages?: PreviewFlowStage[];
 }
 
 export interface NotificationItem {
@@ -626,6 +649,7 @@ export const api = {
     ),
   listInstances: (params: {
     scope?: string;
+    templateId?: string;
     status?: string;
     search?: string;
     limit?: number;
@@ -633,6 +657,9 @@ export const api = {
   }) => {
     const qs = new URLSearchParams();
     if (params.scope) qs.set('scope', params.scope);
+    if (params.templateId && params.templateId !== 'all') {
+      qs.set('templateId', params.templateId);
+    }
     if (params.status) qs.set('status', params.status);
     if (params.search?.trim()) qs.set('search', params.search.trim());
     if (params.limit !== undefined) qs.set('limit', String(params.limit));
@@ -644,6 +671,20 @@ export const api = {
       offset: number;
     }>(`/api/approvals?${qs.toString()}`);
   },
+  previewTemplateFlow: (
+    templateId: string,
+    payload: {
+      formData: Record<string, unknown>;
+      selectedApprovers?: Record<string, string[]>;
+    },
+  ) =>
+    request<{ stages: PreviewFlowStage[] }>(
+      `/api/templates/${templateId}/preview-flow`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
   getInstance: (id: string) => request<InstanceDetail>(`/api/approvals/${id}`),
   createInstance: (payload: {
     templateId: string;
@@ -680,6 +721,28 @@ export const api = {
   withdrawInstance: (instanceId: string) =>
     request<InstanceDetail>(`/api/approvals/${instanceId}/withdraw`, {
       method: 'POST',
+    }),
+  remindInstance: (instanceId: string) =>
+    request<{ ok: boolean; remindedUserIds: string[] }>(
+      `/api/approvals/${instanceId}/remind`,
+      { method: 'POST' },
+    ),
+  batchApprove: (payload: {
+    items: Array<{ instanceId: string; taskId: string }>;
+    comment?: string;
+  }) =>
+    request<{
+      results: Array<{
+        instanceId: string;
+        taskId: string;
+        ok: boolean;
+        error?: string;
+      }>;
+      succeededCount: number;
+      failedCount: number;
+    }>('/api/approvals/batch-approve', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   addComment: (instanceId: string, content: string) =>
     request<InstanceDetail>(`/api/approvals/${instanceId}/comments`, {

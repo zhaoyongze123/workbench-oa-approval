@@ -37,11 +37,30 @@ const toggleTemplateStatusSchema = z.object({
 });
 
 const listQuerySchema = z.object({
-  scope: z.enum(['all', 'initiated', 'todo', 'done']).optional(),
+  scope: z.enum(['all', 'initiated', 'todo', 'done', 'cc']).optional(),
+  templateId: z.string().min(1).optional(),
   status: z.enum(['pending', 'approved', 'rejected', 'withdrawn']).optional(),
   search: z.string().max(120).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   offset: z.coerce.number().int().min(0).optional(),
+});
+
+const previewFlowSchema = z.object({
+  formData: z.record(z.unknown()),
+  selectedApprovers: z.record(z.array(z.string().min(1))).optional(),
+});
+
+const batchApproveSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        instanceId: z.string().min(1),
+        taskId: z.string().min(1),
+      }),
+    )
+    .min(1)
+    .max(50),
+  comment: z.string().max(1000).optional(),
 });
 
 const launchPolicySchema = z.object({
@@ -141,6 +160,19 @@ export class WebApprovalController {
     return this.templates.publishTemplate(req.member.role, id);
   }
 
+  @Post('templates/:id/preview-flow')
+  previewTemplateFlow(
+    @Req() req: MemberRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = previewFlowSchema.parse(body);
+    return this.approvals.previewFlow(req.member.localUserId, {
+      templateId: id,
+      ...parsed,
+    });
+  }
+
   @Post('admin/templates/:id/duplicate')
   duplicateTemplate(@Req() req: MemberRequest, @Param('id') id: string) {
     return this.templates.duplicateTemplate(req.member.role, id);
@@ -186,9 +218,20 @@ export class WebApprovalController {
     });
   }
 
+  @Post('approvals/batch-approve')
+  batchApprove(@Req() req: MemberRequest, @Body() body: unknown) {
+    const parsed = batchApproveSchema.parse(body);
+    return this.approvals.batchApprove(
+      req.member.localUserId,
+      parsed.items,
+      parsed.comment,
+      'web',
+    );
+  }
+
   @Get('approvals/:id')
   getInstance(@Req() req: MemberRequest, @Param('id') id: string) {
-    return this.approvals.getInstance(req.member.localUserId, id);
+    return this.approvals.getInstanceWithUpcoming(req.member.localUserId, id);
   }
 
   @Post('approvals/:id/decide')
@@ -222,6 +265,11 @@ export class WebApprovalController {
   @Post('approvals/:id/withdraw')
   withdrawInstance(@Req() req: MemberRequest, @Param('id') id: string) {
     return this.approvals.withdrawInstance(req.member.localUserId, id, 'web');
+  }
+
+  @Post('approvals/:id/remind')
+  remindInstance(@Req() req: MemberRequest, @Param('id') id: string) {
+    return this.approvals.remindInstance(req.member.localUserId, id, 'web');
   }
 
   @Post('approvals/:id/comments')
