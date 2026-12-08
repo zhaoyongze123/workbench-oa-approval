@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Database, Save } from 'lucide-react';
+import { Database, RotateCcw, Save } from 'lucide-react';
+import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -51,8 +53,32 @@ function SettingsAdminEditor({
 }) {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState('general');
+  const [savedSnapshot, setSavedSnapshot] = useState<SystemSettingsBundle>(initial);
   const [draft, setDraft] = useState<SystemSettingsBundle>(initial);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [pendingTab, setPendingTab] = useState<string | null>(null);
+
+  const isCategoryDirty = (category: keyof SystemSettingsBundle) =>
+    JSON.stringify(draft[category]) !== JSON.stringify(savedSnapshot[category]);
+
+  const currentTabDirty =
+    tab === 'general' || tab === 'approval' || tab === 'notification' || tab === 'file'
+      ? isCategoryDirty(tab)
+      : false;
+
+  const handleTabChange = (nextTab: string) => {
+    if (currentTabDirty) {
+      setPendingTab(nextTab);
+      return;
+    }
+    setTab(nextTab);
+  };
+
+  const resetCategory = (category: keyof SystemSettingsBundle) => {
+    setDraft((prev) => ({
+      ...prev,
+      [category]: savedSnapshot[category],
+    }));
+  };
 
   const saveMutation = useMutation({
     mutationFn: ({
@@ -63,33 +89,53 @@ function SettingsAdminEditor({
       patch: Record<string, unknown>;
     }) => api.updateSettingsCategory(category, patch),
     onSuccess: async (updated) => {
+      setSavedSnapshot(updated);
       setDraft(updated);
-      setNotice('设置已保存');
+      toast.success('设置已保存');
       await queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : '保存设置失败');
     },
   });
 
   const backupMutation = useMutation({
     mutationFn: api.backupDatabase,
     onSuccess: async (res) => {
-      setNotice(`备份完成：${res.filename}`);
+      toast.success(`备份完成：${res.filename}`);
       await queryClient.invalidateQueries({ queryKey: ['admin-settings'] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : '数据库备份失败');
     },
   });
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold tracking-tight">系统设置</h1>
-        {notice && (
-          <span className="flex items-center gap-1 text-xs text-primary">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            {notice}
-          </span>
+        <div className="flex items-center gap-2.5">
+          <h1 className="text-xl font-semibold tracking-tight">系统设置</h1>
+          {currentTabDirty && (
+            <Badge variant="secondary" className="text-[11px]">
+              有未保存修改
+            </Badge>
+          )}
+        </div>
+        {currentTabDirty && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 gap-1 text-xs text-muted-foreground"
+            onClick={() => resetCategory(tab as keyof SystemSettingsBundle)}
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            撤销修改
+          </Button>
         )}
       </div>
 
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs value={tab} onValueChange={handleTabChange}>
         <TabsList className="flex-wrap">
           <TabsTrigger value="general">通用设置</TabsTrigger>
           <TabsTrigger value="approval">审批规则</TabsTrigger>
@@ -171,9 +217,10 @@ function SettingsAdminEditor({
         <TabsContent value="approval" className="mt-4">
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold">
-                默认审批策略（不影响已发布模板与运行中实例）
-              </CardTitle>
+              <CardTitle className="text-sm font-semibold">默认审批策略</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                新建模板的默认规则，不影响已发布模板与运行中实例。
+              </p>
             </CardHeader>
             <CardContent className="space-y-4 text-sm">
               <div className="space-y-1.5">
@@ -438,6 +485,28 @@ function SettingsAdminEditor({
           </Card>
         </TabsContent>
       </Tabs>
+
+      <ConfirmDialog
+        open={Boolean(pendingTab)}
+        onOpenChange={(open) => !open && setPendingTab(null)}
+        title="放弃未保存的设置修改？"
+        description="当前标签页存在未保存的修改，切换后将丢失这些更改。"
+        confirmLabel="放弃并切换"
+        cancelLabel="继续编辑"
+        variant="destructive"
+        onConfirm={() => {
+          if (
+            tab === 'general' ||
+            tab === 'approval' ||
+            tab === 'notification' ||
+            tab === 'file'
+          ) {
+            resetCategory(tab);
+          }
+          if (pendingTab) setTab(pendingTab);
+          setPendingTab(null);
+        }}
+      />
     </div>
   );
 }
