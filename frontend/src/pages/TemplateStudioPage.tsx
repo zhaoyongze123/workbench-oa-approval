@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  CheckCircle2,
   Eye,
   History,
   Rocket,
@@ -46,6 +47,7 @@ import {
 } from '@/lib/api';
 import { schemaToControls } from '@/studio/form/control-catalog';
 import { validateFormDesign } from '@/studio/form/form-validator';
+import { validateWorkflowDesign } from '@/studio/workflow/workflow-validator';
 import { FormStudio } from '@/studio/form/FormStudio';
 
 const WorkflowStudio = lazy(() => import('@/studio/workflow/WorkflowStudio'));
@@ -141,6 +143,10 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
     [name, category, description, formSchema, uiSchema, flowConfig],
   );
   const isDirty = currentSnapshot !== savedSnapshot;
+  const [validationIssues, setValidationIssues] = useState<Array<{
+    scope: 'form' | 'flow';
+    message: string;
+  }> | null>(null);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -242,18 +248,49 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
     },
   });
 
-  const handleRequestPublish = () => {
+  const runFullValidation = () => {
     const { controls } = schemaToControls(formSchema, uiSchema);
-    const issues = validateFormDesign(controls);
+    const formIssues = validateFormDesign(controls).map((i) => ({
+      scope: 'form' as const,
+      message: i.message,
+    }));
+    const flowIssues = validateWorkflowDesign(flowConfig, formSchema).map((i) => ({
+      scope: 'flow' as const,
+      message: i.message,
+    }));
+    return [...formIssues, ...flowIssues];
+  };
+
+  const handleValidateOnly = () => {
+    const issues = runFullValidation();
+    if (issues.length === 0) {
+      toast.success('表单与流程配置校验通过');
+      return;
+    }
+    setValidationIssues(issues);
+  };
+
+  const handleRequestPublish = () => {
+    const issues = runFullValidation();
     if (issues.length > 0) {
-      toast.error(issues[0].message, {
-        description:
-          issues.length > 1 ? `另有 ${issues.length - 1} 项配置待修正` : undefined,
-      });
+      setValidationIssues(issues);
       return;
     }
     setConfirmPublish(true);
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (!saveMutation.isPending && !publishMutation.isPending) {
+          saveMutation.mutate();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [saveMutation, publishMutation.isPending]);
   const handleBack = () => {
     if (isDirty) {
       setConfirmLeave(true);
@@ -309,6 +346,16 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
         </Tabs>
 
         <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={handleValidateOnly}
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            校验配置
+          </Button>
           <Button
             type="button"
             variant="outline"
@@ -550,6 +597,49 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
           }
         }}
       />
+
+      <Dialog
+        open={Boolean(validationIssues)}
+        onOpenChange={(open) => !open && setValidationIssues(null)}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              配置校验未通过（{validationIssues?.length ?? 0} 项待修正）
+            </DialogTitle>
+          </DialogHeader>
+          <div className="max-h-72 space-y-2 overflow-y-auto">
+            {validationIssues?.map((issue, idx) => (
+              <div
+                key={idx}
+                className="flex items-center justify-between gap-3 rounded-md border bg-muted/20 px-3 py-2 text-xs"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <Badge
+                    variant={issue.scope === 'form' ? 'secondary' : 'outline'}
+                    className="shrink-0 text-[10px]"
+                  >
+                    {issue.scope === 'form' ? '表单' : '流程'}
+                  </Badge>
+                  <span className="text-foreground">{issue.message}</span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 shrink-0 px-2 text-xs"
+                  onClick={() => {
+                    setTab(issue.scope === 'form' ? 'form' : 'flow');
+                    setValidationIssues(null);
+                  }}
+                >
+                  去定位
+                </Button>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={Boolean(snapshotVersion)}
