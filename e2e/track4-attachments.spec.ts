@@ -2,11 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
-const SCREENSHOT_DIR = path.join(
-  '/Users/mac/.gemini/antigravity/brain/30de5ba6-965a-4150-99ea-775748ac51a5',
-  'screenshots',
-  'track4',
-);
+const SCREENSHOT_DIR =
+  process.env.E2E_TRACK4_SCREENSHOT_DIR ||
+  path.join(process.cwd(), 'test-results', 'screenshots', 'track4');
 
 const PNG_1X1_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
