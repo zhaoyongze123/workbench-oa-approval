@@ -125,7 +125,7 @@ function SortableFieldCard({
               )}
             </div>
             <div className="mt-0.5 text-[11px] text-muted-foreground">
-              {item.placeholder || item.description || `字段标识：${item.key}`}
+              {item.placeholder || item.description || '点击右侧配置字段属性'}
             </div>
           </div>
         </div>

@@ -34,10 +34,10 @@ const ASSIGNEE_LABELS: Record<string, string> = {
   user_group: '用户组',
   form_user: '表单内联系人',
   self_select: '发起人自选',
-  manager: '直属主管（兼容）',
-  multi_manager: '多级主管（兼容）',
-  role: '指定角色（兼容）',
-  dept_head: '部门负责人（兼容）',
+  manager: '直属主管',
+  multi_manager: '多级主管',
+  role: '指定角色',
+  dept_head: '部门负责人',
 };
 
 const MODE_LABELS: Record<string, string> = {

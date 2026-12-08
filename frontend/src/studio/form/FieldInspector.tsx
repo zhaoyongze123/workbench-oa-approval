@@ -101,15 +101,6 @@ export function FieldInspector({
           />
         </div>
 
-        <div className="space-y-1.5">
-          <label className="font-medium text-foreground">字段标识（Key）</label>
-          <Input
-            value={selected.key}
-            onChange={(e) => onUpdate({ key: e.target.value.replace(/\s+/g, '_') })}
-            placeholder="例如：amount"
-          />
-        </div>
-
         {!isLayout && (
           <div className="space-y-1.5">
             <label className="font-medium text-foreground">占位提示</label>
@@ -389,6 +380,22 @@ export function FieldInspector({
             </div>
           </div>
         )}
+
+        <details className="rounded-md border bg-muted/20 px-3 py-2 text-xs">
+          <summary className="cursor-pointer font-medium text-muted-foreground">
+            高级 / 开发者属性
+          </summary>
+          <div className="mt-2 space-y-1.5">
+            <label className="font-medium text-foreground">字段标识（Key）</label>
+            <Input
+              value={selected.key}
+              onChange={(e) =>
+                onUpdate({ key: e.target.value.replace(/\s+/g, '_') })
+              }
+              placeholder="例如：amount"
+            />
+          </div>
+        </details>
       </div>
     </aside>
   );
