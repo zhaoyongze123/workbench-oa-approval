@@ -31,6 +31,41 @@ function evalLinkageRule(
   return rule.action === 'show' ? matched : !matched;
 }
 
+export function preprocessSubtableFormulas(
+  expr: string,
+  data: Record<string, unknown>,
+): { rewrittenExpr: string; extraContext: Record<string, number> } {
+  const extraContext: Record<string, number> = {};
+  let rewrittenExpr = expr.replace(
+    /\bsum\(\s*([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)\s*\)/g,
+    (_, tableKey: string, colKey: string) => {
+      const varName = `__sum_${tableKey}_${colKey}`;
+      const rows = Array.isArray(data[tableKey]) ? data[tableKey] : [];
+      let total = 0;
+      for (const row of rows) {
+        if (row && typeof row === 'object') {
+          const v = Number((row as Record<string, unknown>)[colKey]);
+          if (Number.isFinite(v)) total += v;
+        }
+      }
+      extraContext[varName] = Math.round(total * 100) / 100;
+      return varName;
+    },
+  );
+
+  rewrittenExpr = rewrittenExpr.replace(
+    /\bcount\(\s*([a-zA-Z0-9_]+)\s*\)/g,
+    (_, tableKey: string) => {
+      const varName = `__count_${tableKey}`;
+      const rows = Array.isArray(data[tableKey]) ? data[tableKey] : [];
+      extraContext[varName] = rows.length;
+      return varName;
+    },
+  );
+
+  return { rewrittenExpr, extraContext };
+}
+
 export function applyFormulasAndLinkage(
   formSchema: Record<string, unknown>,
   rawFormData: Record<string, unknown>,
@@ -64,7 +99,14 @@ export function applyFormulasAndLinkage(
   for (const [fieldKey, expr] of formulaEntries) {
     if (!expr?.trim()) continue;
     try {
-      const evaluated = evaluate(expr, nextData) as { value?: unknown };
+      const { rewrittenExpr, extraContext } = preprocessSubtableFormulas(
+        expr,
+        nextData,
+      );
+      const evaluated = evaluate(rewrittenExpr, {
+        ...nextData,
+        ...extraContext,
+      }) as { value?: unknown };
       const result = evaluated?.value;
       if (
         typeof result === 'number' ||

@@ -196,4 +196,31 @@ describe('Form Studio Control Catalog & Linkage Round-Trip', () => {
     expect(visibleCheck.nextData[currencyCtrl!.key]).toBe(50);
     expect(visibleCheck.hiddenKeys.has(currencyCtrl!.key)).toBe(false);
   });
+
+  it('round-trips subtableColumns and evaluates sum(subtable.col) and count(subtable) formulas', () => {
+    const subtable = createControlItem('subtable', new Set());
+    subtable.subtableColumns = [
+      { key: 'title', title: '费用项目', type: 'text', required: true },
+      { key: 'fee', title: '报销金额', type: 'currency', required: true, sum: true },
+    ];
+    const total = createControlItem('currency', new Set([subtable.key]));
+    total.formula = `sum(${subtable.key}.fee) + count(${subtable.key}) * 10`;
+
+    const { formSchema, uiSchema } = controlsToSchema([subtable, total]);
+    const parsed = schemaToControls(formSchema, uiSchema);
+
+    const parsedSub = parsed.controls.find((c) => c.controlType === 'subtable');
+    expect(parsedSub?.subtableColumns).toEqual([
+      { key: 'title', title: '费用项目', type: 'text', required: true },
+      { key: 'fee', title: '报销金额', type: 'currency', required: true, sum: true },
+    ]);
+
+    const res = applyFormulasAndLinkage(formSchema, {
+      [subtable.key]: [
+        { title: '机票', fee: 1200 },
+        { title: '酒店', fee: 850.5 },
+      ],
+    });
+    expect(res.nextData[total.key]).toBe(2070.5);
+  });
 });

@@ -27,6 +27,14 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { api, type DirectoryUser } from '@/lib/api';
 import { buildStageTitleMap, formatStageTitle } from '@/lib/stage-formatter';
@@ -52,9 +60,36 @@ function isAttachmentList(
   );
 }
 
-function formatFieldValue(val: unknown): string {
+function isSubtableRows(
+  val: unknown,
+): val is Array<Record<string, unknown>> {
+  return (
+    Array.isArray(val) &&
+    val.length > 0 &&
+    val.every(
+      (item) =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        !Array.isArray(item) &&
+        !(typeof (item as { id?: unknown }).id === 'string' &&
+          typeof (item as { name?: unknown }).name === 'string'),
+    )
+  );
+}
+
+function formatFieldValue(
+  val: unknown,
+  isUserField?: boolean,
+  resolveUserName?: (id: string) => string,
+): string {
   if (typeof val === 'boolean') return val ? '是' : '否';
   if (val === null || val === undefined || val === '') return '—';
+  if (isUserField && resolveUserName) {
+    if (typeof val === 'string') return resolveUserName(val);
+    if (Array.isArray(val)) {
+      return val.map((id) => resolveUserName(String(id))).join('、') || '—';
+    }
+  }
   if (Array.isArray(val)) {
     if (val.length === 0) return '—';
     if (val.every((item) => typeof item !== 'object' || item === null)) {
@@ -114,12 +149,17 @@ export function InstanceDetailSheet({
     [templatesQuery.data],
   );
 
+  const activeTemplate = useMemo(
+    () =>
+      (templatesQuery.data?.templates ?? []).find(
+        (t) => t.id === detail?.instance.templateId,
+      ),
+    [templatesQuery.data, detail?.instance.templateId],
+  );
+
   const fieldLabelMap = useMemo(() => {
     const map = new Map<string, string>();
-    const tpl = (templatesQuery.data?.templates ?? []).find(
-      (t) => t.id === detail?.instance.templateId,
-    );
-    const props = (tpl?.formSchema?.properties ?? {}) as Record<
+    const props = (activeTemplate?.formSchema?.properties ?? {}) as Record<
       string,
       { title?: unknown }
     >;
@@ -129,7 +169,7 @@ export function InstanceDetailSheet({
       }
     }
     return map;
-  }, [templatesQuery.data, detail?.instance.templateId]);
+  }, [activeTemplate]);
 
   const invalidateAll = async () => {
     await Promise.all([
@@ -302,8 +342,32 @@ export function InstanceDetailSheet({
                         detail.fieldPermissions?.[k] === 'editable';
                       const currentVal =
                         k in editedFields ? editedFields[k] : v;
+                      const schemaProps = (activeTemplate?.formSchema
+                        ?.properties ?? {}) as Record<string, unknown>;
+                      const propDef = (schemaProps[k] ?? {}) as Record<
+                        string,
+                        unknown
+                      >;
+                      const xOa = (propDef['x-oa'] ?? {}) as {
+                        controlType?: string;
+                      };
+                      const isUserField = xOa.controlType === 'user';
+                      const subtable = isSubtableRows(v);
+                      const subtableCols = subtable
+                        ? Object.entries(
+                            ((
+                              (propDef.items as Record<string, unknown>)
+                                ?.properties ?? {}
+                            ) as Record<string, { title?: string }>),
+                          )
+                        : [];
                       return (
-                        <div key={k} className="space-y-1">
+                        <div
+                          key={k}
+                          className={
+                            subtable ? 'col-span-2 space-y-1.5' : 'space-y-1'
+                          }
+                        >
                           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                             <span>{fieldLabelMap.get(k) ?? k}</span>
                             {isEditable && (
@@ -347,9 +411,59 @@ export function InstanceDetailSheet({
                                 </a>
                               ))}
                             </div>
+                          ) : subtable ? (
+                            <div className="overflow-x-auto rounded-md border bg-background">
+                              <Table>
+                                <TableHeader>
+                                  <TableRow>
+                                    <TableHead className="w-10 text-center text-xs">
+                                      #
+                                    </TableHead>
+                                    {(subtableCols.length > 0
+                                      ? subtableCols
+                                      : Object.keys(v[0] ?? {}).map((ck) => [
+                                          ck,
+                                          { title: ck },
+                                        ] as const)
+                                    ).map(([ck, cdef]) => (
+                                      <TableHead key={ck} className="text-xs">
+                                        {cdef.title || ck}
+                                      </TableHead>
+                                    ))}
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {v.map((row, rIdx) => (
+                                    <TableRow key={rIdx}>
+                                      <TableCell className="text-center text-xs text-muted-foreground">
+                                        {rIdx + 1}
+                                      </TableCell>
+                                      {(subtableCols.length > 0
+                                        ? subtableCols
+                                        : Object.keys(v[0] ?? {}).map((ck) => [
+                                            ck,
+                                            { title: ck },
+                                          ] as const)
+                                      ).map(([ck]) => (
+                                        <TableCell
+                                          key={ck}
+                                          className="text-xs tabular-nums"
+                                        >
+                                          {row[ck] === undefined ||
+                                          row[ck] === null ||
+                                          row[ck] === ''
+                                            ? '—'
+                                            : String(row[ck])}
+                                        </TableCell>
+                                      ))}
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            </div>
                           ) : (
                             <div className="font-medium break-words">
-                              {formatFieldValue(v)}
+                              {formatFieldValue(v, isUserField, userName)}
                             </div>
                           )}
                         </div>
