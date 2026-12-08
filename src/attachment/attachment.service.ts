@@ -7,10 +7,12 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { and, eq, inArray, isNull, lt } from 'drizzle-orm';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { and, desc, eq, inArray, isNull, lt } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
 import {
   approvalInstances,
@@ -28,12 +30,28 @@ const ALLOWED_EXTENSIONS = new Set([
   '.jpg',
   '.jpeg',
   '.webp',
+  '.gif',
   '.txt',
   '.csv',
+  '.md',
+  '.json',
   '.xlsx',
   '.xls',
   '.docx',
   '.doc',
+]);
+
+const SAFE_INLINE_EXTENSIONS = new Set([
+  '.pdf',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gif',
+  '.txt',
+  '.csv',
+  '.md',
+  '.json',
 ]);
 
 function resolveUploadRoot(): string {
@@ -49,6 +67,7 @@ function resolveUploadRoot(): string {
 
 @Injectable()
 export class AttachmentService {
+  private readonly logger = new Logger(AttachmentService.name);
   private readonly uploadRoot: string;
 
   constructor(
@@ -197,6 +216,16 @@ export class AttachmentService {
     if (actorRole !== 'admin' && record.uploaderId !== actorId) {
       throw new ForbiddenException('仅上传者或管理员可删除附件');
     }
+    if (actorRole !== 'admin' && record.instanceId) {
+      const inst = this.dbCtx.db
+        .select({ status: approvalInstances.status })
+        .from(approvalInstances)
+        .where(eq(approvalInstances.id, record.instanceId))
+        .get();
+      if (inst && inst.status !== 'draft') {
+        throw new ForbiddenException('已提交审批单的附件不可删除');
+      }
+    }
 
     this.dbCtx.db
       .delete(attachments)
@@ -213,15 +242,182 @@ export class AttachmentService {
     return { ok: true };
   }
 
+  isInlinePreviewable(filename: string): boolean {
+    const ext = path.extname(filename || '').toLowerCase();
+    return SAFE_INLINE_EXTENSIONS.has(ext);
+  }
+
+  getUploadConfig() {
+    const fileSettings = this.settings?.getAllSettings().file;
+    return {
+      maxSizeMb: fileSettings?.maxSizeMb ?? 10,
+      orphanRetentionHours: fileSettings?.orphanRetentionHours ?? 24,
+      allowedExtensions: Array.from(ALLOWED_EXTENSIONS),
+    };
+  }
+
+  listAttachments(
+    actorId: string,
+    actorRole: string,
+    query: {
+      scope?: 'mine' | 'all';
+      status?: 'all' | 'linked' | 'orphan';
+      q?: string;
+      page?: number;
+      pageSize?: number;
+    } = {},
+  ) {
+    const scope = query.scope === 'all' ? 'all' : 'mine';
+    if (scope === 'all' && actorRole !== 'admin') {
+      throw new ForbiddenException('仅管理员可查看全局附件列表');
+    }
+
+    const rows =
+      scope === 'all'
+        ? this.dbCtx.db
+            .select()
+            .from(attachments)
+            .orderBy(desc(attachments.createdAt))
+            .all()
+        : this.dbCtx.db
+            .select()
+            .from(attachments)
+            .where(eq(attachments.uploaderId, actorId))
+            .orderBy(desc(attachments.createdAt))
+            .all();
+
+    const stats = rows.reduce(
+      (acc, item) => {
+        acc.totalCount += 1;
+        acc.totalBytes += item.sizeBytes;
+        if (!item.instanceId) {
+          acc.orphanCount += 1;
+          acc.orphanBytes += item.sizeBytes;
+        }
+        return acc;
+      },
+      { totalCount: 0, totalBytes: 0, orphanCount: 0, orphanBytes: 0 },
+    );
+
+    const statusFilter = query.status ?? 'all';
+    const keyword = query.q?.trim().toLowerCase() ?? '';
+    const filtered = rows.filter((item) => {
+      if (statusFilter === 'linked' && !item.instanceId) return false;
+      if (statusFilter === 'orphan' && item.instanceId) return false;
+      if (keyword && !item.originalName.toLowerCase().includes(keyword)) {
+        return false;
+      }
+      return true;
+    });
+
+    const page = Math.max(1, Number(query.page ?? 1) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(query.pageSize ?? 20) || 20));
+    const offset = (page - 1) * pageSize;
+    const paged = filtered.slice(offset, offset + pageSize);
+
+    const uploaderIds = Array.from(new Set(paged.map((r) => r.uploaderId)));
+    const uploaderMap = new Map<string, string>();
+    if (uploaderIds.length > 0) {
+      const uploaderRows = this.dbCtx.db
+        .select({ id: users.id, displayName: users.displayName })
+        .from(users)
+        .where(inArray(users.id, uploaderIds))
+        .all();
+      for (const u of uploaderRows) {
+        uploaderMap.set(u.id, u.displayName);
+      }
+    }
+
+    const instanceIds = Array.from(
+      new Set(
+        paged
+          .map((r) => r.instanceId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+    const instanceMap = new Map<
+      string,
+      { status: string; title: string | null }
+    >();
+    if (instanceIds.length > 0) {
+      const instRows = this.dbCtx.db
+        .select({
+          id: approvalInstances.id,
+          status: approvalInstances.status,
+          formDataJson: approvalInstances.formDataJson,
+        })
+        .from(approvalInstances)
+        .where(inArray(approvalInstances.id, instanceIds))
+        .all();
+      for (const inst of instRows) {
+        let title: string | null = null;
+        try {
+          const parsed = JSON.parse(inst.formDataJson) as Record<
+            string,
+            unknown
+          >;
+          const rawTitle = parsed.title ?? parsed.subject;
+          if (typeof rawTitle === 'string' && rawTitle.trim()) {
+            title = rawTitle.trim();
+          }
+        } catch {
+          title = null;
+        }
+        instanceMap.set(inst.id, { status: inst.status, title });
+      }
+    }
+
+    const items = paged.map((item) => {
+      const instInfo = item.instanceId
+        ? instanceMap.get(item.instanceId)
+        : undefined;
+      return {
+        id: item.id,
+        name: item.originalName,
+        size: item.sizeBytes,
+        type: item.mimeType,
+        instanceId: item.instanceId,
+        instanceStatus: instInfo?.status ?? null,
+        instanceTitle: instInfo?.title ?? null,
+        uploaderId: item.uploaderId,
+        uploaderName: uploaderMap.get(item.uploaderId) ?? item.uploaderId,
+        createdAt: item.createdAt,
+      };
+    });
+
+    return {
+      items,
+      total: filtered.length,
+      page,
+      pageSize,
+      stats,
+    };
+  }
+
   cleanupOrphanedAttachments(maxAgeMs = 24 * 60 * 60 * 1000): number {
-    const cutoff = new Date(Date.now() - maxAgeMs).toISOString();
+    return this.cleanupOrphanedAttachmentsWithReport(maxAgeMs).deletedCount;
+  }
+
+  cleanupOrphanedAttachmentsWithReport(maxAgeMs?: number): {
+    deletedCount: number;
+    freedBytes: number;
+  } {
+    const effectiveMaxAgeMs =
+      maxAgeMs ??
+      (this.settings?.getAllSettings().file.orphanRetentionHours ?? 24) *
+        60 *
+        60 *
+        1000;
+    const cutoff = new Date(Date.now() - effectiveMaxAgeMs).toISOString();
     const orphans = this.dbCtx.db
       .select()
       .from(attachments)
       .where(and(isNull(attachments.instanceId), lt(attachments.createdAt, cutoff)))
       .all();
 
+    let freedBytes = 0;
     for (const item of orphans) {
+      freedBytes += item.sizeBytes;
       const filePath = path.resolve(this.uploadRoot, item.storageKey);
       if (
         filePath.startsWith(this.uploadRoot + path.sep) &&
@@ -234,7 +430,23 @@ export class AttachmentService {
         .where(eq(attachments.id, item.id))
         .run();
     }
-    return orphans.length;
+    return { deletedCount: orphans.length, freedBytes };
+  }
+
+  @Cron(CronExpression.EVERY_HOUR)
+  scheduledOrphanCleanup() {
+    try {
+      const result = this.cleanupOrphanedAttachmentsWithReport();
+      if (result.deletedCount > 0) {
+        this.logger.log(
+          `Scheduled orphan attachment cleanup removed ${result.deletedCount} files (${result.freedBytes} bytes)`,
+        );
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Scheduled orphan attachment cleanup failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   private canAccessRecord(

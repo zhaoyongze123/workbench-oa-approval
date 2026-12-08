@@ -1,10 +1,13 @@
 import fs from 'node:fs';
 import {
+  Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UploadedFile,
@@ -59,10 +62,63 @@ export class AttachmentController {
     return this.attachments.saveUploadedFile(req.member.localUserId, file);
   }
 
+  @Get('config')
+  getConfig() {
+    return this.attachments.getUploadConfig();
+  }
+
+  @Get()
+  list(
+    @Req() req: MemberRequest,
+    @Query('scope') scope?: 'mine' | 'all',
+    @Query('status') status?: 'all' | 'linked' | 'orphan',
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    this.abilities.assertCan(
+      {
+        userId: req.member.localUserId,
+        role: req.member.role,
+        isActive: true,
+      },
+      'read',
+      'Attachment',
+      '无权查看附件列表',
+    );
+    return this.attachments.listAttachments(
+      req.member.localUserId,
+      req.member.role,
+      {
+        scope,
+        status,
+        q,
+        page: page ? Number(page) : undefined,
+        pageSize: pageSize ? Number(pageSize) : undefined,
+      },
+    );
+  }
+
+  @Post('cleanup')
+  cleanup(
+    @Req() req: MemberRequest,
+    @Body() body?: { maxAgeHours?: number },
+  ) {
+    if (req.member.role !== 'admin') {
+      throw new ForbiddenException('仅管理员可执行附件清理');
+    }
+    const maxAgeMs =
+      typeof body?.maxAgeHours === 'number' && Number.isFinite(body.maxAgeHours)
+        ? Math.max(0, body.maxAgeHours) * 60 * 60 * 1000
+        : undefined;
+    return this.attachments.cleanupOrphanedAttachmentsWithReport(maxAgeMs);
+  }
+
   @Get(':id')
   download(
     @Req() req: MemberRequest,
     @Param('id') id: string,
+    @Query('inline') inline: string | undefined,
     @Res() res: Response,
   ) {
     this.abilities.assertCan(
@@ -80,10 +136,16 @@ export class AttachmentController {
       req.member.role,
       id,
     );
+    const wantsInline = inline === 'true' || inline === '1';
+    const disposition =
+      wantsInline && this.attachments.isInlinePreviewable(record.originalName)
+        ? 'inline'
+        : 'attachment';
     res.setHeader('Content-Type', record.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename*=UTF-8''${encodeURIComponent(record.originalName)}`,
+      `${disposition}; filename*=UTF-8''${encodeURIComponent(record.originalName)}`,
     );
     fs.createReadStream(filePath).pipe(res);
   }

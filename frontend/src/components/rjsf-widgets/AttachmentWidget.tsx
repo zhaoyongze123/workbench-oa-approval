@@ -1,15 +1,16 @@
 import { useRef, useState } from 'react';
 import type { WidgetProps } from '@rjsf/utils';
-import { Download, FileText, Paperclip, Trash2 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Paperclip, UploadCloud } from 'lucide-react';
+import { FileAttachmentList } from '@/components/files/FileAttachmentList';
+import {
+  type AttachmentMeta,
+  getFileExtension,
+} from '@/components/files/file-utils';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 
-export interface AttachmentMeta {
-  id?: string;
-  name: string;
-  size: number;
-  type: string;
-}
+export type { AttachmentMeta };
 
 function normalizeAttachments(value: unknown): AttachmentMeta[] {
   if (!Array.isArray(value)) return [];
@@ -21,27 +22,43 @@ function normalizeAttachments(value: unknown): AttachmentMeta[] {
   );
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 export function AttachmentWidget(props: WidgetProps) {
   const { id, value, disabled, readonly, onChange } = props;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const files = normalizeAttachments(value);
   const isDisabled = Boolean(disabled || readonly);
 
+  const configQuery = useQuery({
+    queryKey: ['attachment-config'],
+    queryFn: api.getAttachmentConfig,
+    staleTime: 60_000,
+  });
+
+  const maxSizeMb = configQuery.data?.maxSizeMb ?? 10;
+  const allowedExtensions = configQuery.data?.allowedExtensions;
+
   const handleFiles = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
+    if (!fileList || fileList.length === 0 || isDisabled) return;
     setUploading(true);
     setUploadError(null);
     try {
       const uploaded: AttachmentMeta[] = [];
       for (const f of Array.from(fileList)) {
+        if (f.size <= 0) {
+          throw new Error(`文件 "${f.name}" 为空文件`);
+        }
+        if (f.size > maxSizeMb * 1024 * 1024) {
+          throw new Error(
+            `文件 "${f.name}" 超过大小限制（最大 ${maxSizeMb} MB）`,
+          );
+        }
+        const ext = getFileExtension(f.name);
+        if (allowedExtensions && (!ext || !allowedExtensions.includes(ext))) {
+          throw new Error(`不支持的文件类型：${ext || '未知'}`);
+        }
         const meta = await api.uploadAttachment(f);
         uploaded.push(meta);
       }
@@ -65,18 +82,42 @@ export function AttachmentWidget(props: WidgetProps) {
   return (
     <div className="space-y-2">
       {!isDisabled && (
-        <div className="flex items-center gap-2">
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragActive(true);
+          }}
+          onDragLeave={() => setDragActive(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragActive(false);
+            void handleFiles(e.dataTransfer.files);
+          }}
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2.5 transition-colors ${
+            dragActive
+              ? 'border-primary bg-primary/5'
+              : 'border-border bg-muted/20'
+          }`}
+        >
           <input
             ref={inputRef}
             id={id}
             type="file"
             multiple
+            accept={allowedExtensions?.join(',')}
             className="hidden"
             onChange={(e) => {
               void handleFiles(e.target.files);
               e.target.value = '';
             }}
           />
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <UploadCloud className="h-4 w-4 shrink-0" />
+            <span>
+              拖拽文件到此处，或点击上传（支持图片/PDF/Word/Excel/CSV/文本，单文件最大{' '}
+              {maxSizeMb}MB）
+            </span>
+          </div>
           <Button
             type="button"
             variant="outline"
@@ -88,9 +129,6 @@ export function AttachmentWidget(props: WidgetProps) {
             <Paperclip className="h-3.5 w-3.5" />
             {uploading ? '上传中...' : '添加附件'}
           </Button>
-          <span className="text-xs text-muted-foreground">
-            支持 PDF/图片/Office 文档（最大 10MB）
-          </span>
         </div>
       )}
 
@@ -98,52 +136,11 @@ export function AttachmentWidget(props: WidgetProps) {
         <p className="text-xs text-destructive">{uploadError}</p>
       )}
 
-      {files.length > 0 ? (
-        <div className="divide-y rounded-md border bg-muted/20">
-          {files.map((file, idx) => (
-            <div
-              key={`${file.id ?? file.name}-${idx}`}
-              className="flex items-center justify-between px-3 py-2 text-xs"
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate font-medium">{file.name}</span>
-                <span className="shrink-0 text-muted-foreground">
-                  {formatBytes(file.size)}
-                </span>
-              </div>
-              <div className="flex items-center gap-1">
-                {file.id && (
-                  <a
-                    href={`/api/attachments/${file.id}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-                    title="下载附件"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                  </a>
-                )}
-                {!isDisabled && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
-                    onClick={() => void removeAt(idx)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        isDisabled && (
-          <p className="text-xs text-muted-foreground">暂无附件</p>
-        )
-      )}
+      <FileAttachmentList
+        files={files}
+        onRemove={isDisabled ? undefined : (idx) => void removeAt(idx)}
+        emptyText={isDisabled ? '暂无附件' : undefined}
+      />
     </div>
   );
 }

@@ -589,6 +589,62 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(policy),
     }),
+  getAttachmentUrl: (id: string, opts?: { inline?: boolean }) =>
+    opts?.inline ? `/api/attachments/${id}?inline=true` : `/api/attachments/${id}`,
+  getAttachmentConfig: () =>
+    request<{
+      maxSizeMb: number;
+      orphanRetentionHours: number;
+      allowedExtensions: string[];
+    }>('/api/attachments/config'),
+  listAttachments: (params?: {
+    scope?: 'mine' | 'all';
+    status?: 'all' | 'linked' | 'orphan';
+    q?: string;
+    page?: number;
+    pageSize?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.scope) qs.set('scope', params.scope);
+    if (params?.status && params.status !== 'all') qs.set('status', params.status);
+    if (params?.q?.trim()) qs.set('q', params.q.trim());
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.pageSize) qs.set('pageSize', String(params.pageSize));
+    const queryStr = qs.toString();
+    return request<{
+      items: Array<{
+        id: string;
+        name: string;
+        size: number;
+        type: string;
+        instanceId: string | null;
+        instanceStatus: string | null;
+        instanceTitle: string | null;
+        uploaderId: string;
+        uploaderName: string;
+        createdAt: string;
+      }>;
+      total: number;
+      page: number;
+      pageSize: number;
+      stats: {
+        totalCount: number;
+        totalBytes: number;
+        orphanCount: number;
+        orphanBytes: number;
+      };
+    }>(`/api/attachments${queryStr ? `?${queryStr}` : ''}`);
+  },
+  cleanupOrphanAttachments: (maxAgeHours?: number) =>
+    request<{ deletedCount: number; freedBytes: number }>(
+      '/api/attachments/cleanup',
+      {
+        method: 'POST',
+        body: JSON.stringify(
+          typeof maxAgeHours === 'number' ? { maxAgeHours } : {},
+        ),
+      },
+    ),
   uploadAttachment: async (file: File) => {
     const form = new FormData();
     form.append('file', file);

@@ -35,7 +35,9 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
+    "dompurify": "^3.5.1",
     "lucide-react": "^0.511.0",
+    "mammoth": "^1.13.1",
     "react": "^19.1.0",
     "react-day-picker": "^10.0.2",
     "react-dom": "^19.1.0",
@@ -44,12 +46,14 @@
     "recharts": "^3.11.3",
     "reflect-metadata": "^0.2.2",
     "sonner": "^2.0.8",
-    "tailwind-merge": "^3.3.0"
+    "tailwind-merge": "^3.3.0",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@storybook/react-vite": "^11.0.3",
     "@tailwindcss/vite": "^4.1.0",
+    "@types/dompurify": "^3.0.5",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.4.0",

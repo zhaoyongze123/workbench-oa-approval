@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { AdminAttachmentManager } from '@/components/files/AdminAttachmentManager';
 import { api, type SystemSettingsBundle } from '@/lib/api';
 
 export function SettingsAdminPage() {
@@ -212,6 +213,7 @@ function SettingsAdminEditor({
               </Button>
             </CardContent>
           </Card>
+          <AdminAttachmentManager />
         </TabsContent>
 
         <TabsContent value="approval" className="mt-4">
@@ -298,6 +300,7 @@ function SettingsAdminEditor({
               </Button>
             </CardContent>
           </Card>
+          <AdminAttachmentManager />
         </TabsContent>
 
         <TabsContent value="notification" className="mt-4">
@@ -358,6 +361,7 @@ function SettingsAdminEditor({
               </Button>
             </CardContent>
           </Card>
+          <AdminAttachmentManager />
         </TabsContent>
 
         <TabsContent value="file" className="mt-4 space-y-4">
@@ -437,6 +441,7 @@ function SettingsAdminEditor({
               </div>
             </CardContent>
           </Card>
+          <AdminAttachmentManager />
         </TabsContent>
 
         <TabsContent value="workbench" className="mt-4">
@@ -483,6 +488,7 @@ function SettingsAdminEditor({
               )}
             </CardContent>
           </Card>
+          <AdminAttachmentManager />
         </TabsContent>
       </Tabs>
 
