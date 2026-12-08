@@ -8,6 +8,7 @@ import {
   BellRing,
   Check,
   CopyPlus,
+  CornerUpLeft,
   MessageSquare,
   RotateCcw,
   X,
@@ -123,7 +124,7 @@ export function InstanceDetailSheet({
   const [transferTarget, setTransferTarget] = useState('');
   const [showTransfer, setShowTransfer] = useState(false);
   const [confirmAction, setConfirmAction] = useState<
-    'reject' | 'withdraw' | null
+    'reject' | 'return' | 'withdraw' | null
   >(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -261,6 +262,34 @@ export function InstanceDetailSheet({
     },
   });
 
+  const returnMutation = useMutation({
+    mutationFn: () => {
+      const pendingTask = detailQuery.data!.tasks.find(
+        (t) =>
+          t.status === 'pending' &&
+          t.assigneeId === meQuery.data?.user.localUserId,
+      );
+      if (!pendingTask) throw new Error('未找到当前用户的待办任务');
+      return api.returnTask(instanceId!, {
+        taskId: pendingTask.id,
+        targetStageId: detail?.returnTargetStageId,
+        comment: decisionComment.trim(),
+      });
+    },
+    onSuccess: async () => {
+      setDecisionComment('');
+      setConfirmAction(null);
+      setActionError(null);
+      toast.success('已退回至指定审批节点');
+      await invalidateAll();
+    },
+    onError: (err) => {
+      setConfirmAction(null);
+      setActionError(`退回失败：${err.message}`);
+      toast.error(`退回失败：${err.message}`);
+    },
+  });
+
   const commentMutation = useMutation({
     mutationFn: () => api.addComment(instanceId!, commentText),
     onSuccess: async () => {
@@ -355,6 +384,15 @@ export function InstanceDetailSheet({
     }
     setActionError(null);
     setConfirmAction('reject');
+  };
+
+  const handleReturnClick = () => {
+    if (!decisionComment.trim()) {
+      setActionError('请先填写退回原因，再点击「退回」。');
+      return;
+    }
+    setActionError(null);
+    setConfirmAction('return');
   };
 
   return (
@@ -771,6 +809,18 @@ export function InstanceDetailSheet({
                             驳回
                           </Button>
                         )}
+                        {detail.returnPolicy &&
+                          detail.returnPolicy !== 'reject_end' && (
+                            <Button
+                              data-testid="return-btn"
+                              variant="outline"
+                              disabled={returnMutation.isPending}
+                              onClick={handleReturnClick}
+                            >
+                              <CornerUpLeft className="h-4 w-4" />
+                              退回
+                            </Button>
+                          )}
                         {detail.actionPermissions?.transfer !== false && (
                           <Button
                             variant="outline"
@@ -839,6 +889,16 @@ export function InstanceDetailSheet({
         variant="destructive"
         loading={decideMutation.isPending}
         onConfirm={() => decideMutation.mutate('rejected')}
+      />
+
+      <ConfirmDialog
+        open={confirmAction === 'return'}
+        onOpenChange={(open) => !open && setConfirmAction(null)}
+        title="确认退回审批"
+        description={`将退回至前置审批节点重新处理。退回原因：「${decisionComment.trim()}」`}
+        confirmLabel="确认退回"
+        loading={returnMutation.isPending}
+        onConfirm={() => returnMutation.mutate()}
       />
 
       <ConfirmDialog

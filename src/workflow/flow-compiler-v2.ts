@@ -80,6 +80,8 @@ function compileSequence(
         fallbackUserId: node.data.fallbackUserId,
         duplicatePolicy: node.data.duplicatePolicy ?? 'keep',
         timeoutHours: node.data.timeoutHours,
+        returnPolicy: node.data.returnPolicy ?? 'reject_end',
+        returnTargetStageId: node.data.returnTargetStageId,
         actionPermissions: {
           approve: node.data.actionPermissions?.approve ?? true,
           reject: node.data.actionPermissions?.reject ?? true,

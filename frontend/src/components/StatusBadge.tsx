@@ -10,6 +10,7 @@ const STATUS_MAP: Record<
   withdrawn: { label: '已撤回', variant: 'secondary' },
   canceled: { label: '已取消', variant: 'outline' },
   transferred: { label: '已转交', variant: 'secondary' },
+  returned: { label: '已退回', variant: 'warning' },
 };
 
 export function StatusBadge({ status }: { status: string }) {

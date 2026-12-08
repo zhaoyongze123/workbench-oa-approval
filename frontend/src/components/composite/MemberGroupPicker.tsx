@@ -25,7 +25,7 @@ export interface MemberGroupPickerProps {
   selectedGroupIds?: string[];
   onChangeUsers: (ids: string[]) => void;
   onChangeGroups?: (ids: string[]) => void;
-  mode?: 'users-only' | 'users-and-groups';
+  mode?: 'users-only' | 'groups-only' | 'users-and-groups';
   searchPlaceholder?: string;
   emptyGroupsHint?: string;
   disabled?: boolean;
@@ -311,6 +311,8 @@ export function MemberGroupPicker({
             {renderGroupList()}
           </TabsContent>
         </Tabs>
+      ) : mode === 'groups-only' ? (
+        renderGroupList()
       ) : (
         renderUserList()
       )}
