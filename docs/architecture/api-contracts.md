@@ -30,3 +30,4 @@
 2. **Idempotency**: `POST /api/approvals` accepts `idempotencyKey`; repeating the exact same key + payload returns the existing instance, while reusing a key with a different payload returns `409 Conflict`.
 3. **Optimistic Locking**: Concurrent template publish or approval state updates with stale `lockVersion` return `409 Conflict`.
 4. **Server-side Search & Pagination**: List endpoints support `search`, `status`, `scope`, `limit`, and `offset` in SQL rather than unbounded full-table loads.
+5. **历史详情定义**：已授权实例详情及其写操作返回 `definition: { formSchema, uiSchema, stageNames }`，从实例绑定的 `templateVersionId` 读取。前端只读与本环节 RJSF 编辑必须共用该定义，不从最新发布模板推断历史标签。`definition` 只含展示所需结构与节点名称，不包含 BPMN 状态、执行配置或隐藏字段值；既有实例 ACL 与字段遮蔽顺序保持不变。

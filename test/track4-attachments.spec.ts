@@ -64,6 +64,11 @@ describe('Track-4: Attachment & File Management', () => {
 
       const server = app.getHttpServer();
 
+      await request(server)
+        .post('/api/attachments')
+        .set('x-dev-user-id', requester.id)
+        .expect(400);
+
       // 1. Upload config reflects SettingsService.file
       const configRes = await request(server)
         .get('/api/attachments/config')
@@ -86,6 +91,47 @@ describe('Track-4: Attachment & File Management', () => {
         .set('x-dev-user-id', requester.id)
         .attach('file', Buffer.from('PK\x03\x04fake-docx'), 'report.docx')
         .expect(201);
+
+      // 文件名只在 HTTP 编码边界解码一次，业务服务接收到的 Unicode 名称不做转码。
+      const mixedName = 'FY26-年度预算依据.txt';
+      const mixedNameUpload = await request(server)
+        .post('/api/attachments')
+        .set('x-dev-user-id', requester.id)
+        .attach('file', Buffer.from('mixed filename'), mixedName)
+        .expect(201);
+      expect(mixedNameUpload.body.name).toBe(mixedName);
+
+      const latin1Boundary = 'oa-latin1-filename-boundary';
+      const latin1Body = Buffer.concat([
+        Buffer.from(
+          `--${latin1Boundary}\r\nContent-Disposition: form-data; name="file"; filename="caf`,
+          'ascii',
+        ),
+        Buffer.from([0xe9]),
+        Buffer.from(
+          `-native.txt"\r\nContent-Type: text/plain\r\n\r\nnative latin1\r\n--${latin1Boundary}--\r\n`,
+          'ascii',
+        ),
+      ]);
+      const latin1NameUpload = await request(server)
+        .post('/api/attachments')
+        .set('x-dev-user-id', requester.id)
+        .set('Content-Type', `multipart/form-data; boundary=${latin1Boundary}`)
+        .send(latin1Body)
+        .expect(201);
+      expect(latin1NameUpload.body.name).toBe('café-native.txt');
+
+      const serviceUnicodeName = '原生-业务服务-é.txt';
+      const serviceUpload = attachmentService.saveUploadedFile(requester.id, {
+        originalname: serviceUnicodeName,
+        mimetype: 'text/plain',
+        size: Buffer.byteLength('service upload'),
+        buffer: Buffer.from('service upload'),
+      });
+      expect(serviceUpload.name).toBe(serviceUnicodeName);
+      attachmentService.deleteAttachment(requester.id, requester.role, serviceUpload.id);
+      attachmentService.deleteAttachment(requester.id, requester.role, mixedNameUpload.body.id);
+      attachmentService.deleteAttachment(requester.id, requester.role, latin1NameUpload.body.id);
 
       // 3. ?inline=true sets inline for .txt and attachment for .docx, both with X-Content-Type-Options: nosniff
       const inlineTxt = await request(server)

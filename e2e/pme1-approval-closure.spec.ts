@@ -66,7 +66,7 @@ test.describe('PME-1: Approval Core Experience Closure E2E', () => {
     // 2. Requester opens detail sheet for PME1 服务器采购 -> checks upcomingStages, remind, relaunch
     await page.getByRole('tab', { name: '我发起的' }).click();
     await page.getByText('PME1 服务器采购').first().click();
-    await expect(page.getByText('审批任务轨迹')).toBeVisible();
+    await expect(page.getByRole('heading', { name: '审批进度' })).toBeVisible();
     await expect(page.getByTestId('upcoming-stage-stage_purchase_fin')).toBeVisible();
     await expect(page.getByTestId('remind-btn')).toBeVisible();
     await expect(page.getByTestId('relaunch-btn')).toBeVisible();

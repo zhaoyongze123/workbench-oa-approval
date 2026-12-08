@@ -17,12 +17,28 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import multer from 'multer';
+import { TextDecoder } from 'node:util';
 import { AbilityFactory } from '../authz/ability.factory.js';
 import {
   BrowserIdentityGuard,
   type MemberRequest,
 } from '../workbench/browser-identity.guard.js';
 import { AttachmentService } from './attachment.service.js';
+
+function decodeMulterFilename(originalname: string): string {
+  // Multer/busboy 会把部分 UTF-8 文件名头字节按 Latin-1 暴露；仅严格按 UTF-8 可解码时还原，避免破坏原生 Latin-1 名称。
+  for (const character of originalname) {
+    if (character.codePointAt(0)! > 0xff) return originalname;
+  }
+
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+      Buffer.from(originalname, 'latin1'),
+    );
+  } catch {
+    return originalname;
+  }
+}
 
 @Controller('api/attachments')
 @UseGuards(BrowserIdentityGuard)
@@ -59,7 +75,10 @@ export class AttachmentController {
       'Attachment',
       '无权上传附件',
     );
-    return this.attachments.saveUploadedFile(req.member.localUserId, file);
+    return this.attachments.saveUploadedFile(
+      req.member.localUserId,
+      file ? { ...file, originalname: decodeMulterFilename(file.originalname) } : file,
+    );
   }
 
   @Get('config')

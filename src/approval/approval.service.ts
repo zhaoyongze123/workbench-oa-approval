@@ -914,8 +914,29 @@ export class ApprovalService {
       .where(eq(auditLogs.instanceId, instanceId))
       .all();
 
-    const detail = toInstanceDetailDto(instance, tasks, comments, logs);
     const version = this.templates.getVersionById(instance.templateVersionId);
+    const rules = JSON.parse(version.flowRulesJson) as Record<string, unknown>;
+    const ccRules = (rules.__ccRules ?? {}) as Record<string, unknown>;
+    const stageNames: Record<string, string> = {};
+    for (const [id, raw] of Object.entries({ ...rules, ...ccRules })) {
+      if (
+        raw &&
+        typeof raw === 'object' &&
+        'name' in raw &&
+        typeof raw.name === 'string'
+      ) {
+        stageNames[id] = raw.name;
+      }
+    }
+    // 历史申请必须按提交时的版本解读；仅提供展示定义，不暴露引擎状态或流程执行配置。
+    const detail = {
+      ...toInstanceDetailDto(instance, tasks, comments, logs),
+      definition: {
+        formSchema: JSON.parse(version.formSchemaJson) as Record<string, unknown>,
+        uiSchema: JSON.parse(version.uiSchemaJson || '{}') as Record<string, unknown>,
+        stageNames,
+      },
+    };
     if ((version.flowSchemaVersion ?? 1) === 2) {
       const actor = this.dbCtx.db
         .select({ role: users.role })

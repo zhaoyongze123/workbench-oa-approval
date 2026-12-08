@@ -56,3 +56,14 @@ Before writing any modal, drawer, picker, empty state, or 403 screen in a page, 
    - **No `transition-all` Conflicts**: Never apply `transition-all` to sortable cards (it conflicts with `@dnd-kit`'s inline `transform`/`transition`); restrict CSS transitions to `transition-[border-color,box-shadow,background-color]`.
    - **Measurement & Collision**: Configure `DndContext` with `measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}` and pointer-first collision detection (`pointerWithin` → `rectIntersection` → `closestCenter`) + `KeyboardSensor` (`sortableKeyboardCoordinates`).
    - **DragOverlay & Placeholder**: Render a fixed-width, non-deforming `<DragOverlay>` preview (`FieldVisualPreview`) while keeping the source slot as a dashed placeholder (`border-dashed`) and showing a directional drop indicator line on the hovered target.
+
+## 6. 审批详情复合组件契约
+
+- `BusinessDetailDrawer`：`title/status/identity/children/footer` 插槽，负责 Header–ScrollBody–Footer 的布局与关闭行为；不查询 API、不推断权限。
+- `ApprovalFormReadout`：接收表单数据、申请版本 schema/uiSchema、字段权限、可编辑字段集合和成员名称解析器。按定义顺序展示只读值，隐藏字段不能显示，当前环节可编辑字段交回 RJSF。
+- `FileAttachmentList`：共享文件呈现与预览；文件名完整换行，类型与大小为次级元数据；预览、下载、可选移除动作显式可达。上传编辑和详情共用同一实现。
+- `ApprovalProgress`：接收详情快照、节点名映射和成员解析器；从真实任务与审计事件构建有序记录，保留每条任务和退回轮次，不请求额外历史或维护竞争状态。
+- `ApprovalConversation`：受控评论文本与发送事件，局部状态只负责输入区域展开。评论不会被隐式转为审批意见。
+- `ApprovalDecisionBar`：受控审批意见、忙碌/错误状态及主次动作插槽；调用方决定权限、确认流程及提交。组件不含审批业务规则。
+
+阅读详情中，业务标题、正文和文件名允许换行，作为通用 `truncate` 规范的显式例外；使用 `min-w-0` 与独立动作区域保证不溢出。
