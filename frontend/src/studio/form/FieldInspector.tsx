@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Code2, Plus, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Code2,
+  GitBranch,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -20,12 +27,11 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
+import type { OaFormRule } from '../../../../src/shared/form-rules/index.js';
 import {
   CONTROL_CATALOG,
+  summarizeFormRule,
   type FormControlItem,
-  type OaLinkageCondition,
-  type OaLinkageOp,
-  type OaLinkageRule,
   type SubTableColumn,
   type SubTableColumnType,
 } from './control-catalog';
@@ -34,17 +40,21 @@ import { validateFeelSyntax } from './form-validator';
 interface FieldInspectorProps {
   selected: FormControlItem | null;
   allControls: FormControlItem[];
+  rules?: OaFormRule[];
   formSchema: Record<string, unknown>;
   uiSchema: Record<string, unknown>;
   onUpdate: (patch: Partial<FormControlItem>) => void;
+  onOpenRulesForField?: (ruleId?: string | null, targetFieldKey?: string | null) => void;
 }
 
 export function FieldInspector({
   selected,
   allControls,
+  rules = [],
   formSchema,
   uiSchema,
   onUpdate,
+  onOpenRulesForField,
 }: FieldInspectorProps) {
   const [newOption, setNewOption] = useState('');
 
@@ -109,19 +119,12 @@ export function FieldInspector({
       expr: `count(${c.key})`,
     }));
   const formulaValid = validateFeelSyntax(selected.formula ?? '');
-  const otherFields = allControls.filter(
-    (c) =>
-      c.key !== selected.key &&
-      c.controlType !== 'divider' &&
-      c.controlType !== 'note',
+  const fieldLabelMap = new Map(
+    allControls.map((c) => [c.key, c.title || c.key]),
   );
-
-  const linkage: OaLinkageRule = selected.linkage ?? {
-    whenField: '',
-    op: 'eq',
-    value: '',
-    action: 'show',
-  };
+  const relatedRules = rules.filter((r) =>
+    r.actions.some((a) => a.targetFields.includes(selected.key)),
+  );
 
   return (
     <aside className="flex min-h-0 w-68 shrink-0 flex-col border-l bg-background xl:w-80">
@@ -887,201 +890,56 @@ export function FieldInspector({
           </div>
         )}
 
-        {!isLayout && otherFields.length > 0 && (() => {
-          const conditions: OaLinkageCondition[] =
-            linkage.conditions && linkage.conditions.length > 0
-              ? linkage.conditions
-              : linkage.whenField
-                ? [{ whenField: linkage.whenField, op: linkage.op, value: linkage.value }]
-                : [];
-          const emitConditions = (
-            nextConds: OaLinkageCondition[],
-            match: 'all' | 'any' = linkage.match ?? 'all',
-            action: OaLinkageRule['action'] = linkage.action ?? 'show',
-          ) => {
-            if (nextConds.length === 0) {
-              onUpdate({ linkage: undefined });
-              return;
-            }
-            const first = nextConds[0];
-            onUpdate({
-              linkage: {
-                whenField: first.whenField,
-                op: first.op,
-                value: first.value,
-                action,
-                match,
-                conditions: nextConds,
-              },
-            });
-          };
-
-          return (
-            <div className="space-y-2">
-              <Separator />
-              <div className="flex items-center justify-between">
-                <span className="font-medium text-foreground">动态联动规则</span>
-                <div className="flex items-center gap-1">
-                  {conditions.length > 0 && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 px-1.5 text-[11px] text-muted-foreground"
-                      onClick={() => onUpdate({ linkage: undefined })}
-                    >
-                      清除
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-6 gap-1 px-1.5 text-[11px]"
-                    onClick={() =>
-                      emitConditions([
-                        ...conditions,
-                        {
-                          whenField: otherFields[0]?.key ?? '',
-                          op: 'eq',
-                          value: '',
-                        },
-                      ])
-                    }
-                  >
-                    <Plus className="h-3 w-3" />
-                    添加条件
-                  </Button>
-                </div>
-              </div>
-
-              {conditions.length > 0 && (
-                <div className="space-y-2 rounded-md border bg-muted/20 p-2.5">
-                  {conditions.length > 1 && (
-                    <Select
-                      value={linkage.match ?? 'all'}
-                      onValueChange={(val) =>
-                        emitConditions(
-                          conditions,
-                          val as 'all' | 'any',
-                          linkage.action,
-                        )
-                      }
-                    >
-                      <SelectTrigger className="h-7 text-[11px]">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">满足全部条件（且）</SelectItem>
-                        <SelectItem value="any">满足任一条件（或）</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  )}
-
-                  {conditions.map((cond, cIdx) => (
-                    <div
-                      key={cIdx}
-                      className="space-y-1.5 rounded border bg-background p-2"
-                    >
-                      <div className="flex items-center gap-1">
-                        <Select
-                          value={cond.whenField || '__none__'}
-                          onValueChange={(val) => {
-                            if (val === '__none__') return;
-                            const next = conditions.map((c, i) =>
-                              i === cIdx ? { ...c, whenField: val } : c,
-                            );
-                            emitConditions(next);
-                          }}
-                        >
-                          <SelectTrigger className="h-7 flex-1 text-[11px]">
-                            <SelectValue placeholder="选择字段..." />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {otherFields.map((f) => (
-                              <SelectItem key={f.key} value={f.key}>
-                                {f.title}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-7 w-6 p-0 text-muted-foreground hover:text-destructive"
-                          onClick={() =>
-                            emitConditions(
-                              conditions.filter((_, i) => i !== cIdx),
-                            )
-                          }
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </Button>
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <Select
-                          value={cond.op}
-                          onValueChange={(val) => {
-                            const next = conditions.map((c, i) =>
-                              i === cIdx
-                                ? { ...c, op: val as OaLinkageOp }
-                                : c,
-                            );
-                            emitConditions(next);
-                          }}
-                        >
-                          <SelectTrigger className="h-7 text-[11px]">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="eq">等于</SelectItem>
-                            <SelectItem value="neq">不等于</SelectItem>
-                            <SelectItem value="gt">大于</SelectItem>
-                            <SelectItem value="lt">小于</SelectItem>
-                            <SelectItem value="contains">包含</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <Input
-                          className="h-7 text-[11px]"
-                          value={cond.value}
-                          onChange={(e) => {
-                            const next = conditions.map((c, i) =>
-                              i === cIdx ? { ...c, value: e.target.value } : c,
-                            );
-                            emitConditions(next);
-                          }}
-                          placeholder="对比值"
-                        />
-                      </div>
-                    </div>
-                  ))}
-
-                  <Select
-                    value={linkage.action}
-                    onValueChange={(val) =>
-                      emitConditions(
-                        conditions,
-                        linkage.match ?? 'all',
-                        val as OaLinkageRule['action'],
-                      )
-                    }
-                  >
-                    <SelectTrigger className="h-8 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="show">满足时显示此字段</SelectItem>
-                      <SelectItem value="hide">满足时隐藏此字段</SelectItem>
-                      <SelectItem value="require">满足时设为必填</SelectItem>
-                      <SelectItem value="readonly">满足时设为只读</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
+        {!isLayout && onOpenRulesForField && (
+          <div className="space-y-2">
+            <Separator />
+            <div className="flex items-center justify-between">
+              <span className="font-medium text-foreground">关联联动规则</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-6 gap-1 px-1.5 text-[11px]"
+                onClick={() => onOpenRulesForField(null, selected.key)}
+              >
+                <Plus className="h-3 w-3" />
+                配置联动
+              </Button>
             </div>
-          );
-        })()}
+            {relatedRules.length === 0 ? (
+              <p className="text-[11px] text-muted-foreground">
+                暂无针对此字段的联动规则，点击右上角可快速新建。
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {relatedRules.map((rule) => (
+                  <button
+                    key={rule.id}
+                    type="button"
+                    onClick={() => onOpenRulesForField(rule.id, null)}
+                    className="w-full rounded-md border bg-muted/20 p-2 text-left transition-colors hover:border-primary/40 hover:bg-muted/40"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="flex items-center gap-1 truncate font-medium text-foreground">
+                        <GitBranch className="h-3 w-3 shrink-0 text-muted-foreground" />
+                        {rule.name || '未命名规则'}
+                      </span>
+                      <Badge
+                        variant={rule.enabled ? 'secondary' : 'outline'}
+                        className="shrink-0 text-[10px] font-normal"
+                      >
+                        {rule.enabled ? '已启用' : '已停用'}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
+                      {summarizeFormRule(rule, fieldLabelMap)}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <details className="rounded-md border bg-muted/20 px-3 py-2 text-xs">
           <summary className="cursor-pointer font-medium text-muted-foreground">

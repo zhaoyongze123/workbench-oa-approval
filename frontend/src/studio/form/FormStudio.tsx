@@ -18,10 +18,12 @@ import {
 } from '@dnd-kit/core';
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { GripVertical } from 'lucide-react';
+import type { OaFormRule } from '../../../../src/shared/form-rules/index.js';
 import {
   CONTROL_CATALOG,
   controlsToSchema,
   createControlItem,
+  renameFieldInRules,
   schemaToControls,
   type FormControlItem,
   type OaControlMeta,
@@ -31,6 +33,7 @@ import { ControlPalette } from './ControlPalette';
 import { FieldInspector } from './FieldInspector';
 import { FieldVisualPreview } from './FieldVisualPreview';
 import { FormCanvas } from './FormCanvas';
+import { LinkageRulesDialog } from './LinkageRulesDialog';
 
 interface FormStudioProps {
   formSchema: Record<string, unknown>;
@@ -63,6 +66,9 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
   const [overPosition, setOverPosition] = useState<'before' | 'after' | null>(
     null,
   );
+  const [rulesDialogOpen, setRulesDialogOpen] = useState(false);
+  const [focusRuleId, setFocusRuleId] = useState<string | null>(null);
+  const [targetFieldKey, setTargetFieldKey] = useState<string | null>(null);
   const [past, setPast] = useState<
     Array<{ formSchema: Record<string, unknown>; uiSchema: Record<string, unknown> }>
   >([]);
@@ -84,13 +90,18 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
     return closestCenter(args);
   }, []);
 
-  const commitControls = (nextControls: FormControlItem[], nextSelected?: string | null) => {
+  const commitControls = (
+    nextControls: FormControlItem[],
+    nextSelected?: string | null,
+    nextRules: OaFormRule[] = parsed.rules,
+  ) => {
     setPast((prev) => [...prev.slice(-29), { formSchema, uiSchema }]);
     setFuture([]);
     const { formSchema: nextSchema, uiSchema: nextUi } = controlsToSchema(
       nextControls,
       parsed.rootExtras,
       parsed.rootUiExtras,
+      nextRules,
     );
     onChange({ formSchema: nextSchema, uiSchema: nextUi });
     if (nextSelected !== undefined) {
@@ -206,8 +217,34 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
     const next = parsed.controls.map((item) =>
       item.key === selectedKey ? { ...item, ...patch, key: nextKey } : item,
     );
-    commitControls(next, nextKey);
+    const nextRules =
+      nextKey !== selectedKey
+        ? renameFieldInRules(parsed.rules, selectedKey, nextKey)
+        : parsed.rules;
+    commitControls(next, nextKey, nextRules);
   };
+
+  const openRulesDialog = (
+    ruleId: string | null = null,
+    targetKey: string | null = null,
+  ) => {
+    setFocusRuleId(ruleId);
+    setTargetFieldKey(targetKey);
+    setRulesDialogOpen(true);
+  };
+
+  const linkedFieldKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const rule of parsed.rules) {
+      if (!rule.enabled) continue;
+      for (const action of rule.actions) {
+        for (const tf of action.targetFields) {
+          keys.add(tf);
+        }
+      }
+    }
+    return keys;
+  }, [parsed.rules]);
 
   const clearDragState = () => {
     setActiveDrag(null);
@@ -323,6 +360,9 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
           rootExtras={parsed.rootExtras}
           rootUiExtras={parsed.rootUiExtras}
           selectedKey={selectedKey}
+          rules={parsed.rules}
+          rulesCount={parsed.rules.length}
+          linkedFieldKeys={linkedFieldKeys}
           activeDragId={activeDrag?.id ?? null}
           overId={overId}
           overPosition={overPosition}
@@ -331,6 +371,7 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
           onToggleColSpan={handleToggleColSpan}
           onDuplicate={handleDuplicate}
           onDelete={handleDelete}
+          onOpenRules={() => openRulesDialog()}
           canUndo={past.length > 0}
           canRedo={future.length > 0}
           onUndo={handleUndo}
@@ -339,11 +380,27 @@ export function FormStudio({ formSchema, uiSchema, onChange }: FormStudioProps) 
         <FieldInspector
           selected={selectedItem}
           allControls={parsed.controls}
+          rules={parsed.rules}
           formSchema={formSchema}
           uiSchema={uiSchema}
           onUpdate={handleUpdateSelected}
+          onOpenRulesForField={(ruleId, targetKey) =>
+            openRulesDialog(ruleId ?? null, targetKey ?? null)
+          }
         />
       </div>
+
+      <LinkageRulesDialog
+        open={rulesDialogOpen}
+        onOpenChange={setRulesDialogOpen}
+        controls={parsed.controls}
+        rules={parsed.rules}
+        initialFocusRuleId={focusRuleId}
+        initialTargetFieldKey={targetFieldKey}
+        onSaveRules={(nextRules) =>
+          commitControls(parsed.controls, selectedKey, nextRules)
+        }
+      />
 
       <DragOverlay dropAnimation={DROP_ANIMATION}>
         {activeDrag?.source === 'canvas' ? (
