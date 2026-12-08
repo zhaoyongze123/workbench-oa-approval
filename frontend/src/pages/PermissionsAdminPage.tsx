@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
+import { DataTablePagination } from '@/components/composite/DataTablePagination';
 import { EmptyState } from '@/components/composite/EmptyState';
 import { FormDialog } from '@/components/composite/FormDialog';
 import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
@@ -37,6 +38,8 @@ export function PermissionsAdminPage() {
   const [tab, setTab] = useState<'templates' | 'audit'>('templates');
   const [auditSearch, setAuditSearch] = useState('');
   const [auditType, setAuditType] = useState('all');
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditPageSize, setAuditPageSize] = useState(20);
 
   const [editingTpl, setEditingTpl] = useState<AdminTemplate | null>(null);
   const [policyMode, setPolicyMode] = useState<'all' | 'restricted'>('all');
@@ -56,12 +59,19 @@ export function PermissionsAdminPage() {
     queryFn: api.listUserGroups,
   });
   const auditQuery = useQuery({
-    queryKey: ['admin-audit-logs', auditSearch, auditType],
+    queryKey: [
+      'admin-audit-logs',
+      auditSearch,
+      auditType,
+      auditPage,
+      auditPageSize,
+    ],
     queryFn: () =>
       api.listAuditLogs({
         search: auditSearch,
         targetType: auditType,
-        limit: 30,
+        limit: auditPageSize,
+        offset: (auditPage - 1) * auditPageSize,
       }),
     enabled: tab === 'audit',
   });
@@ -177,6 +187,17 @@ export function PermissionsAdminPage() {
               </TableBody>
             </Table>
           </div>
+
+          <DataTablePagination
+            page={auditPage}
+            pageSize={auditPageSize}
+            total={auditQuery.data?.total ?? 0}
+            onPageChange={setAuditPage}
+            onPageSizeChange={(size) => {
+              setAuditPageSize(size);
+              setAuditPage(1);
+            }}
+          />
         </TabsContent>
 
         <TabsContent value="audit" className="mt-4 space-y-4">
@@ -185,12 +206,21 @@ export function PermissionsAdminPage() {
               <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 value={auditSearch}
-                onChange={(e) => setAuditSearch(e.target.value)}
+                onChange={(e) => {
+                  setAuditSearch(e.target.value);
+                  setAuditPage(1);
+                }}
                 placeholder="搜索操作人或变更记录…"
                 className="h-9 pl-8 text-sm"
               />
             </div>
-            <Select value={auditType} onValueChange={setAuditType}>
+            <Select
+              value={auditType}
+              onValueChange={(v) => {
+                setAuditType(v);
+                setAuditPage(1);
+              }}
+            >
               <SelectTrigger className="h-9 w-36 text-xs">
                 <SelectValue />
               </SelectTrigger>
@@ -255,6 +285,17 @@ export function PermissionsAdminPage() {
               </TableBody>
             </Table>
           </div>
+
+          <DataTablePagination
+            page={auditPage}
+            pageSize={auditPageSize}
+            total={auditQuery.data?.total ?? 0}
+            onPageChange={setAuditPage}
+            onPageSizeChange={(size) => {
+              setAuditPageSize(size);
+              setAuditPage(1);
+            }}
+          />
         </TabsContent>
       </Tabs>
 

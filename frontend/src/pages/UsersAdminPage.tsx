@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { DataTablePagination } from '@/components/composite/DataTablePagination';
 import { FormDialog } from '@/components/composite/FormDialog';
 import { FormDrawer } from '@/components/composite/FormDrawer';
 import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
@@ -51,15 +52,14 @@ import {
 } from '@/lib/audit-formatter';
 import { formatStageTitle } from '@/lib/stage-formatter';
 
-const PAGE_SIZE = 10;
-
 export function UsersAdminPage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<'users' | 'groups'>('users');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'member'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all');
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [detailUserId, setDetailUserId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -81,14 +81,14 @@ export function UsersAdminPage() {
 
   const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me });
   const usersQuery = useQuery({
-    queryKey: ['admin-users', search, roleFilter, statusFilter, page],
+    queryKey: ['admin-users', search, roleFilter, statusFilter, page, pageSize],
     queryFn: () =>
       api.listAdminUsers({
         search,
         role: roleFilter,
         status: statusFilter,
-        limit: PAGE_SIZE,
-        offset: page * PAGE_SIZE,
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
       }),
   });
   const allActiveUsersQuery = useQuery({
@@ -238,10 +238,6 @@ export function UsersAdminPage() {
     members: 0,
     disabled: 0,
   };
-  const totalPages = Math.max(
-    1,
-    Math.ceil((usersQuery.data?.total ?? 0) / PAGE_SIZE),
-  );
   const currentUserId = meQuery.data?.user.localUserId;
 
   const openGroupEditor = (group?: UserGroupItem) => {
@@ -340,7 +336,7 @@ export function UsersAdminPage() {
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value);
-                    setPage(0);
+                    setPage(1);
                   }}
                   placeholder="搜索姓名、邮箱或用户 ID..."
                   className="h-9 pl-8 text-sm"
@@ -350,7 +346,7 @@ export function UsersAdminPage() {
                 value={roleFilter}
                 onValueChange={(v) => {
                   setRoleFilter(v as 'all' | 'admin' | 'member');
-                  setPage(0);
+                  setPage(1);
                 }}
               >
                 <SelectTrigger className="h-9 w-32 text-xs">
@@ -366,7 +362,7 @@ export function UsersAdminPage() {
                 value={statusFilter}
                 onValueChange={(v) => {
                   setStatusFilter(v as 'all' | 'active' | 'disabled');
-                  setPage(0);
+                  setPage(1);
                 }}
               >
                 <SelectTrigger className="h-9 w-32 text-xs">
@@ -584,33 +580,16 @@ export function UsersAdminPage() {
             </Table>
           </div>
 
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>
-              第 {page + 1} / {totalPages} 页 · 共 {usersQuery.data?.total ?? 0} 条
-            </span>
-            <div className="flex gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 px-2.5 text-xs"
-                disabled={page === 0}
-                onClick={() => setPage((p) => Math.max(0, p - 1))}
-              >
-                上一页
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 px-2.5 text-xs"
-                disabled={page + 1 >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                下一页
-              </Button>
-            </div>
-          </div>
+          <DataTablePagination
+            page={page}
+            pageSize={pageSize}
+            total={usersQuery.data?.total ?? 0}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
         </TabsContent>
 
         <TabsContent value="groups" className="mt-4 space-y-4">

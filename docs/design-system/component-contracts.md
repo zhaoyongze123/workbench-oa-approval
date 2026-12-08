@@ -26,6 +26,7 @@ Before writing any modal, drawer, picker, empty state, or 403 screen in a page, 
 - `MemberGroupPicker` (`composite/MemberGroupPicker.tsx`): Searchable user & user-group selector with top Selected Chips Bar, clear-all button, and empty states. Replaces all raw checkbox lists.
 - `EmptyState` (`composite/EmptyState.tsx`): Restrained centered empty state with icon, title, optional description, and optional action button.
 - `AccessDeniedState` (`composite/AccessDeniedState.tsx`): Standardized 403 permission-denied screen with guidance and primary return action.
+- `DataTablePagination` (`composite/DataTablePagination.tsx`): Standardized L3 table pagination bar with total count, page-size selector (`10`/`20`/`50`), numbered pages with ellipsis truncation, prev/next buttons, and quick page jump. Replaces ad-hoc prev/next pagination bars.
 
 ## 3. Domain Composites & Formatters
 - `AppShell` (`frontend/src/components/AppShell.tsx`): Collapsible grouped sidebar navigation (`日常办公` / `管理后台`), `h-14 shrink-0` top bar, and dual layout mode (`Content Layout` vs `Workspace Layout`).
