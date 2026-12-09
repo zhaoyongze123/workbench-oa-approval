@@ -42,4 +42,21 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
+## 生产部署
+
+生产目标形态为**单机 Docker Compose + 外部网关终止 TLS**，镜像由 GitHub Actions 按 tag 推送至 GHCR。
+
+```sh
+# 1. 配置预检（复用运行时校验逻辑）
+docker run --rm --env-file .env ghcr.io/zhaoyongze123/workbench-oa-approval:<tag> node scripts/preflight-check.mjs
+
+# 2. 启动
+docker compose -f docker-compose.production.yml up -d
+
+# 3. 部署后冒烟
+node scripts/smoke-check.mjs --base-url https://<生产域名> --expect-tier production
+```
+
+部署层级通过 `OA_ENV`（development / staging / production）区分；staging 与 production 禁止开发身份、演示数据与测试请求头。完整手册见 [生产运维文档](docs/operations/README.md)。
+
 Workbench URL、API audience、应用 ID 与 issuer 校验策略从环境变量加载；生产必须显式配置。默认 issuer 策略为 `WORKBENCH_ISSUER_MODE=well-known`，也可设置 `WORKBENCH_EXPECTED_ISSUER` 固定 issuer。HTTP 仅允许显式启用的本机回环地址。应用凭证如需使用必须成对配置；容器可用 `WORKBENCH_CLIENT_ID_FILE` 与 `WORKBENCH_CLIENT_SECRET_FILE` 读取 secret 文件。详细边界见 [Workbench 集成审计](docs/workbench/integration-audit.md)。
