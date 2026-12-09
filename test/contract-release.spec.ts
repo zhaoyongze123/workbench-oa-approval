@@ -12,6 +12,9 @@ describe('本地契约发布记录（不代表真实平台验收）', () => {
     const document = { openapi: '3.0.3' };
     try {
       const input = { statePath, binding, version: 'v1', document };
+      const target = path.join(directory, 'do-not-overwrite.txt');
+      fs.writeFileSync(target, 'preserved');
+      fs.symlinkSync(target, `${statePath}.${process.pid}.tmp`);
       await expect(
         publishVersion({
           ...input,
@@ -40,6 +43,7 @@ describe('本地契约发布记录（不代表真实平台验收）', () => {
         skipped: true,
       });
       expect(calls).toHaveLength(1);
+      expect(fs.readFileSync(target, 'utf8')).toBe('preserved');
       await expect(
         publishVersion({
           ...input,

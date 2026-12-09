@@ -26,6 +26,15 @@ async function main() {
     throw new Error('版本必须为 1–128 个字符');
   if (values.skill && values.document)
     throw new Error('--document 仅用于契约历史文档，不能用于 Skill');
+  if (
+    values.publish &&
+    (!process.env.WORKBENCH_URL?.trim() ||
+      !process.env.WORKBENCH_APPLICATION_ID?.trim() ||
+      !process.env.WORKBENCH_API_AUDIENCE?.trim())
+  )
+    throw new Error(
+      '发布需要显式配置 WORKBENCH_URL、WORKBENCH_APPLICATION_ID 与 WORKBENCH_API_AUDIENCE',
+    );
   if (values.publish && !values.state)
     throw new Error('发布必须指定 --state 持久化记录路径');
   if (values.skill && !values.publish) throw new Error('--skill 仅用于显式 --publish');
@@ -77,6 +86,7 @@ async function main() {
         applicationId: config.applicationId,
         audience: config.workbench.audience,
         clientId: config.workbench.credentials.clientId,
+        expectedIssuer: config.workbench.expectedIssuer ?? null,
       },
       version: values.version,
       document,

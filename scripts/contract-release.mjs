@@ -1,13 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 function atomicWrite(file, value) {
-  const temporary = `${file}.${process.pid}.tmp`;
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  let descriptor;
   try {
-    fs.writeFileSync(temporary, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+    descriptor = fs.openSync(temporary, 'wx', 0o600);
+    fs.writeFileSync(descriptor, JSON.stringify(value, null, 2) + '\n');
+    fs.closeSync(descriptor);
+    descriptor = undefined;
     fs.renameSync(temporary, file);
   } finally {
+    if (descriptor !== undefined) fs.closeSync(descriptor);
     fs.rmSync(temporary, { force: true });
   }
 }
@@ -27,9 +32,14 @@ export async function publishVersion({ statePath, binding, version, document, pu
   try {
     const serializedBinding = JSON.stringify(binding);
     const digest = createHash('sha256').update(JSON.stringify(document)).digest('hex');
-    const state = fs.existsSync(statePath)
-      ? JSON.parse(fs.readFileSync(statePath, 'utf8'))
-      : { binding, revision: null, history: [] };
+    let state = { binding, revision: null, history: [] };
+    if (fs.existsSync(statePath)) {
+      try {
+        state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+      } catch {
+        throw new Error('发布记录无法读取为有效 JSON，请保留原文件并人工核查');
+      }
+    }
     if (JSON.stringify(state.binding) !== serializedBinding)
       throw new Error('发布记录属于其他目标应用');
     if (
