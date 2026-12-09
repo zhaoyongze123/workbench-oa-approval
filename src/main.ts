@@ -8,6 +8,7 @@ import { AppModule } from './app.module.js';
 import { TemplateService } from './approval/template.service.js';
 import { createDatabase } from './db/database.js';
 import { seedDefaultTemplates } from './seed/seed-templates.js';
+import { UserAdminService } from './users/user-admin.service.js';
 import {
   getBootstrapAdminWorkbenchIds,
   UserService,
@@ -103,6 +104,7 @@ async function bootstrap() {
 
   if (process.env.OA_SEED_DEMO === 'true' && process.env.NODE_ENV !== 'production') {
     await seedDemoIfEmpty(app.get(UserService), app.get(TemplateService));
+    app.get(UserAdminService).seedDefaultDepartments();
   }
 
   const bootstrapAdmins = getBootstrapAdminWorkbenchIds();

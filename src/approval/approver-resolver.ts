@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
-import { userGroupMembers, users } from '../db/schema.js';
+import { departments, userGroupMembers, users } from '../db/schema.js';
 import type {
   ApproverAssigneeType,
   CompiledCcRuleV2,
@@ -177,22 +177,31 @@ export class ApproverResolver {
 
     if (assigneeType === 'dept_head') {
       const requester = this.dbCtx.db
-        .select({ department: users.department, managerId: users.managerId })
+        .select({
+          departmentId: users.departmentId,
+          department: users.department,
+        })
         .from(users)
         .where(eq(users.id, requesterId))
         .get();
       if (!requester) return [];
-      if (requester.department) {
-        const deptHeads = this.dbCtx.db
-          .select({ id: users.id, role: users.role })
-          .from(users)
-          .where(eq(users.department, requester.department))
-          .all()
-          .filter((u) => u.role === 'dept_head' || u.role === 'manager' || u.role === 'admin')
-          .map((u) => u.id);
-        if (deptHeads.length > 0) return deptHeads;
+
+      let dept: { headUserId: string | null } | undefined;
+      if (requester.departmentId) {
+        dept = this.dbCtx.db
+          .select({ headUserId: departments.headUserId })
+          .from(departments)
+          .where(eq(departments.id, requester.departmentId))
+          .get();
+      } else if (requester.department) {
+        dept = this.dbCtx.db
+          .select({ headUserId: departments.headUserId })
+          .from(departments)
+          .where(eq(departments.name, requester.department))
+          .get();
       }
-      return requester.managerId ? this.filterExistingUsers([requester.managerId]) : [];
+      if (!dept?.headUserId) return [];
+      return this.filterExistingUsers([dept.headUserId]);
     }
 
     if (assigneeType === 'form_user') {

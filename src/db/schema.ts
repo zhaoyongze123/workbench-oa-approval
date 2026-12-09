@@ -12,6 +12,7 @@ export const users = sqliteTable('users', {
   displayName: text('display_name').notNull(),
   email: text('email').notNull().default(''),
   department: text('department').notNull().default(''),
+  departmentId: text('department_id'),
   role: text('role').notNull().default('member'),
   roleSource: text('role_source').notNull().default('bootstrap'),
   isActive: integer('is_active').notNull().default(1),
@@ -20,6 +21,19 @@ export const users = sqliteTable('users', {
   lastSyncedAt: text('last_synced_at'),
   updatedAt: text('updated_at').notNull(),
 });
+
+export const departments = sqliteTable(
+  'departments',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull().unique(),
+    parentId: text('parent_id'),
+    headUserId: text('head_user_id'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [index('idx_departments_parent').on(table.parentId)],
+);
 
 export const userGroups = sqliteTable('user_groups', {
   id: text('id').primaryKey(),

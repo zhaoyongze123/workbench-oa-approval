@@ -43,6 +43,13 @@
       "when": 1796644935666,
       "tag": "0005_normal_harry_osborn",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796788957667,
+      "tag": "0006_rapid_madripoor",
+      "breakpoints": true
     }
   ]
 }
