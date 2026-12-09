@@ -220,6 +220,16 @@ export function NodeConfigDrawer({
               </div>
             )}
 
+            {(data.assigneeType === 'manager' ||
+              data.assigneeType === 'multi_manager' ||
+              data.assigneeType === 'dept_head') && (
+              <div className="rounded-md border bg-muted/30 px-2.5 py-2 text-[11px] text-muted-foreground">
+                {data.assigneeType === 'dept_head'
+                  ? '将按发起人所属部门在「用户管理 → 部门管理」中配置的部门负责人自动解析。'
+                  : '将沿发起人在「用户管理」中配置的直属主管汇报链自动向上解析。'}
+              </div>
+            )}
+
             {data.assigneeType === 'multi_manager' && (
               <div className="space-y-1.5">
                 <label className="font-medium text-foreground">

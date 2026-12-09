@@ -22,6 +22,7 @@ import {
   approvalTemplateVersions,
   auditLogs,
   notifications,
+  userPreferences,
   users,
 } from '../db/schema.js';
 import { BpmnWorkflowAdapter } from '../workflow/bpmn-workflow.adapter.js';
@@ -99,9 +100,14 @@ function canonicalStringify(value: unknown): string {
 function computeIdempotencyHash(
   templateId: string,
   formData: Record<string, unknown>,
+  selectedApprovers?: Record<string, string[]>,
 ): string {
   return createHash('sha256')
-    .update(canonicalStringify({ templateId, formData }))
+    .update(canonicalStringify({
+      templateId,
+      formData,
+      ...(selectedApprovers ? { selectedApprovers } : {}),
+    }))
     .digest('hex');
 }
 
@@ -192,7 +198,7 @@ export class ApprovalService {
 
   async createInstance(requesterId: string, input: CreateInstanceInput) {
     const payloadHash = input.idempotencyKey
-      ? computeIdempotencyHash(input.templateId, input.formData)
+      ? computeIdempotencyHash(input.templateId, input.formData, input.selectedApprovers)
       : null;
 
     // 幂等检查：相同发起人 + idempotencyKey 必须匹配相同的请求载荷
@@ -636,6 +642,18 @@ export class ApprovalService {
 
       if (input.targetUserId === actorUserId) {
         throw new BadRequestException('不能转交给自己');
+      }
+      const transferTarget = this.dbCtx.db
+        .select({ isActive: users.isActive, platformActive: users.platformActive })
+        .from(users)
+        .where(eq(users.id, input.targetUserId))
+        .get();
+      if (
+        !transferTarget ||
+        transferTarget.isActive === 0 ||
+        transferTarget.platformActive === 0
+      ) {
+        throw new BadRequestException('待办承接人不存在或已停用');
       }
 
       const version = this.templates.getVersionById(instance.templateVersionId);
@@ -2176,6 +2194,9 @@ export class ApprovalService {
         formData,
       );
       for (const userId of recipients) {
+        const deliveryVisible =
+          this.isPersonalNotificationEnabled(userId, 'cc') &&
+          this.settings?.getAllSettings().notification.inAppEnabled !== false;
         this.dbCtx.db
           .insert(notifications)
           .values({
@@ -2186,6 +2207,7 @@ export class ApprovalService {
             title: `抄送通知：${rule.name}`,
             content: `审批单 ${instanceId} 抄送给您知悉`,
             isRead: 0,
+            deliveryVisible: deliveryVisible ? 1 : 0,
             dedupeKey: `cc:${instanceId}:${ccId}`,
             createdAt: now,
           })
@@ -2379,8 +2401,15 @@ export class ApprovalService {
       .from(notifications)
       .where(
         unreadOnly
-          ? and(eq(notifications.userId, userId), eq(notifications.isRead, 0))
-          : eq(notifications.userId, userId),
+          ? and(
+              eq(notifications.userId, userId),
+              eq(notifications.deliveryVisible, 1),
+              eq(notifications.isRead, 0),
+            )
+          : and(
+              eq(notifications.userId, userId),
+              eq(notifications.deliveryVisible, 1),
+            ),
       )
       .orderBy(desc(notifications.createdAt))
       .all();
@@ -2397,7 +2426,10 @@ export class ApprovalService {
   ) {
     const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
     const offset = Math.max(query.offset ?? 0, 0);
-    const conds = [eq(notifications.userId, userId)];
+    const conds = [
+      eq(notifications.userId, userId),
+      eq(notifications.deliveryVisible, 1),
+    ];
     if (query.unreadOnly) {
       conds.push(eq(notifications.isRead, 0));
     }
@@ -2422,7 +2454,13 @@ export class ApprovalService {
     const unreadRow = this.dbCtx.db
       .select({ count: sql<number>`count(*)` })
       .from(notifications)
-      .where(and(eq(notifications.userId, userId), eq(notifications.isRead, 0)))
+      .where(
+        and(
+          eq(notifications.userId, userId),
+          eq(notifications.deliveryVisible, 1),
+          eq(notifications.isRead, 0),
+        ),
+      )
       .get();
     const rows = this.dbCtx.db
       .select()
@@ -2449,6 +2487,7 @@ export class ApprovalService {
         and(
           eq(notifications.id, notificationId),
           eq(notifications.userId, userId),
+          eq(notifications.deliveryVisible, 1),
         ),
       )
       .run();
@@ -2459,6 +2498,10 @@ export class ApprovalService {
   }
 
   private insertNotification(values: typeof notifications.$inferInsert): void {
+    const category = this.notificationPreferenceCategory(values.type);
+    if (category && !this.isPersonalNotificationEnabled(values.userId, category)) {
+      return;
+    }
     if (
       values.type !== 'cc' &&
       this.settings?.getAllSettings().notification.inAppEnabled === false
@@ -2466,6 +2509,33 @@ export class ApprovalService {
       return;
     }
     this.dbCtx.db.insert(notifications).values(values).run();
+  }
+
+  private notificationPreferenceCategory(
+    type: string,
+  ): 'task' | 'result' | 'cc' | 'reminder' | null {
+    if (type === 'cc') return 'cc';
+    if (type === 'reminder' || type === 'task_overdue_reminder') return 'reminder';
+    if (type === 'instance_approved' || type === 'instance_rejected') return 'result';
+    return 'task';
+  }
+
+  private isPersonalNotificationEnabled(
+    userId: string,
+    category: 'task' | 'result' | 'cc' | 'reminder',
+  ): boolean {
+    const row = this.dbCtx.db
+      .select({ value: userPreferences.notificationPreferencesJson })
+      .from(userPreferences)
+      .where(eq(userPreferences.userId, userId))
+      .get();
+    if (!row) return true;
+    try {
+      const value = JSON.parse(row.value) as Partial<Record<typeof category, boolean>>;
+      return value[category] !== false;
+    } catch {
+      return true;
+    }
   }
 
   markAllNotificationsRead(userId: string) {
