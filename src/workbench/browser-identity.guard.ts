@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { WorkbenchClient, WorkbenchError } from '@basilos-ai/workbench-sdk';
 import type { Request } from 'express';
+import { resolveDeploymentTier } from '../config/runtime-config.js';
 import { UserService } from './user.service.js';
 
 export const APPLICATION_ID = Symbol('APPLICATION_ID');
@@ -24,9 +25,12 @@ export interface MemberRequest extends Request {
   member: AuthenticatedMember;
 }
 
-export function isDevAuthEnabled(): boolean {
-  if (process.env.NODE_ENV === 'production') return false;
-  return process.env.OA_DEV_AUTH === 'true';
+export function isDevAuthEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  // 仅 development 层级允许开发身份；staging 与 production 一律关闭。
+  if (resolveDeploymentTier(env) !== 'development') return false;
+  return env.OA_DEV_AUTH === 'true';
 }
 
 @Injectable()

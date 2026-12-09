@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {
   BadRequestException,
@@ -22,6 +21,7 @@ import {
   users,
 } from '../db/schema.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
+import { resolveUploadDir } from '../config/runtime-config.js';
 import { SettingsService } from '../settings/settings.service.js';
 
 const ALLOWED_EXTENSIONS = new Set([
@@ -55,17 +55,6 @@ const SAFE_INLINE_EXTENSIONS = new Set([
   '.json',
 ]);
 
-function resolveUploadRoot(): string {
-  if (process.env.OA_UPLOAD_DIR?.trim()) {
-    return path.resolve(process.env.OA_UPLOAD_DIR.trim());
-  }
-  const dbPath = process.env.OA_DB_PATH?.trim();
-  if (dbPath && dbPath !== ':memory:') {
-    return path.resolve(path.dirname(dbPath), 'oa-uploads');
-  }
-  return path.join(os.tmpdir(), 'oa-approval-uploads');
-}
-
 @Injectable()
 export class AttachmentService {
   private readonly logger = new Logger(AttachmentService.name);
@@ -75,7 +64,7 @@ export class AttachmentService {
     @Inject(DB_CONTEXT) private readonly dbCtx: DatabaseContext,
     @Optional() private readonly settings?: SettingsService,
   ) {
-    this.uploadRoot = resolveUploadRoot();
+    this.uploadRoot = resolveUploadDir();
     fs.mkdirSync(this.uploadRoot, { recursive: true });
   }
 
