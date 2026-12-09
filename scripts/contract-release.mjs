@@ -27,8 +27,10 @@ export async function publishVersion({ statePath, binding, version, document, pu
   let lock;
   try {
     lock = fs.openSync(lockPath, 'wx', 0o600);
-  } catch {
-    throw new Error('发布锁已存在；确认没有发布进程后再人工清理锁文件');
+  } catch (error) {
+    if (error.code === 'EEXIST')
+      throw new Error('发布锁已存在；确认没有发布进程后再人工清理锁文件');
+    throw new Error('无法获取发布锁，请检查发布记录目录权限');
   }
   try {
     const serializedBinding = JSON.stringify(binding);
@@ -51,6 +53,10 @@ export async function publishVersion({ statePath, binding, version, document, pu
     const previous = state.history.find((item) => item.version === version);
     if (previous && previous.digest !== digest)
       throw new Error('同一版本不能发布不同内容');
+    if (previous && state.current?.version !== version)
+      throw new Error(
+        '历史版本不能隐式重放，请以新版本发布回退内容；原版本回滚需平台联调确认',
+      );
     if (
       !state.pending &&
       state.current?.version === version &&

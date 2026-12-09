@@ -26,13 +26,13 @@ npm run build
 node scripts/export-contract.mjs --output /tmp/oa-contract.json --version oa.approval.v2
 # 显式发布需要真实环境配置和授权；以下仅为操作说明，本专项没有对真实平台执行。
 node scripts/export-contract.mjs --publish --version oa.approval.v2 --state ./data/workbench-contract-release.json
-# 回滚时用 --document ./releases/历史契约.json 与该文档原 version；仍使用当前 state Revision。
+# 回退内容须在历史文档中显式更新 info.version，并以新的 --version 发布；不能隐式重放旧版本。
 node scripts/export-contract.mjs --publish --skill --version 1.1.0 --state ./data/workbench-skill-release.json
 ```
 
 预览只初始化内存业务容器，不联系 Workbench，也不打开演示库。发布使用统一校验后的服务端配置，凭证绝不进入契约、Skill、前端或发布记录。Skill 发布额外依赖目标 Workbench 部署支持该接口及授予本应用 `skills.publish`；合同发布也必须确认部署的 contracts 能力。命令行具备能力不代表目标部署已支持。
 
-发布记录绑定目标 URL、Application ID、Audience、Client ID 与发布类型。首次 Revision 为 null；后续使用上次已确认的 Revision。写前落盘 pending，网络失败/响应丢失后保留同一版本、原文档、原 Revision，禁止换内容覆盖未知结果。重试沿用完全相同的参数；成功后记录新 Revision 与历史，同版本不同内容拒绝。回滚需使用历史原始文档与版本，在当前 Revision 上明确提交。
+发布记录绑定目标 URL、Application ID、Audience、Client ID 与发布类型。首次 Revision 为 null；后续使用上次已确认的 Revision。写前落盘 pending，网络失败/响应丢失后保留同一版本、原文档、原 Revision，禁止换内容覆盖未知结果。重试沿用完全相同的参数；成功后记录新 Revision 与历史，同版本不同内容拒绝。CLI 默认拒绝重新发布已离开 current 的历史版本，防止幂等历史回执被误作新的当前 Revision。回退内容可采用新发布版本；官方支持的原版本回滚需在目标部署核实真实 Revision 语义后由授权负责人执行，本工具不假称自动回滚已验证。
 
 本机文件锁用于同一发布记录的进程互斥。**发布工作站或单实例发布任务必须共用同一个持久化状态文件；多节点不能各用一份文件并发发布。** 如进程崩溃留下锁，只能在确认没有运行中的发布进程后人工删除 `.lock`；不要删除 pending 或重置 Revision 来绕过冲突。平台409冲突应核对当前版本和 Revision，再由授权负责人处理，工具不猜测或自动覆盖。
 

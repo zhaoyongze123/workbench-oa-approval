@@ -54,6 +54,15 @@ describe('本地契约发布记录（不代表真实平台验收）', () => {
       await expect(
         publishVersion({ ...input, document: { changed: true }, publish }),
       ).rejects.toThrow('同一版本');
+      await publishVersion({
+        ...input,
+        version: 'v2',
+        publish: async (_doc, _version, revision) => {
+          expect(revision).toBe('1');
+          return '2';
+        },
+      });
+      await expect(publishVersion({ ...input, publish })).rejects.toThrow('历史版本');
       fs.writeFileSync(`${statePath}.lock`, '');
       await expect(publishVersion({ ...input, publish })).rejects.toThrow('发布锁');
     } finally {
