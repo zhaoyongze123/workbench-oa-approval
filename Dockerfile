@@ -12,6 +12,7 @@ COPY package.json package-lock.json basilos-ai-workbench-sdk-0.1.0-beta.9.tgz ./
 RUN npm ci --no-audit --no-fund
 COPY tsconfig.json ./
 COPY src ./src
+COPY scripts ./scripts
 COPY drizzle ./drizzle
 RUN npm run build && npm prune --omit=dev
 
@@ -33,6 +34,7 @@ COPY --from=backend-build /app/package.json ./
 COPY --from=backend-build /app/node_modules ./node_modules
 COPY --from=backend-build /app/dist ./dist
 COPY --from=backend-build /app/drizzle ./drizzle
+COPY --from=backend-build /app/scripts ./scripts
 COPY --from=frontend-build /app/frontend/dist ./frontend/dist
 RUN mkdir -p /app/data && chown -R oa:oa /app
 USER oa

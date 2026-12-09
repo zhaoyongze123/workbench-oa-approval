@@ -16,7 +16,6 @@ playwright-report
 docs
 deploy
 plugin
-scripts
 .github
 docker-compose*.yml
 *.md

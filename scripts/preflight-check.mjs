@@ -39,11 +39,15 @@ function parseEnvFile(file) {
 
 async function main() {
   const envFile = readArg('env-file');
-  if (!envFile) throw new Error('必须指定 --env-file');
-  const resolved = path.resolve(envFile);
-  if (!fs.existsSync(resolved)) throw new Error(`配置文件不存在：${resolved}`);
-
-  const env = parseEnvFile(resolved);
+  let env;
+  if (envFile) {
+    const resolved = path.resolve(envFile);
+    if (!fs.existsSync(resolved)) throw new Error(`配置文件不存在：${resolved}`);
+    env = parseEnvFile(resolved);
+  } else {
+    // 未指定配置文件时校验当前进程环境变量，便于在容器内执行预检。
+    env = { ...process.env };
+  }
   const { loadRuntimeConfig } = await import('../dist/config/runtime-config.js');
   const { loadWorkbenchConfig } = await import('../dist/workbench/config.js');
 
