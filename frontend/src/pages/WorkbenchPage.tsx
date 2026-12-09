@@ -49,6 +49,7 @@ const EMPTY_SCOPE_MESSAGES: Record<string, string> = {
 export function WorkbenchPage() {
   const queryClient = useQueryClient();
   const [scope, setScope] = useState<'todo' | 'done' | 'initiated' | 'cc' | 'all'>('todo');
+  const [scopeOwnerUserId, setScopeOwnerUserId] = useState<string | null>(null);
   const [templateFilter, setTemplateFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [searchInput, setSearchInput] = useState('');
@@ -59,6 +60,24 @@ export function WorkbenchPage() {
   const [selectedItems, setSelectedItems] = useState<Record<string, string>>({});
   const [batchConfirmOpen, setBatchConfirmOpen] = useState(false);
   const [nowMs] = useState(() => Date.now());
+  const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const currentUserId = meQuery.data?.user.localUserId;
+  const preferencesQuery = useQuery({
+    queryKey: ['me-preferences', currentUserId],
+    queryFn: api.getPersonalPreferences,
+    enabled: Boolean(currentUserId),
+  });
+  const activeScope = scopeOwnerUserId === currentUserId
+    ? scope
+    : preferencesQuery.data?.preferences.defaultWorkbench ?? 'todo';
+
+  useEffect(() => {
+    const preferredScope = preferencesQuery.data?.preferences.defaultWorkbench;
+    if (currentUserId && preferredScope && scopeOwnerUserId !== currentUserId) {
+      setScope(preferredScope);
+      setScopeOwnerUserId(currentUserId);
+    }
+  }, [currentUserId, preferencesQuery.data, scopeOwnerUserId]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -81,7 +100,7 @@ export function WorkbenchPage() {
   const listQuery = useQuery({
     queryKey: [
       'instances',
-      scope,
+      activeScope,
       templateFilter,
       statusFilter,
       debouncedSearch,
@@ -90,7 +109,7 @@ export function WorkbenchPage() {
     ],
     queryFn: () =>
       api.listInstances({
-        scope,
+        scope: activeScope,
         templateId: templateFilter || undefined,
         status: statusFilter || undefined,
         search: debouncedSearch || undefined,
@@ -101,7 +120,7 @@ export function WorkbenchPage() {
 
   useEffect(() => {
     setSelectedItems({});
-  }, [scope, templateFilter, statusFilter, debouncedSearch, page, pageSize]);
+  }, [activeScope, templateFilter, statusFilter, debouncedSearch, page, pageSize]);
 
   const batchApproveMutation = useMutation({
     mutationFn: () => {
@@ -150,10 +169,10 @@ export function WorkbenchPage() {
 
   const selectableTodoRows = useMemo(
     () =>
-      scope === 'todo'
+      activeScope === 'todo'
         ? filteredRows.filter((r) => Boolean(r.myPendingTaskId))
         : [],
-    [scope, filteredRows],
+    [activeScope, filteredRows],
   );
   const allTodoSelected =
     selectableTodoRows.length > 0 &&
@@ -199,12 +218,12 @@ export function WorkbenchPage() {
           return (
             <div className="flex flex-wrap items-center gap-1.5">
               <StatusBadge status={row.original.status} />
-              {scope === 'todo' && isOverdue && (
+              {activeScope === 'todo' && isOverdue && (
                 <Badge variant="destructive" className="text-[10px]">
                   已超时
                 </Badge>
               )}
-              {scope === 'todo' && isDueSoon && (
+              {activeScope === 'todo' && isDueSoon && (
                 <Badge variant="outline" className="text-[10px]">
                   即将超时
                 </Badge>
@@ -224,7 +243,7 @@ export function WorkbenchPage() {
       },
     ];
 
-    if (scope !== 'todo') {
+    if (activeScope !== 'todo') {
       return baseCols;
     }
 
@@ -277,7 +296,7 @@ export function WorkbenchPage() {
 
     return [selectCol, ...baseCols];
   }, [
-    scope,
+    activeScope,
     allTodoSelected,
     selectableTodoRows,
     selectedItems,
@@ -308,9 +327,10 @@ export function WorkbenchPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs
-          value={scope}
+          value={activeScope}
           onValueChange={(v) => {
             setScope(v as typeof scope);
+            setScopeOwnerUserId(currentUserId ?? null);
             setPage(1);
           }}
         >
@@ -423,7 +443,7 @@ export function WorkbenchPage() {
         </div>
       </div>
 
-      {scope === 'todo' && selectedCount > 0 && (
+      {activeScope === 'todo' && selectedCount > 0 && (
         <div
           data-testid="batch-action-bar"
           className="flex items-center justify-between rounded-lg border bg-muted/40 px-4 py-2.5 text-sm"
@@ -495,10 +515,10 @@ export function WorkbenchPage() {
               <TableRow>
                 <TableCell colSpan={columns.length} className="p-0">
                   <EmptyState
-                    title={EMPTY_SCOPE_MESSAGES[scope] ?? '暂无审批记录'}
+                    title={EMPTY_SCOPE_MESSAGES[activeScope] ?? '暂无审批记录'}
                     description="你可以发起新的审批申请，或切换其他视图查看历史记录。"
                     action={
-                      scope === 'todo' || scope === 'initiated' ? (
+                      activeScope === 'todo' || activeScope === 'initiated' ? (
                         <Button asChild size="sm">
                           <Link to="/new">去发起审批</Link>
                         </Button>

@@ -130,6 +130,11 @@ export function InstanceDetailSheet({
   const [actionError, setActionError] = useState<string | null>(null);
 
   const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const preferencesQuery = useQuery({
+    queryKey: ['me-preferences', meQuery.data?.user.localUserId],
+    queryFn: api.getPersonalPreferences,
+    enabled: Boolean(meQuery.data?.user.localUserId),
+  });
   const usersQuery = useQuery({ queryKey: ['users'], queryFn: api.listUsers });
   const templatesQuery = useQuery({
     queryKey: ['templates'],
@@ -738,7 +743,7 @@ export function InstanceDetailSheet({
                 {myPendingTask && (
                   <>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {['同意', '已核对，同意', '请补充材料后重新提交'].map(
+                      {(preferencesQuery.data?.preferences.commonComments ?? []).map(
                         (preset) => (
                           <Button
                             key={preset}

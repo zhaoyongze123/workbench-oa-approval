@@ -42,7 +42,7 @@ const ROUTE_TITLES: Record<string, string> = {
 
 export function AppShell() {
   const location = useLocation();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => window.matchMedia('(max-width: 767px)').matches);
   const [isDark, setIsDark] = useState(() =>
     document.documentElement.classList.contains('dark'),
   );
@@ -80,11 +80,21 @@ export function AppShell() {
   );
   const pageTitle = isWorkspaceRoute
     ? '模板工作台'
-    : (ROUTE_TITLES[location.pathname] ?? appName);
+    : (ROUTE_TITLES[location.pathname] ?? (location.pathname === '/me' ? '个人中心' : appName));
 
   useEffect(() => {
     document.title = `${pageTitle} - ${appName}`;
   }, [pageTitle, appName]);
+
+  useEffect(() => {
+    const narrowViewport = window.matchMedia('(max-width: 767px)');
+    const collapseForNarrowViewport = () => {
+      if (narrowViewport.matches) setCollapsed(true);
+    };
+    collapseForNarrowViewport();
+    narrowViewport.addEventListener('change', collapseForNarrowViewport);
+    return () => narrowViewport.removeEventListener('change', collapseForNarrowViewport);
+  }, []);
 
   const dailyNavItems = [
     { to: '/', label: '审批工作台', icon: Inbox, end: true },
@@ -217,26 +227,30 @@ export function AppShell() {
         </nav>
 
         <div className="shrink-0 border-t border-sidebar-border p-3 space-y-2.5">
-          <div
+          <NavLink
+            to="/me"
+            aria-label="个人中心"
+            title={collapsed ? '个人中心' : undefined}
             className={cn(
-              'flex items-center gap-2.5 rounded-md px-1.5 py-1',
+              'flex items-center gap-2.5 rounded-md px-1.5 py-1.5 transition-colors hover:bg-sidebar-accent/60',
               collapsed && 'justify-center',
+              location.pathname === '/me' && 'bg-sidebar-accent text-sidebar-accent-foreground',
             )}
           >
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-foreground">
+            <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-sidebar-accent text-xs font-medium text-foreground">
               {(currentUser?.displayName ?? 'U').slice(0, 1)}
-            </div>
+            </span>
             {!collapsed && (
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium leading-tight">
                   {currentUser?.displayName ?? '加载中…'}
                 </p>
                 <p className="truncate text-[11px] text-muted-foreground">
-                  {currentUser?.role === 'admin' ? '管理员' : '成员'}
+                  个人中心
                 </p>
               </div>
             )}
-          </div>
+          </NavLink>
 
           {!collapsed && currentUser?.devAuthEnabled && usersQuery.data && (
             <div className="space-y-1">
@@ -269,7 +283,7 @@ export function AppShell() {
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-background/95 px-6 backdrop-blur">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-background/95 px-3 backdrop-blur sm:px-6">
           <div className="flex items-center gap-3">
             <Button
               variant="ghost"
@@ -282,8 +296,8 @@ export function AppShell() {
             </Button>
             <Separator orientation="vertical" className="h-4" />
             <div className="flex items-center gap-1.5 text-sm">
-              <span className="text-muted-foreground">{appName}</span>
-              <span className="text-muted-foreground/50">/</span>
+              <span className="hidden text-muted-foreground sm:inline">{appName}</span>
+              <span className="hidden text-muted-foreground/50 sm:inline">/</span>
               <span className="font-medium text-foreground">{pageTitle}</span>
             </div>
           </div>

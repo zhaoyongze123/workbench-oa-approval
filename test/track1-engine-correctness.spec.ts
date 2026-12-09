@@ -7,8 +7,9 @@ import { ApprovalService } from '../src/approval/approval.service.js';
 import { TemplateService } from '../src/approval/template.service.js';
 import { AttachmentService } from '../src/attachment/attachment.service.js';
 import { createDatabase } from '../src/db/database.js';
-import { attachments } from '../src/db/schema.js';
+import { attachments, notifications } from '../src/db/schema.js';
 import { UserService } from '../src/workbench/user.service.js';
+import { UserPreferencesService } from '../src/users/user-preferences.service.js';
 
 describe('Track-1: Approval Engine & Business Correctness', () => {
   it('enforces actionPermissions transfer/comment, propagates dueAt across stages/returns, links patch attachments, grants CC attachment access, and blocks batchApprove on handling', async () => {
@@ -31,6 +32,7 @@ describe('Track-1: Approval Engine & Business Correctness', () => {
     const templates = moduleRef.get(TemplateService);
     const approvals = moduleRef.get(ApprovalService);
     const attachmentService = moduleRef.get(AttachmentService);
+    const userPreferences = moduleRef.get(UserPreferencesService);
 
     const admin = users.upsertLocalUser({
       id: 'u_admin',
@@ -67,6 +69,12 @@ describe('Track-1: Approval Engine & Business Correctness', () => {
       workbenchUserId: 'wb_req',
       displayName: '发起人',
       role: 'member',
+    });
+    userPreferences.update(ccUser.id, {
+      notifications: { task: true, result: true, cc: false, reminder: true },
+      commonComments: [],
+      defaultWorkbench: 'todo',
+      favoriteTemplateIds: [],
     });
 
     const tpl = templates.saveDraft(admin.role, {
@@ -216,6 +224,30 @@ describe('Track-1: Approval Engine & Business Correctness', () => {
       .get();
     expect(attRow?.instanceId).toBe(created.instance.id);
 
+    const ccAuthorization = dbCtx.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, ccUser.id))
+      .all()
+      .find((row) => row.instanceId === created.instance.id && row.type === 'cc');
+    expect(ccAuthorization?.deliveryVisible).toBe(0);
+    expect(approvals.listInstances(ccUser.id, { scope: 'cc' }).items.some((item) => item.id === created.instance.id)).toBe(true);
+    expect(approvals.getInstance(ccUser.id, created.instance.id).instance.id).toBe(created.instance.id);
+    expect(approvals.listNotificationsPaged(ccUser.id, { category: 'cc' }).notifications).toHaveLength(0);
+    expect(approvals.listNotificationsPaged(ccUser.id).unreadCount).toBe(0);
+
+    userPreferences.update(ccUser.id, {
+      notifications: { task: true, result: true, cc: true, reminder: true },
+      commonComments: [],
+      defaultWorkbench: 'todo',
+      favoriteTemplateIds: [],
+    });
+    expect(
+      dbCtx.db.select().from(notifications).where(eq(notifications.userId, ccUser.id)).all()
+        .filter((row) => row.instanceId === created.instance.id && row.type === 'cc'),
+    ).toHaveLength(1);
+    expect(approvals.listNotificationsPaged(ccUser.id, { category: 'cc' }).notifications).toHaveLength(0);
+
     // 6. CC recipient can access instance attachment; outsider cannot
     const ccAccess = attachmentService.getAuthorizedAttachment(
       ccUser.id,
@@ -223,6 +255,7 @@ describe('Track-1: Approval Engine & Business Correctness', () => {
       uploaded.id,
     );
     expect(ccAccess.record.id).toBe(uploaded.id);
+    expect(approvals.getInstance(ccUser.id, created.instance.id).instance.id).toBe(created.instance.id);
     expect(() =>
       attachmentService.getAuthorizedAttachment(outsider.id, 'member', uploaded.id),
     ).toThrow(ForbiddenException);

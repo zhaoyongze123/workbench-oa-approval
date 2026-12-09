@@ -49,6 +49,26 @@ export interface UserProfile {
   devAuthEnabled: boolean;
 }
 
+export interface CurrentSessionProfile {
+  id: string;
+  workbenchUserId: string;
+  displayName: string;
+  email: string;
+  department: string;
+  managerDisplayName: string | null;
+  userGroupNames: string[];
+  role: string;
+  isActive: boolean;
+  platformActive: boolean;
+}
+
+export interface PersonalPreferences {
+  notifications: { task: boolean; result: boolean; cc: boolean; reminder: boolean };
+  commonComments: string[];
+  defaultWorkbench: 'todo' | 'all' | 'initiated';
+  favoriteTemplateIds: string[];
+}
+
 export interface DirectoryUser {
   id: string;
   workbenchUserId: string;
@@ -522,6 +542,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   me: () => request<{ user: UserProfile }>('/api/me'),
+  meSession: () => request<{ user: CurrentSessionProfile; devMode: boolean; logoutUrl: string }>('/api/me/session'),
+  getPersonalPreferences: () => request<{ preferences: PersonalPreferences; globalNotificationsEnabled: boolean }>('/api/me/preferences'),
+  updatePersonalPreferences: (preferences: PersonalPreferences) => request<{ preferences: PersonalPreferences }>('/api/me/preferences', {
+    method: 'PUT',
+    body: JSON.stringify(preferences),
+  }),
   meAbilities: () =>
     request<{
       role: string;
