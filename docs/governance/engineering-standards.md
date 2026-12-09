@@ -71,3 +71,13 @@ This document defines the non-negotiable engineering standards for `workbench-oa
 - **Keep Vulnerability Detection & Alerts**: Keep GitHub **Dependency graph** and **Dependabot alerts** enabled to continuously detect and surface dependency security advisories.
 - **Deliberate, Human/Agent-Driven Upgrades**: All dependency upgrades (both routine versions and security fixes) MUST be proactively evaluated, tested, and applied by engineers or Coding Agents with full scope, compatibility, and risk analysis across local and CI gates. Do not chase meaningless latest versions.
 - **Security Register**: Document supply-chain verification, runtime mitigations, and risk-acceptance criteria for deferred advisories in `docs/governance/dependency-security-register.md`.
+
+## 8. Production Readiness Standards（生产就绪规范）
+- **Environment Tiers**: `OA_ENV` (`development` / `staging` / `production`) is the single switch for environment behavior; hardened tiers (`staging`, `production`) MUST run with `NODE_ENV=production` and MUST reject `OA_DEV_AUTH` / `OA_SEED_DEMO` at startup.
+- **Fail-Fast Validation**: Runtime configuration is validated once at startup (`src/config/runtime-config.ts`). Production MUST provide real bootstrap admins, an absolute persistent database path, and a source allowlist (or an explicit, documented opt-out).
+- **Test-Header Isolation**: Headers that only exist for development or testing (`x-dev-user-id`, `x-oa-test-*`) MUST be stripped before business logic in hardened tiers.
+- **Source Access Control**: Allowlists are evaluated against the real socket address; forwarded headers may only influence logging and rate-limit keys.
+- **Single Instance**: SQLite, in-memory rate limiting and local attachment storage forbid multi-replica deployments.
+- **Health & Observability**: `/api/health/live` MUST stay database-free; `/api/health/ready` MUST return 503 when the database is unavailable; logs MUST be structured and MUST NOT contain credentials or request/response bodies.
+- **Backup & Rollback**: Every production upgrade or migration MUST be preceded by a consistent SQLite backup; rollback = restore backup + redeploy the previous image tag. Migrations MUST NOT be assumed reversible.
+- **Verification Honesty**: Static checks (`docker compose config`, preflight, packaging) and CI green MUST NOT be reported as container-runtime or live-platform verification. Keep `docs/operations/` in sync with any change to deployment, backup, or observability behavior.

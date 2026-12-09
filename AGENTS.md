@@ -64,3 +64,12 @@ The Issue is the source of truth for the requested outcome and acceptance criter
 - **Issue-first & PR-driven**: Every non-trivial change links a GitHub Issue (`Closes #<id>`) and uses `.github/PULL_REQUEST_TEMPLATE.md`.
 - **CI green != business acceptance**: Never equate local `OA_DEV_AUTH=true` simulation, `docker compose config`, or `app:zip` packaging with real Docker container runtime or live Workbench staging verification.
 - **SQLite Backup Redline**: Before production upgrades/migrations, back up SQLite consistently (e.g., `sqlite3.backup` / `.backup`), never copy live `-wal`/`-shm` files blindly.
+
+## 8. Production Runtime Redlines
+1. **Deployment Tiers**: `OA_ENV` selects `development` / `staging` / `production` (falls back to `NODE_ENV`). `staging` and `production` are hardened tiers and MUST run with `NODE_ENV=production`.
+2. **No Dev Shortcuts in Hardened Tiers**: `OA_DEV_AUTH` and `OA_SEED_DEMO` MUST fail startup in hardened tiers, and `x-dev-user-id` style test headers MUST be stripped before any business logic runs.
+3. **Fail-Fast Configuration**: All runtime configuration is validated once at startup via `src/config/runtime-config.ts`; production additionally requires real bootstrap admins (`OA_BOOTSTRAP_ADMIN_WORKBENCH_IDS`), an absolute persistent `OA_DB_PATH`, and a source allowlist (or an explicit opt-out).
+4. **Source Access Control**: The allowlist is evaluated against the real socket address (never a spoofable forwarded header); loopback stays allowed so container health checks keep working.
+5. **Single Instance Only**: SQLite, in-memory rate limiting and local attachment storage forbid horizontal scaling. Never deploy more than one replica.
+6. **Health & Logs**: `/api/health/live` must not touch the database; `/api/health/ready` must return 503 when the database is unavailable. Logs must stay structured and must never contain credentials or request bodies.
+7. **Operations Docs**: Any change to runtime configuration, deployment, backup, or observability behavior MUST keep `docs/operations/` in sync.
