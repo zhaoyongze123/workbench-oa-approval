@@ -11,8 +11,8 @@ import {
 import { api } from '@/lib/api';
 
 const PRESET_DEPARTMENTS = [
-  '研发部',
-  '产品部',
+  '信息部',
+  '产品研发部',
   '财务部',
   '人事行政部',
   '法务部',
@@ -22,6 +22,11 @@ const PRESET_DEPARTMENTS = [
 
 export function DeptPickerWidget(props: WidgetProps) {
   const { id, value, disabled, readonly, placeholder, onChange } = props;
+  const deptsQuery = useQuery({
+    queryKey: ['departments'],
+    queryFn: api.listDepartments,
+    staleTime: 60_000,
+  });
   const usersQuery = useQuery({
     queryKey: ['users'],
     queryFn: api.listUsers,
@@ -29,12 +34,16 @@ export function DeptPickerWidget(props: WidgetProps) {
   });
 
   const departments = useMemo(() => {
+    const dbDepts = (deptsQuery.data?.departments ?? []).map((d) => d.name);
+    if (dbDepts.length > 0) {
+      return dbDepts;
+    }
     const set = new Set<string>(PRESET_DEPARTMENTS);
     for (const u of usersQuery.data?.users ?? []) {
       if (u.department) set.add(u.department);
     }
     return Array.from(set);
-  }, [usersQuery.data]);
+  }, [deptsQuery.data, usersQuery.data]);
 
   const currentValue = typeof value === 'string' && value ? value : undefined;
 

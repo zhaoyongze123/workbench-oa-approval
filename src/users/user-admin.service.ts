@@ -6,11 +6,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
 import {
   approvalInstances,
   approvalTasks,
+  departments,
   permissionAuditLogs,
   userGroupMembers,
   userGroups,
@@ -110,6 +111,23 @@ export class UserAdminService {
       }
     }
 
+    const managerIds = Array.from(
+      new Set(
+        rows
+          .map((u) => u.managerId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+    const managerNameMap = new Map<string, string>();
+    if (managerIds.length > 0) {
+      const mRows = this.dbCtx.db
+        .select({ id: users.id, displayName: users.displayName })
+        .from(users)
+        .where(inArray(users.id, managerIds))
+        .all();
+      for (const m of mRows) managerNameMap.set(m.id, m.displayName);
+    }
+
     return {
       items: rows.map((u) => ({
         id: u.id,
@@ -117,6 +135,9 @@ export class UserAdminService {
         displayName: u.displayName,
         email: u.email,
         department: u.department,
+        departmentId: u.departmentId ?? null,
+        managerId: u.managerId ?? null,
+        managerName: u.managerId ? (managerNameMap.get(u.managerId) ?? null) : null,
         role: u.role,
         roleSource: u.roleSource,
         isActive: u.isActive === 1,
@@ -203,12 +224,24 @@ export class UserAdminService {
       .limit(20)
       .all();
 
+    const manager = user.managerId
+      ? this.dbCtx.db
+          .select({ id: users.id, displayName: users.displayName })
+          .from(users)
+          .where(eq(users.id, user.managerId))
+          .get()
+      : null;
+
     return {
       user: {
         id: user.id,
         workbenchUserId: user.workbenchUserId,
         displayName: user.displayName,
         email: user.email,
+        department: user.department,
+        departmentId: user.departmentId ?? null,
+        managerId: user.managerId ?? null,
+        managerName: manager?.displayName ?? null,
         role: user.role,
         roleSource: user.roleSource,
         isActive: user.isActive === 1,
@@ -664,5 +697,415 @@ export class UserAdminService {
       )
       .all();
     return Array.from(new Set(rows.map((r) => r.userId)));
+  }
+
+  updateUserOrg(
+    actorId: string,
+    targetUserId: string,
+    input: { managerId?: string | null; departmentId?: string | null },
+  ) {
+    const existing = this.dbCtx.db
+      .select()
+      .from(users)
+      .where(eq(users.id, targetUserId))
+      .get();
+    if (!existing) {
+      throw new NotFoundException('目标用户不存在');
+    }
+
+    let nextManagerId = existing.managerId ?? null;
+    if (input.managerId !== undefined) {
+      const candidate = input.managerId?.trim() || null;
+      if (candidate === targetUserId) {
+        throw new BadRequestException('不能将用户设为自己的直属主管');
+      }
+      if (candidate) {
+        const managerRow = this.dbCtx.db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, candidate))
+          .get();
+        if (!managerRow) {
+          throw new NotFoundException('指定的直属主管不存在');
+        }
+        // Check manager chain for cycles
+        const visited = new Set<string>([targetUserId]);
+        let cursor: string | null = candidate;
+        while (cursor) {
+          if (visited.has(cursor)) {
+            throw new BadRequestException('不能形成循环汇报关系');
+          }
+          visited.add(cursor);
+          const row = this.dbCtx.db
+            .select({ managerId: users.managerId })
+            .from(users)
+            .where(eq(users.id, cursor))
+            .get();
+          cursor = row?.managerId ?? null;
+        }
+      }
+      nextManagerId = candidate;
+    }
+
+    let nextDepartmentId = existing.departmentId ?? null;
+    let nextDepartmentName = existing.department;
+    if (input.departmentId !== undefined) {
+      const candidateDeptId = input.departmentId?.trim() || null;
+      if (candidateDeptId) {
+        const dept = this.dbCtx.db
+          .select()
+          .from(departments)
+          .where(eq(departments.id, candidateDeptId))
+          .get();
+        if (!dept) {
+          throw new NotFoundException('指定的部门不存在');
+        }
+        nextDepartmentId = dept.id;
+        nextDepartmentName = dept.name;
+      } else {
+        nextDepartmentId = null;
+        nextDepartmentName = '';
+      }
+    }
+
+    const now = new Date().toISOString();
+    this.dbCtx.sqlite.transaction(() => {
+      this.dbCtx.db
+        .update(users)
+        .set({
+          managerId: nextManagerId,
+          departmentId: nextDepartmentId,
+          department: nextDepartmentName,
+          updatedAt: now,
+        })
+        .where(eq(users.id, targetUserId))
+        .run();
+
+      this.writeAudit(
+        actorId,
+        'user',
+        targetUserId,
+        'update_user_org',
+        {
+          managerId: existing.managerId ?? null,
+          departmentId: existing.departmentId ?? null,
+        },
+        {
+          managerId: nextManagerId,
+          departmentId: nextDepartmentId,
+        },
+      );
+    })();
+
+    return this.getUserDetail(targetUserId);
+  }
+
+  listDepartments() {
+    const depts = this.dbCtx.db
+      .select()
+      .from(departments)
+      .orderBy(asc(departments.name))
+      .all();
+
+    const allUsers = this.dbCtx.db
+      .select({
+        id: users.id,
+        displayName: users.displayName,
+        departmentId: users.departmentId,
+        department: users.department,
+      })
+      .from(users)
+      .all();
+
+    const userNameMap = new Map(allUsers.map((u) => [u.id, u.displayName]));
+    return depts.map((d) => {
+      const memberCount = allUsers.filter(
+        (u) => u.departmentId === d.id || (!u.departmentId && u.department === d.name),
+      ).length;
+      return {
+        id: d.id,
+        name: d.name,
+        parentId: d.parentId ?? null,
+        headUserId: d.headUserId ?? null,
+        headUserName: d.headUserId ? (userNameMap.get(d.headUserId) ?? null) : null,
+        memberCount,
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+      };
+    });
+  }
+
+  createDepartment(
+    actorId: string,
+    input: { name: string; parentId?: string | null; headUserId?: string | null },
+  ) {
+    const trimmedName = input.name.trim();
+    if (!trimmedName) {
+      throw new BadRequestException('部门名称不能为空');
+    }
+    const duplicate = this.dbCtx.db
+      .select({ id: departments.id })
+      .from(departments)
+      .where(eq(departments.name, trimmedName))
+      .get();
+    if (duplicate) {
+      throw new ConflictException(`部门「${trimmedName}」已存在`);
+    }
+
+    const parentId = input.parentId?.trim() || null;
+    if (parentId) {
+      const parent = this.dbCtx.db
+        .select({ id: departments.id })
+        .from(departments)
+        .where(eq(departments.id, parentId))
+        .get();
+      if (!parent) {
+        throw new NotFoundException('上级部门不存在');
+      }
+    }
+
+    const headUserId = input.headUserId?.trim() || null;
+    if (headUserId) {
+      const head = this.dbCtx.db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, headUserId))
+        .get();
+      if (!head) {
+        throw new NotFoundException('指定的部门负责人不存在');
+      }
+    }
+
+    const id = `dept_${randomUUID().slice(0, 8)}`;
+    const now = new Date().toISOString();
+    this.dbCtx.sqlite.transaction(() => {
+      this.dbCtx.db
+        .insert(departments)
+        .values({
+          id,
+          name: trimmedName,
+          parentId,
+          headUserId,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      this.writeAudit(
+        actorId,
+        'department',
+        id,
+        'create_department',
+        {},
+        { name: trimmedName, parentId, headUserId },
+      );
+    })();
+
+    return this.listDepartments().find((d) => d.id === id)!;
+  }
+
+  updateDepartment(
+    actorId: string,
+    deptId: string,
+    input: { name?: string; parentId?: string | null; headUserId?: string | null },
+  ) {
+    const existing = this.dbCtx.db
+      .select()
+      .from(departments)
+      .where(eq(departments.id, deptId))
+      .get();
+    if (!existing) {
+      throw new NotFoundException('部门不存在');
+    }
+
+    const nextName = input.name !== undefined ? input.name.trim() : existing.name;
+    if (!nextName) {
+      throw new BadRequestException('部门名称不能为空');
+    }
+    if (nextName !== existing.name) {
+      const dup = this.dbCtx.db
+        .select({ id: departments.id })
+        .from(departments)
+        .where(eq(departments.name, nextName))
+        .get();
+      if (dup) {
+        throw new ConflictException(`部门「${nextName}」已存在`);
+      }
+    }
+
+    let nextParentId = existing.parentId ?? null;
+    if (input.parentId !== undefined) {
+      const candidate = input.parentId?.trim() || null;
+      if (candidate === deptId) {
+        throw new BadRequestException('不能将部门设为自己的上级部门');
+      }
+      if (candidate) {
+        const visited = new Set<string>([deptId]);
+        let cursor: string | null = candidate;
+        while (cursor) {
+          if (visited.has(cursor)) {
+            throw new BadRequestException('不能形成循环部门层级');
+          }
+          visited.add(cursor);
+          const row = this.dbCtx.db
+            .select({ parentId: departments.parentId })
+            .from(departments)
+            .where(eq(departments.id, cursor))
+            .get();
+          if (!row) {
+            throw new NotFoundException('上级部门不存在');
+          }
+          cursor = row.parentId ?? null;
+        }
+      }
+      nextParentId = candidate;
+    }
+
+    let nextHeadUserId = existing.headUserId ?? null;
+    if (input.headUserId !== undefined) {
+      const candidate = input.headUserId?.trim() || null;
+      if (candidate) {
+        const head = this.dbCtx.db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, candidate))
+          .get();
+        if (!head) {
+          throw new NotFoundException('指定的部门负责人不存在');
+        }
+      }
+      nextHeadUserId = candidate;
+    }
+
+    const now = new Date().toISOString();
+    this.dbCtx.sqlite.transaction(() => {
+      this.dbCtx.db
+        .update(departments)
+        .set({
+          name: nextName,
+          parentId: nextParentId,
+          headUserId: nextHeadUserId,
+          updatedAt: now,
+        })
+        .where(eq(departments.id, deptId))
+        .run();
+
+      if (nextName !== existing.name) {
+        this.dbCtx.db
+          .update(users)
+          .set({ department: nextName, updatedAt: now })
+          .where(eq(users.departmentId, deptId))
+          .run();
+      }
+
+      this.writeAudit(
+        actorId,
+        'department',
+        deptId,
+        'update_department',
+        {
+          name: existing.name,
+          parentId: existing.parentId,
+          headUserId: existing.headUserId,
+        },
+        {
+          name: nextName,
+          parentId: nextParentId,
+          headUserId: nextHeadUserId,
+        },
+      );
+    })();
+
+    return this.listDepartments().find((d) => d.id === deptId)!;
+  }
+
+  deleteDepartment(actorId: string, deptId: string) {
+    const existing = this.dbCtx.db
+      .select()
+      .from(departments)
+      .where(eq(departments.id, deptId))
+      .get();
+    if (!existing) {
+      throw new NotFoundException('部门不存在');
+    }
+
+    const child = this.dbCtx.db
+      .select({ id: departments.id })
+      .from(departments)
+      .where(eq(departments.parentId, deptId))
+      .get();
+    if (child) {
+      throw new BadRequestException('该部门下存在子部门，请先调整或删除子部门');
+    }
+
+    const member = this.dbCtx.db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.departmentId, deptId))
+      .get();
+    if (member) {
+      throw new BadRequestException('该部门下仍有成员，请先调整成员归属后再删除');
+    }
+
+    this.dbCtx.sqlite.transaction(() => {
+      this.dbCtx.db
+        .delete(departments)
+        .where(eq(departments.id, deptId))
+        .run();
+      this.writeAudit(
+        actorId,
+        'department',
+        deptId,
+        'delete_department',
+        { name: existing.name },
+        {},
+      );
+    })();
+
+    return { ok: true };
+  }
+
+  seedDefaultDepartments() {
+    const now = new Date().toISOString();
+    const defaults = [
+      { id: 'dept_info', name: '信息部', headUserId: 'u_admin' },
+      { id: 'dept_rd', name: '产品研发部', headUserId: 'u_mgr' },
+      { id: 'dept_fin', name: '财务部', headUserId: 'u_fin' },
+    ];
+    for (const d of defaults) {
+      const exists = this.dbCtx.db
+        .select({ id: departments.id })
+        .from(departments)
+        .where(eq(departments.name, d.name))
+        .get();
+      const deptId = exists?.id ?? d.id;
+      if (!exists) {
+        const headExists = this.dbCtx.db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, d.headUserId))
+          .get();
+        this.dbCtx.db
+          .insert(departments)
+          .values({
+            id: deptId,
+            name: d.name,
+            parentId: null,
+            headUserId: headExists ? d.headUserId : null,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+      }
+      this.dbCtx.db
+        .update(users)
+        .set({ departmentId: deptId })
+        .where(
+          and(
+            eq(users.department, d.name),
+            sql`${users.departmentId} IS NULL`,
+          ),
+        )
+        .run();
+    }
   }
 }

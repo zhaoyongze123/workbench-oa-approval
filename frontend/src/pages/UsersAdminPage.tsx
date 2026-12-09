@@ -16,6 +16,7 @@ import { DataTablePagination } from '@/components/composite/DataTablePagination'
 import { FormDialog } from '@/components/composite/FormDialog';
 import { FormDrawer } from '@/components/composite/FormDrawer';
 import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
+import { DepartmentManagerTab } from '@/components/users/DepartmentManagerTab';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -54,7 +55,7 @@ import { formatStageTitle } from '@/lib/stage-formatter';
 
 export function UsersAdminPage() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<'users' | 'groups'>('users');
+  const [tab, setTab] = useState<'users' | 'groups' | 'departments'>('users');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'member'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all');
@@ -99,11 +100,29 @@ export function UsersAdminPage() {
     queryKey: ['user-groups'],
     queryFn: api.listUserGroups,
   });
+  const deptsQuery = useQuery({
+    queryKey: ['admin-departments'],
+    queryFn: api.listAdminDepartments,
+  });
   const detailQuery = useQuery({
     queryKey: ['admin-user-detail', detailUserId],
     queryFn: () => api.getAdminUserDetail(detailUserId!),
     enabled: Boolean(detailUserId),
   });
+
+  const [orgOverride, setOrgOverride] = useState<{
+    userId: string;
+    departmentId: string;
+    managerId: string;
+  } | null>(null);
+  const currentOrgDeptId =
+    orgOverride?.userId === detailUserId
+      ? orgOverride.departmentId
+      : (detailQuery.data?.user.departmentId ?? '__none__');
+  const currentOrgManagerId =
+    orgOverride?.userId === detailUserId
+      ? orgOverride.managerId
+      : (detailQuery.data?.user.managerId ?? '__none__');
 
   const invalidateUsers = async () => {
     await Promise.all([
@@ -111,6 +130,7 @@ export function UsersAdminPage() {
       queryClient.invalidateQueries({ queryKey: ['users'] }),
       queryClient.invalidateQueries({ queryKey: ['admin-user-detail'] }),
       queryClient.invalidateQueries({ queryKey: ['user-groups'] }),
+      queryClient.invalidateQueries({ queryKey: ['admin-departments'] }),
     ]);
   };
 
@@ -139,6 +159,31 @@ export function UsersAdminPage() {
     onError: (err) => {
       setActionError(err.message);
       toast.error(err.message);
+    },
+  });
+
+  const updateOrgMutation = useMutation({
+    mutationFn: ({
+      id,
+      departmentId,
+      managerId,
+    }: {
+      id: string;
+      departmentId: string;
+      managerId: string;
+    }) =>
+      api.updateUserOrg(id, {
+        departmentId: departmentId === '__none__' ? null : departmentId,
+        managerId: managerId === '__none__' ? null : managerId,
+      }),
+    onSuccess: async () => {
+      setActionError(null);
+      setOrgOverride(null);
+      toast.success('组织与汇报关系已更新');
+      await invalidateUsers();
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : '更新失败');
     },
   });
 
@@ -320,11 +365,12 @@ export function UsersAdminPage() {
 
       <Tabs
         value={tab}
-        onValueChange={(v) => setTab(v as 'users' | 'groups')}
+        onValueChange={(v) => setTab(v as 'users' | 'groups' | 'departments')}
       >
         <TabsList>
           <TabsTrigger value="users">用户列表</TabsTrigger>
           <TabsTrigger value="groups">用户组管理</TabsTrigger>
+          <TabsTrigger value="departments">部门管理</TabsTrigger>
         </TabsList>
 
         <TabsContent value="users" className="mt-4 space-y-4">
@@ -436,6 +482,8 @@ export function UsersAdminPage() {
                     />
                   </TableHead>
                   <TableHead>用户</TableHead>
+                  <TableHead>部门</TableHead>
+                  <TableHead>直属主管</TableHead>
                   <TableHead>身份</TableHead>
                   <TableHead>状态</TableHead>
                   <TableHead>待办</TableHead>
@@ -446,7 +494,7 @@ export function UsersAdminPage() {
                 {items.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={6}
+                      colSpan={8}
                       className="py-10 text-center text-sm text-muted-foreground"
                     >
                       暂无匹配用户
@@ -487,6 +535,12 @@ export function UsersAdminPage() {
                               </div>
                             </div>
                           </div>
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {u.department || '未分配'}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {u.managerName || '未设置'}
                         </TableCell>
                         <TableCell>
                           <Badge
@@ -667,6 +721,9 @@ export function UsersAdminPage() {
             </Table>
           </div>
         </TabsContent>
+        <TabsContent value="departments" className="mt-4">
+          <DepartmentManagerTab users={allActiveUsersQuery.data?.users ?? []} />
+        </TabsContent>
       </Tabs>
 
       {/* User Detail Drawer */}
@@ -704,6 +761,84 @@ export function UsersAdminPage() {
                   {detailQuery.data.stats.handledCount}
                 </div>
               </div>
+            </div>
+
+            <Separator />
+            <div className="space-y-3">
+              <div className="font-semibold">组织与汇报关系</div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] text-muted-foreground">
+                    所属部门
+                  </label>
+                  <Select
+                    value={currentOrgDeptId}
+                    onValueChange={(v) =>
+                      setOrgOverride({
+                        userId: detailQuery.data!.user.id,
+                        departmentId: v,
+                        managerId: currentOrgManagerId,
+                      })
+                    }
+                  >
+                    <SelectTrigger aria-label="所属部门" className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">未分配</SelectItem>
+                      {(deptsQuery.data?.departments ?? []).map((d) => (
+                        <SelectItem key={d.id} value={d.id}>
+                          {d.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] text-muted-foreground">
+                    直属主管
+                  </label>
+                  <Select
+                    value={currentOrgManagerId}
+                    onValueChange={(v) =>
+                      setOrgOverride({
+                        userId: detailQuery.data!.user.id,
+                        departmentId: currentOrgDeptId,
+                        managerId: v,
+                      })
+                    }
+                  >
+                    <SelectTrigger aria-label="直属主管" className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">未设置</SelectItem>
+                      {(allActiveUsersQuery.data?.users ?? [])
+                        .filter((u) => u.id !== detailQuery.data?.user.id)
+                        .map((u) => (
+                          <SelectItem key={u.id} value={u.id}>
+                            {u.displayName}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                className="h-7 text-xs"
+                disabled={updateOrgMutation.isPending}
+                onClick={() =>
+                  updateOrgMutation.mutate({
+                    id: detailQuery.data!.user.id,
+                    departmentId: currentOrgDeptId,
+                    managerId: currentOrgManagerId,
+                  })
+                }
+              >
+                保存组织关系
+              </Button>
             </div>
 
             <Separator />

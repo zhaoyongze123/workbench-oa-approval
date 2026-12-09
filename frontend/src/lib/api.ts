@@ -251,6 +251,9 @@ export interface AdminUserItem {
   displayName: string;
   email: string;
   department: string;
+  departmentId?: string | null;
+  managerId?: string | null;
+  managerName?: string | null;
   role: 'admin' | 'member';
   roleSource: string;
   isActive: boolean;
@@ -273,7 +276,7 @@ export interface AdminUsersResponse {
 }
 
 export interface AdminUserDetail {
-  user: Omit<AdminUserItem, 'department' | 'pendingTaskCount'>;
+  user: Omit<AdminUserItem, 'pendingTaskCount'>;
   stats: {
     initiatedCount: number;
     pendingTaskCount: number;
@@ -298,6 +301,17 @@ export interface AdminUserDetail {
     afterJson: string;
     createdAt: string;
   }>;
+}
+
+export interface DepartmentItem {
+  id: string;
+  name: string;
+  parentId: string | null;
+  headUserId: string | null;
+  headUserName: string | null;
+  memberCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface UserGroupItem {
@@ -495,6 +509,43 @@ export const api = {
     request<AdminUserItem>(`/api/admin/users/${id}/role`, {
       method: 'PATCH',
       body: JSON.stringify({ role }),
+    }),
+  updateUserOrg: (
+    id: string,
+    payload: { managerId?: string | null; departmentId?: string | null },
+  ) =>
+    request<AdminUserDetail>(`/api/admin/users/${id}/org`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  listDepartments: () =>
+    request<{ departments: DepartmentItem[] }>('/api/departments'),
+  listAdminDepartments: () =>
+    request<{ departments: DepartmentItem[] }>('/api/admin/departments'),
+  createDepartment: (payload: {
+    name: string;
+    parentId?: string | null;
+    headUserId?: string | null;
+  }) =>
+    request<DepartmentItem>('/api/admin/departments', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateDepartment: (
+    id: string,
+    payload: {
+      name?: string;
+      parentId?: string | null;
+      headUserId?: string | null;
+    },
+  ) =>
+    request<DepartmentItem>(`/api/admin/departments/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteDepartment: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/departments/${id}`, {
+      method: 'DELETE',
     }),
   updateUserStatus: (
     id: string,
