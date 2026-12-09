@@ -29,7 +29,7 @@
     "@nestjs/schedule": "^12.0.4",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
-    "better-sqlite3": "^11.10.0",
+    "better-sqlite3": "^13.2.0",
     "bpmn-engine": "^26.0.6",
     "bpmn-moddle": "^10.4.0",
     "drizzle-orm": "^0.44.0",
