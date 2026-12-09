@@ -1,4 +1,9 @@
-import { Module, type DynamicModule } from '@nestjs/common';
+import {
+  Module,
+  type DynamicModule,
+  type MiddlewareConsumer,
+  type NestModule,
+} from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import type { WorkbenchOptions } from '@basilos-ai/workbench-sdk';
@@ -19,6 +24,7 @@ import { ApproverResolver } from './approval/approver-resolver.js';
 import { FieldPermissionService } from './approval/field-permission.service.js';
 import { DB_CONTEXT, TemplateService } from './approval/template.service.js';
 import { AbilityFactory } from './authz/ability.factory.js';
+import { PayloadStructureMiddleware } from './common/payload-limits.js';
 import { ZodExceptionFilter } from './common/zod-exception.filter.js';
 import { createDatabase, type DatabaseContext } from './db/database.js';
 import { UserAdminController } from './users/user-admin.controller.js';
@@ -44,7 +50,11 @@ export interface AppConfig {
 }
 
 @Module({})
-export class AppModule {
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(PayloadStructureMiddleware).forRoutes('*');
+  }
+
   static register(config: AppConfig): DynamicModule {
     const dbCtx = config.dbContext ?? createDatabase(config.dbPath ?? ':memory:');
     return {
