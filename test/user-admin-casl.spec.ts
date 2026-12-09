@@ -105,6 +105,18 @@ describe('B1: User Management, User Groups, Bootstrap Protection & CASL', () => 
         workbenchUserId: 'wb_sync_target',
         displayName: '原始姓名',
       });
+      await users.applyWorkbenchUpdate('wb_new_sync_user', {
+        active: false,
+        version: '1',
+      });
+      const newSyncedUser = users.getByWorkbenchId('wb_new_sync_user')!;
+      expect(newSyncedUser.roleSource).toBe('member');
+      expect(newSyncedUser.lastSyncedAt).toBeTruthy();
+      expect(newSyncedUser.isActive).toBe(1);
+      expect(newSyncedUser.platformActive).toBe(0);
+      expect(users.listUsers().some((user) => user.id === newSyncedUser.id)).toBe(
+        false,
+      );
       const largeVersion = '90071992547409931234567890';
       await users.applyWorkbenchUpdate('wb_sync_target', {
         active: false,
@@ -128,6 +140,15 @@ describe('B1: User Management, User Groups, Bootstrap Protection & CASL', () => 
       expect(users.getByWorkbenchId('wb_sync_target')?.workbenchSyncVersion).toBe(
         '90071992547409931234567891',
       );
+      await users.applyWorkbenchUpdate('wb_sync_target', {
+        active: true,
+        version: '90071992547409931234567892',
+        profile: { displayName: '   ', email: null },
+      });
+      expect(users.getByWorkbenchId('wb_sync_target')?.displayName).toBe(
+        'wb_sync_target',
+      );
+      expect(users.getByWorkbenchId('wb_sync_target')?.email).toBe('');
 
       // 3. Self-demote & last-admin protection
       expect(() =>
@@ -166,6 +187,21 @@ describe('B1: User Management, User Groups, Bootstrap Protection & CASL', () => 
         true,
       );
 
+      await users.applyWorkbenchUpdate('wb_backup', {
+        active: false,
+        version: '1',
+      });
+      expect(() =>
+        userAdmin.updateUserStatus(bootAdmin.id, superAdmin.id, false, {
+          pendingTaskPolicy: 'reassign',
+          reassignToUserId: backupApprover.id,
+        }),
+      ).toThrow(BadRequestException);
+      await users.applyWorkbenchUpdate('wb_backup', {
+        active: true,
+        version: '2',
+      });
+
       // Without policy -> throws BadRequestException
       expect(() =>
         userAdmin.updateUserStatus(bootAdmin.id, superAdmin.id, false),
@@ -198,6 +234,10 @@ describe('B1: User Management, User Groups, Bootstrap Protection & CASL', () => 
         description: '合同复核人员',
         memberIds: [superAdmin.id, backupApprover.id],
       });
+      await users.applyWorkbenchUpdate('wb_backup', {
+        active: false,
+        version: '3',
+      });
       const resolved = resolver.resolveStageApprovers({
         rule: {
           nodeId: 'stage_grp',
@@ -211,14 +251,12 @@ describe('B1: User Management, User Groups, Bootstrap Protection & CASL', () => 
         formData: {},
         priorApprovedUserIds: new Set(),
       });
-      expect(new Set(resolved.assigneeIds)).toEqual(
-        new Set([superAdmin.id, backupApprover.id]),
-      );
+      expect(resolved.assigneeIds).toEqual([superAdmin.id]);
 
       // List users returns grouped pendingTaskCount & summary
       const listRes = userAdmin.listUsers({ search: '员工' });
       expect(listRes.items.length).toBe(1);
-      expect(listRes.summary.total).toBe(5);
+      expect(listRes.summary.total).toBe(6);
     } finally {
       if (prevBootstrap === undefined) {
         delete process.env.OA_BOOTSTRAP_ADMIN_WORKBENCH_IDS;

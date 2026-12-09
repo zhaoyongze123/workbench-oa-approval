@@ -135,6 +135,7 @@ export class ApproverResolver {
           and(
             inArray(userGroupMembers.groupId, groupIds),
             eq(users.isActive, 1),
+            eq(users.platformActive, 1),
           ),
         )
         .all()
@@ -161,7 +162,7 @@ export class ApproverResolver {
         chain.push(exists.id);
         cursorId = exists.id;
       }
-      return chain;
+      return this.filterExistingUsers(chain);
     }
 
     if (assigneeType === 'role') {
@@ -170,7 +171,13 @@ export class ApproverResolver {
       return this.dbCtx.db
         .select({ id: users.id })
         .from(users)
-        .where(eq(users.role, role))
+        .where(
+          and(
+            eq(users.role, role),
+            eq(users.isActive, 1),
+            eq(users.platformActive, 1),
+          ),
+        )
         .all()
         .map((u) => u.id);
     }
@@ -230,7 +237,7 @@ export class ApproverResolver {
       const found = this.dbCtx.db
         .select({ id: users.id })
         .from(users)
-        .where(eq(users.id, id))
+        .where(and(eq(users.id, id), eq(users.isActive, 1), eq(users.platformActive, 1)))
         .get();
       if (found) out.push(found.id);
     }

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   Param,
   Patch,
@@ -112,11 +113,13 @@ export class WebApprovalController {
   ) {}
 
   @Get('me')
+  @Header('Cache-Control', 'no-store, private')
   me(@Req() req: MemberRequest) {
     return { user: req.member };
   }
 
   @Get('me/session')
+  @Header('Cache-Control', 'no-store, private')
   meSession(@Req() req: MemberRequest) {
     return {
       user: this.users.getSessionProfile(req.member.localUserId),
@@ -126,6 +129,7 @@ export class WebApprovalController {
   }
 
   @Get('me/abilities')
+  @Header('Cache-Control', 'no-store, private')
   meAbilities(@Req() req: MemberRequest) {
     const actor = {
       userId: req.member.localUserId,

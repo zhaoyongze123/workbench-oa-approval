@@ -236,12 +236,25 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
       .set('x-workbench-user-id', '1001')
       .set('x-workbench-identity-mode', 'user')
       .expect(200);
+    expect(session.headers['cache-control']).toBe('no-store, private');
     expect(session.body.user.workbenchUserId).toBe('1001');
     expect(session.body.user.email).toBe('lisi@example.com');
     expect(session.body.user.managerDisplayName).toBeNull();
     expect(session.body.user.userGroupNames).toEqual([]);
     expect(session.body.devMode).toBe(false);
     expect(session.body.logoutUrl).toBe('/_wb/logout');
+
+    const contextToken = (userId: string) =>
+      signJwt('wb-user-context+jwt', {
+        aud: audience,
+        sub: userId,
+        sid: `session-${userId}`,
+      });
+    await request(server)
+      .get('/api/me/session')
+      .set('x-workbench-user-assertion', empJwt)
+      .set('x-workbench-request-context', contextToken('1002'))
+      .expect(401);
 
     await request(server)
       .post('/api/admin/users/sync')

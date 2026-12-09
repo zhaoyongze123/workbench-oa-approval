@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import type { UserSyncRequest } from '@basilos-ai/workbench-sdk';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
 import { userGroupMembers, userGroups, users } from '../db/schema.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
@@ -90,7 +90,9 @@ export class UserService {
         : a.length - b.length;
     };
     const displayName = update.profile?.displayName?.trim();
-    const email = update.profile?.email?.trim();
+    const hasDisplayName = update.profile !== undefined && 'displayName' in update.profile;
+    const hasEmail = update.profile !== undefined && 'email' in update.profile;
+    const email = update.profile?.email;
 
     const tx = this.dbCtx.sqlite.transaction(() => {
       const existing = this.dbCtx.db
@@ -110,8 +112,8 @@ export class UserService {
         this.dbCtx.db
           .update(users)
           .set({
-            ...(displayName ? { displayName } : {}),
-            ...(email ? { email } : {}),
+            ...(hasDisplayName ? { displayName: displayName || workbenchUserId } : {}),
+            ...(hasEmail ? { email: email?.trim() ?? '' } : {}),
             ...(bootstrapAdmin ? { role: 'admin' } : {}),
             platformActive: update.active ? 1 : 0,
             workbenchSyncVersion: incomingVersion,
@@ -134,9 +136,13 @@ export class UserService {
           displayName: displayName || workbenchUserId,
           email: email || '',
           role,
+          roleSource: getBootstrapAdminWorkbenchIds().has(workbenchUserId)
+            ? 'bootstrap'
+            : 'member',
           managerId: null,
           platformActive: update.active ? 1 : 0,
           workbenchSyncVersion: incomingVersion,
+          lastSyncedAt: now,
           updatedAt: now,
         })
         .run();
@@ -245,6 +251,7 @@ export class UserService {
         isActive: users.isActive,
       })
       .from(users)
+      .where(and(eq(users.isActive, 1), eq(users.platformActive, 1)))
       .all();
   }
 }

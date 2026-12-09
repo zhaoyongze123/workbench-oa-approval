@@ -67,6 +67,12 @@ export class BrowserIdentityGuard implements CanActivate {
         request.headers,
         this.applicationId,
       );
+      if (request.headers['x-workbench-request-context'] !== undefined) {
+        const context = await this.sdk.readUserContext(request.headers);
+        if (context.userId !== browserUser.userId()) {
+          throw new UnauthorizedException('Workbench 用户上下文与浏览器身份不匹配');
+        }
+      }
       const localUser = this.users.assertActive(this.users.ensureByWorkbenchId(
         browserUser.userId(),
         browserUser.getUserDisplayName() ?? browserUser.getUsername(),

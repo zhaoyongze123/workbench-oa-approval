@@ -1,11 +1,32 @@
-import { lazy, Suspense, type ReactNode } from 'react';
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { BrowserRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import {
+  BrowserRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { AppShell } from '@/components/AppShell';
 import { AccessDeniedState } from '@/components/composite/AccessDeniedState';
 import { buildAbilityFromPacked } from '@/lib/ability';
-import { api } from '@/lib/api';
+import { ApiError, api, isSessionExpired, onSessionExpired } from '@/lib/api';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { NewApprovalPage } from '@/pages/NewApprovalPage';
 import { NotificationsPage } from '@/pages/NotificationsPage';
 import { TemplatesListPage } from '@/pages/TemplatesListPage';
@@ -20,11 +41,135 @@ const SettingsAdminPage = lazy(() => import('@/pages/SettingsAdminPage'));
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 1,
+      retry: (failureCount, error) =>
+        !(error instanceof ApiError && error.status === 401) && failureCount < 1,
       staleTime: 5000,
     },
   },
 });
+
+interface IdentitySnapshot {
+  userId: string | null;
+  switching: boolean;
+}
+
+let identitySnapshot: IdentitySnapshot = { userId: null, switching: false };
+const identityListeners = new Set<() => void>();
+
+function subscribeIdentity(listener: () => void) {
+  identityListeners.add(listener);
+  return () => identityListeners.delete(listener);
+}
+
+function getIdentitySnapshot() {
+  return identitySnapshot;
+}
+
+function updateIdentitySnapshot(next: IdentitySnapshot) {
+  if (
+    identitySnapshot.userId === next.userId &&
+    identitySnapshot.switching === next.switching
+  ) {
+    return;
+  }
+  identitySnapshot = next;
+  identityListeners.forEach((listener) => listener());
+}
+
+function SessionExpiredGate({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
+  const [expired, setExpired] = useState(isSessionExpired);
+
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        setExpired(true);
+        void queryClient.cancelQueries().then(() => queryClient.clear());
+      }),
+    [queryClient],
+  );
+
+  if (!expired) return children;
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-background p-6">
+      <Card className="w-full max-w-lg">
+        <CardHeader>
+          <CardTitle>Workbench 会话已失效</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4 text-sm text-muted-foreground">
+          <p>为保护账号资料，当前页面数据已清除。请从 Workbench 应用入口重新打开审批应用。</p>
+          <p>如果刚完成平台登录，也可以先重新加载此页面；页面不会自动重试刚才的提交操作。</p>
+          <Button type="button" onClick={() => window.location.reload()}>
+            重新加载页面
+          </Button>
+        </CardContent>
+      </Card>
+    </main>
+  );
+}
+
+function IdentityCacheBoundary({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
+  const location = useLocation();
+  const identity = useSyncExternalStore(
+    subscribeIdentity,
+    getIdentitySnapshot,
+    getIdentitySnapshot,
+  );
+  const transitionGeneration = useRef(0);
+  const [verifiedLocationKey, setVerifiedLocationKey] = useState(location.key);
+  const meQuery = useQuery({
+    queryKey: ['me'],
+    queryFn: api.me,
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
+    staleTime: 0,
+  });
+  const refreshMe = meQuery.refetch;
+
+  useEffect(() => {
+    const currentUserId = meQuery.data?.user.localUserId;
+    if (!currentUserId) return;
+    if (identity.userId === null) {
+      updateIdentitySnapshot({ userId: currentUserId, switching: false });
+      return;
+    }
+    if (identity.userId === currentUserId) return;
+
+    const generation = ++transitionGeneration.current;
+    updateIdentitySnapshot({ userId: identity.userId, switching: true });
+    void queryClient.cancelQueries().then(() => {
+      if (generation !== transitionGeneration.current) return;
+      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'me' });
+      queryClient.getMutationCache().clear();
+      updateIdentitySnapshot({ userId: currentUserId, switching: false });
+    });
+  }, [identity.userId, meQuery.data?.user.localUserId, queryClient]);
+
+  useEffect(() => {
+    if (verifiedLocationKey === location.key) return;
+    void refreshMe().then((result) => {
+      if (result.isSuccess) setVerifiedLocationKey(location.key);
+    });
+  }, [location.key, refreshMe, verifiedLocationKey]);
+
+  const currentUserId = meQuery.data?.user.localUserId;
+  if (
+    identity.switching ||
+    verifiedLocationKey !== location.key ||
+    (identity.userId !== null &&
+      currentUserId !== undefined &&
+      identity.userId !== currentUserId)
+  ) {
+    return (
+      <div className="p-8 text-center text-sm text-muted-foreground" role="status">
+        正在确认 Workbench 账号并清除上一位用户的数据…
+      </div>
+    );
+  }
+
+  return <div key={identity.userId ?? currentUserId ?? 'identity-loading'}>{children}</div>;
+}
 
 function AdminGuard({
   action,
@@ -69,6 +214,8 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
+        <SessionExpiredGate>
+          <IdentityCacheBoundary>
         <Routes>
           <Route element={<AppShell />}>
             <Route index element={<WorkbenchPage />} />
@@ -164,6 +311,8 @@ export function App() {
             />
           </Route>
         </Routes>
+          </IdentityCacheBoundary>
+        </SessionExpiredGate>
       </BrowserRouter>
       <Toaster position="top-right" richColors closeButton />
     </QueryClientProvider>
