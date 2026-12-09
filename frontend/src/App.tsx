@@ -22,6 +22,7 @@ import {
 } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { AppShell } from '@/components/AppShell';
+import { EmptyState } from '@/components/composite/EmptyState';
 import { AccessDeniedState } from '@/components/composite/AccessDeniedState';
 import { buildAbilityFromPacked } from '@/lib/ability';
 import { ApiError, api, isSessionExpired, onSessionExpired } from '@/lib/api';
@@ -152,6 +153,18 @@ function IdentityCacheBoundary({ children }: { children: ReactNode }) {
       if (result.isSuccess) setVerifiedLocationKey(location.key);
     });
   }, [location.key, refreshMe, verifiedLocationKey]);
+
+  if (meQuery.isError && !(meQuery.error instanceof ApiError && meQuery.error.status === 401)) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background p-6">
+        <EmptyState
+          title="暂时无法验证 Workbench 账号"
+          description="请稍后重新加载页面。登录验证恢复前，审批内容暂不展示。"
+          action={<Button onClick={() => window.location.reload()}>重新加载页面</Button>}
+        />
+      </main>
+    );
+  }
 
   const currentUserId = meQuery.data?.user.localUserId;
   if (
