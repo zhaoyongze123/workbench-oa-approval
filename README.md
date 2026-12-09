@@ -20,7 +20,7 @@ npm run build
 cd frontend && npm install && npm run build && cd ..
 
 # 2. 本地演示启动（开发模式含多角色切换与内置模板）
-OA_DEV_AUTH=true OA_SEED_DEMO=true node dist/main.js
+WORKBENCH_ALLOW_INSECURE_LOCALHOST=true OA_DEV_AUTH=true OA_SEED_DEMO=true node dist/main.js
 # 访问 http://127.0.0.1:3108
 
 # 3. 单元测试与集成测试
@@ -41,3 +41,5 @@ npm run app:zip
 cp .env.example .env
 docker compose up -d --build
 ```
+
+Workbench URL、API audience、应用 ID 与 issuer 校验策略从环境变量加载；生产必须显式配置。默认 issuer 策略为 `WORKBENCH_ISSUER_MODE=well-known`，也可设置 `WORKBENCH_EXPECTED_ISSUER` 固定 issuer。HTTP 仅允许显式启用的本机回环地址。应用凭证如需使用必须成对配置；容器可用 `WORKBENCH_CLIENT_ID_FILE` 与 `WORKBENCH_CLIENT_SECRET_FILE` 读取 secret 文件。详细边界见 [Workbench 集成审计](docs/workbench/integration-audit.md)。
