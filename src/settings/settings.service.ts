@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -15,6 +14,8 @@ import {
   users,
 } from '../db/schema.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
+import { getBuildInfo } from '../config/build-info.js';
+import { resolveBackupDir } from '../config/runtime-config.js';
 import { APPLICATION_ID, isDevAuthEnabled } from '../workbench/browser-identity.guard.js';
 
 export type SettingsCategory =
@@ -78,14 +79,6 @@ const DEFAULT_SETTINGS: SystemSettingsBundle = {
     auditRetentionDays: 180,
   },
 };
-
-function resolveBackupDir(): string {
-  const dbPath = process.env.OA_DB_PATH?.trim();
-  if (dbPath && dbPath !== ':memory:') {
-    return path.resolve(path.dirname(dbPath), 'oa-backups');
-  }
-  return path.join(os.tmpdir(), 'oa-approval-backups');
-}
 
 @Injectable()
 export class SettingsService {
@@ -450,7 +443,7 @@ export class SettingsService {
 
     return {
       status: 'healthy',
-      version: '1.0.0',
+      version: getBuildInfo().version,
       nodeVersion: process.version,
       uptimeSeconds: Math.round(process.uptime()),
       workbench: {

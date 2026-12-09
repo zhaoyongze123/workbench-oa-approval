@@ -7,6 +7,10 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { AppModule } from './app.module.js';
 import { TemplateService } from './approval/template.service.js';
 import { applyBodyParsers } from './common/payload-limits.js';
+import { applyRequestHardening } from './common/request-hardening.js';
+import { StructuredLogger } from './common/structured-logger.js';
+import { getBuildInfo } from './config/build-info.js';
+import { loadRuntimeConfig, prepareDataPaths } from './config/runtime-config.js';
 import { createDatabase } from './db/database.js';
 import { seedDefaultTemplates } from './seed/seed-templates.js';
 import { ensureDemoUser } from './seed/demo-users.js';
@@ -64,19 +68,20 @@ async function seedDemoIfEmpty(
 }
 
 async function bootstrap() {
+  const runtime = loadRuntimeConfig(process.env, ROOT_DIR);
+  const logger = new StructuredLogger('Bootstrap', {
+    level: runtime.logLevel,
+    format: runtime.logFormat,
+  });
   const workbenchConfig = loadWorkbenchConfig();
-  if (process.env.NODE_ENV === 'production') {
-    if (process.env.OA_DEV_AUTH === 'true' || process.env.OA_SEED_DEMO === 'true') {
-      throw new Error(
-        '生产模式 (NODE_ENV=production) 严禁开启 OA_DEV_AUTH 或 OA_SEED_DEMO',
-      );
-    }
-  }
 
-  const dbPath =
-    process.env.OA_DB_PATH || path.join(ROOT_DIR, 'data', 'oa-approval.sqlite');
-  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-  const dbCtx = createDatabase(dbPath);
+  // 统一数据库、附件与备份目录解析，避免各服务各自回退到临时目录。
+  if (!process.env.OA_DB_PATH?.trim()) {
+    process.env.OA_DB_PATH = runtime.dbPath;
+  }
+  prepareDataPaths(runtime);
+
+  const dbCtx = createDatabase(runtime.dbPath);
 
   const app = await NestFactory.create(
     AppModule.register({
@@ -84,13 +89,20 @@ async function bootstrap() {
       applicationId: workbenchConfig.applicationId,
       dbContext: dbCtx,
     }),
-    { bodyParser: false },
+    {
+      bodyParser: false,
+      logger: new StructuredLogger('Nest', {
+        level: runtime.logLevel,
+        format: runtime.logFormat,
+      }),
+    },
   );
+  applyRequestHardening(app, runtime, logger);
   applyBodyParsers(app);
 
   app.enableShutdownHooks();
 
-  if (process.env.OA_SEED_DEMO === 'true' && process.env.NODE_ENV !== 'production') {
+  if (runtime.seedDemo) {
     await seedDemoIfEmpty(app.get(UserService), app.get(TemplateService));
     app.get(UserAdminService).seedDefaultDepartments();
   }
@@ -126,13 +138,24 @@ async function bootstrap() {
     });
   }
 
-  const port = Number(process.env.PORT || 3108);
-  const host = process.env.HOST || '0.0.0.0';
-  await app.listen(port, host);
-  console.log(`OA Approval server listening on http://${host}:${port}`);
+  await app.listen(runtime.port, runtime.host);
+  const build = getBuildInfo();
+  logger.emit('info', 'OA Approval 服务已启动', {
+    tier: runtime.tier,
+    host: runtime.host,
+    port: runtime.port,
+    dbPath: runtime.dbPath,
+    uploadDir: runtime.uploadDir,
+    backupDir: runtime.backupDir,
+    version: build.version,
+    commit: build.commit,
+    devAuth: runtime.devAuth,
+    seedDemo: runtime.seedDemo,
+  });
 }
 
 bootstrap().catch((err) => {
-  console.error('Failed to start OA Approval server:', err);
+  const message = err instanceof Error ? err.message : String(err);
+  process.stderr.write(`Failed to start OA Approval server: ${message}\n`);
   process.exit(1);
 });
