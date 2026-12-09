@@ -44,3 +44,7 @@ node scripts/build-workbench-sdk-beta9.mjs /tmp/oa-workbench-sdk-integration
 - OA `src/app.module.ts`、`src/main.ts`、`src/workbench/browser-identity.guard.ts`、`src/workbench/user-sync.controller.ts`、`src/workbench/user.service.ts`、`src/workbench/action-approval.controller.ts` 和 `src/workbench/contract.ts`。
 
 上述为代码与文档审计。没有在目标 Workbench 实例核验平台注册项、授权、退出支持、issuer 配置或 hosted app 外观。
+
+本地验证未执行 Docker image build；执行环境的 Docker daemon 不可用。Docker 构建状态应如实记录为未执行，不代表构建成功。
+
+CI 的 frontend-and-e2e job 另行构建 Storybook；启动浏览器前安装 `fonts-noto-cjk` 并用 `fc-list` 明确要求 `Noto Sans CJK SC:lang=zh-cn`，始终上传合成 Playwright 证据（`test-results/`、`playwright-report/`，保留 7 天）。
