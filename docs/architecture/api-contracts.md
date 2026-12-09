@@ -17,7 +17,7 @@
 | `oa.approval.decide` | `POST /api/actions/approvals/:id/decide` | Approve or reject a pending task |
 | `oa.approval.transfer` | `POST /api/actions/approvals/:id/transfer` | Transfer a pending task to another user |
 | `oa.approval.withdraw` | `POST /api/actions/approvals/:id/withdraw` | Withdraw an in-flight approval by requester |
-| `oa.notification.list` | `GET /api/actions/approvals/notifications` | List in-app notifications for current user |
+| `oa.approval.comment` | `POST /api/actions/approvals/:id/comments` | Comment on a visible approval |
 
 ## 3. Web API Endpoints (`/api/*`)
 - **Approvals**: `GET /api/approvals`, `POST /api/approvals`, `GET /api/approvals/:id`, `POST /api/approvals/:id/decide`, `POST /api/approvals/:id/transfer`, `POST /api/approvals/:id/withdraw`.

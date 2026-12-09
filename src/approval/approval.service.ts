@@ -100,9 +100,14 @@ function canonicalStringify(value: unknown): string {
 function computeIdempotencyHash(
   templateId: string,
   formData: Record<string, unknown>,
+  selectedApprovers?: Record<string, string[]>,
 ): string {
   return createHash('sha256')
-    .update(canonicalStringify({ templateId, formData }))
+    .update(canonicalStringify({
+      templateId,
+      formData,
+      ...(selectedApprovers ? { selectedApprovers } : {}),
+    }))
     .digest('hex');
 }
 
@@ -193,7 +198,7 @@ export class ApprovalService {
 
   async createInstance(requesterId: string, input: CreateInstanceInput) {
     const payloadHash = input.idempotencyKey
-      ? computeIdempotencyHash(input.templateId, input.formData)
+      ? computeIdempotencyHash(input.templateId, input.formData, input.selectedApprovers)
       : null;
 
     // 幂等检查：相同发起人 + idempotencyKey 必须匹配相同的请求载荷
