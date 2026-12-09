@@ -65,3 +65,8 @@ This document defines the non-negotiable engineering standards for `workbench-oa
 ## 6. Backup & Deployment Redlines
 - **SQLite Backup**: Always use consistent SQLite backup (`sqlite3.backup` or SQLite `.backup` command) before upgrading or migrating a live database. Never copy a hot `.sqlite` file without checkpointing/excluding inconsistent `-wal`/`-shm` pairs.
 - **Verification Honesty**: Local dev-auth (`OA_DEV_AUTH=true`), `docker compose config`, and `npm run app:zip` do NOT constitute production Docker runtime or live Workbench staging verification. Report each verification tier separately.
+
+## 7. Dependency Upgrade Policy（依赖升级治理规范）
+- **Disable Automated Upgrade PRs**: Do **not** maintain `.github/dependabot.yml` scheduled version updates, and keep GitHub **Dependabot security updates** disabled so automated bots never open unsolicited dependency bump PRs.
+- **Keep Vulnerability Detection & Alerts**: Keep GitHub **Dependency graph** and **Dependabot alerts** enabled to continuously detect and surface dependency security advisories.
+- **Deliberate, Human/Agent-Driven Upgrades**: All dependency upgrades (both routine versions and security fixes) MUST be proactively evaluated, tested, and applied by engineers or Coding Agents with full scope, compatibility, and risk analysis across local and CI gates. Do not chase meaningless latest versions.
