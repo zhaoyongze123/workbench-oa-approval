@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { WorkbenchRegistry } from '@basilos-ai/workbench-sdk/nestjs';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { Ajv } from 'ajv';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { validateManifest, validateContractManifest } from '../scripts/build-app-zip.mjs';
 import { AppModule } from '../src/app.module.js';
@@ -387,6 +388,15 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
       )
       .expect(403);
 
+    const validator = new Ajv({ strict: false });
+    const detailResponseSchema =
+      contract.paths['/api/actions/approvals'].post.responses['201'].content[
+        'application/json'
+      ].schema;
+    const validateDetail = validator.compile(detailResponseSchema);
+    expect(validateDetail(createRes.body), JSON.stringify(validateDetail.errors)).toBe(
+      true,
+    );
     const instanceId = createRes.body.instance.id as string;
     expect('bpmnStateJson' in createRes.body.instance).toBe(false);
 
@@ -397,6 +407,12 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
         signActionToken('1002', 'oa.approval.list', 'GET', 'oa:read'),
       )
       .expect(200);
+    const listResponseSchema =
+      contract.paths['/api/actions/approvals'].get.responses['200'].content[
+        'application/json'
+      ].schema;
+    const validateList = validator.compile(listResponseSchema);
+    expect(validateList(listRes.body), JSON.stringify(validateList.errors)).toBe(true);
     expect(listRes.body.items).toHaveLength(1);
     const taskId = listRes.body.todoTasks[0].id as string;
 

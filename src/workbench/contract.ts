@@ -9,26 +9,97 @@ import {
 } from './action-schemas.js';
 
 const object = { type: 'object', additionalProperties: true };
-const array = { type: 'array', items: object };
+const text = { type: 'string' };
+const nullableText = { type: 'string', nullable: true };
+const instanceSchema = {
+  ...object,
+  required: ['id', 'templateId', 'requesterId', 'status', 'formData'],
+  properties: {
+    id: text,
+    templateId: text,
+    templateVersionId: text,
+    requesterId: text,
+    status: {
+      type: 'string',
+      enum: ['draft', 'pending', 'approved', 'rejected', 'withdrawn'],
+    },
+    currentStageId: nullableText,
+    formData: object,
+    lockVersion: { type: 'integer' },
+    createdAt: text,
+    updatedAt: text,
+  },
+};
+const taskSchema = {
+  ...object,
+  required: ['id', 'instanceId', 'stageId', 'assigneeId', 'status'],
+  properties: {
+    id: text,
+    instanceId: text,
+    stageId: text,
+    assigneeId: text,
+    status: text,
+    taskType: text,
+    comment: nullableText,
+    decision: nullableText,
+    dueAt: nullableText,
+    createdAt: text,
+    handledAt: nullableText,
+  },
+};
+const taskArray = { type: 'array', items: taskSchema };
+const templateSchema = {
+  ...object,
+  required: ['id', 'versionId', 'name', 'versionNo', 'formSchema', 'uiSchema'],
+  properties: {
+    id: text,
+    versionId: text,
+    name: text,
+    description: text,
+    category: text,
+    versionNo: { type: 'integer' },
+    formSchema: object,
+    uiSchema: object,
+    flowSchemaVersion: { type: 'integer' },
+    flowRules: object,
+    launchPolicy: object,
+  },
+};
 const detail = {
   type: 'object',
   required: ['instance', 'tasks', 'comments', 'auditLogs'],
   properties: {
-    instance: {
-      ...object,
-      required: ['id', 'status', 'formData'],
-      properties: {
-        id: { type: 'string' },
-        status: {
-          type: 'string',
-          enum: ['pending', 'approved', 'rejected', 'withdrawn'],
+    instance: instanceSchema,
+    tasks: taskArray,
+    comments: {
+      type: 'array',
+      items: {
+        ...object,
+        required: ['id', 'instanceId', 'authorId', 'content'],
+        properties: {
+          id: text,
+          instanceId: text,
+          authorId: text,
+          content: text,
+          createdAt: text,
         },
-        formData: object,
       },
     },
-    tasks: array,
-    comments: array,
-    auditLogs: array,
+    auditLogs: {
+      type: 'array',
+      items: {
+        ...object,
+        required: ['id', 'actorId', 'action', 'channel', 'payload'],
+        properties: {
+          id: text,
+          actorId: text,
+          action: text,
+          channel: text,
+          payload: object,
+          createdAt: text,
+        },
+      },
+    },
   },
 };
 const errorResponse = {
@@ -96,7 +167,7 @@ export function buildOaOpenApiContract(
           '200': json({
             type: 'object',
             required: ['templates'],
-            properties: { templates: array },
+            properties: { templates: { type: 'array', items: templateSchema } },
           }),
           '401': errorResponse,
           '403': errorResponse,
@@ -116,11 +187,11 @@ export function buildOaOpenApiContract(
             type: 'object',
             required: ['items', 'total', 'limit', 'offset', 'todoTasks'],
             properties: {
-              items: array,
+              items: { type: 'array', items: instanceSchema },
               total: { type: 'integer' },
               limit: { type: 'integer' },
               offset: { type: 'integer' },
-              todoTasks: array,
+              todoTasks: taskArray,
             },
           }),
           '400': errorResponse,
