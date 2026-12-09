@@ -34,3 +34,18 @@
 - Short/medium config flows (`新建模板`, `新建/编辑用户组`, `配置发起权限`, `停用用户处置`) MUST use `FormDialog` + `MemberGroupPicker` (never narrow `Sheet` + raw checkboxes).
 - Destructive actions (`删除用户组`, `批量停用`) MUST use `ConfirmDialog`.
 - Audit tables MUST use `audit-formatter.ts` instead of raw backend action strings or JSON.
+
+## 6. 阅读型业务详情（Business Detail）
+
+`BusinessDetailDrawer` 负责容器几何，`InstanceDetailSheet` 负责数据、权限和写操作，业务区块通过显式 props 组合。
+
+| 区域 | 内容与宽度 | 滚动与响应 |
+|---|---|---|
+| 固定标题区 | 申请标题、当前状态、发起人、发起时间、完整记录入口 | 标题允许换行；无多余说明性副标题 |
+| 申请信息 | 短字段以容器查询排列，长文本/明细整行；字段标签弱、值强 | 容器不足 512px 时单列；宽子表在自身区域横向滚动 |
+| 相关附件 | 独立整行区，来源字段标签、完整文件名、类型/大小、预览/下载 | 文件名换行，动作保留可点击空间 |
+| 审批进度 | 发起、实际任务、抄送、预计节点及最终状态的细线时间线 | 同节点重入仍保留独立任务，不跨轮次合并 |
+| 评论与沟通 | 轻量输入和真实评论记录 | 随正文滚动 |
+| 固定决策区 | 审批意见、快捷意见、协同动作、次要及主要决策 | `shrink-0`，窄屏按钮换行，不使用绝对定位覆盖正文 |
+
+抽屉最大宽度 `max-w-3xl`，窄窗口全宽。表单编辑继续复用 RJSF；只读内容使用独立阅读呈现，不把禁用输入框当业务详情。

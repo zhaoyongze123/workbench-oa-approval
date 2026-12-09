@@ -276,6 +276,11 @@ export interface AuditLog {
 }
 
 export interface InstanceDetail {
+  definition: {
+    formSchema: Record<string, unknown>;
+    uiSchema: Record<string, unknown>;
+    stageNames: Record<string, string>;
+  };
   instance: InstanceSummary;
   tasks: ApprovalTask[];
   comments: ApprovalComment[];

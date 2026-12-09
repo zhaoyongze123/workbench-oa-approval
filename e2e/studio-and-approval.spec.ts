@@ -86,7 +86,7 @@ test.describe('Studio v2 & 6-Template Runtime E2E', () => {
     // Manager/Legal approves branch 1
     await switchDevUser(page, /张伟/);
     await page.getByText('年度云服务采购合同').first().click();
-    await expect(page.getByText('审批任务轨迹')).toBeVisible();
+    await expect(page.getByRole('heading', { name: '审批进度' })).toBeVisible();
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, 'detail-parallel-v2.png'),
       fullPage: true,
