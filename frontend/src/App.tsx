@@ -30,6 +30,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { NewApprovalPage } from '@/pages/NewApprovalPage';
 import { NotificationsPage } from '@/pages/NotificationsPage';
+import { PersonalCenterPage } from '@/pages/PersonalCenterPage';
 import { TemplatesListPage } from '@/pages/TemplatesListPage';
 import { WorkbenchPage } from '@/pages/WorkbenchPage';
 
@@ -234,6 +235,7 @@ export function App() {
             <Route index element={<WorkbenchPage />} />
             <Route path="new" element={<NewApprovalPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
+            <Route path="me" element={<PersonalCenterPage />} />
             <Route
               path="templates"
               element={

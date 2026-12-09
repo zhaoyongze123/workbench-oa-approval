@@ -3,7 +3,7 @@ import Form from '@rjsf/shadcn';
 import type { RJSFSchema } from '@rjsf/utils';
 import validator from '@rjsf/validator-ajv8';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileText, Loader2, RotateCcw, Search, Trash2, UserCheck } from 'lucide-react';
+import { FileText, Heart, Loader2, RotateCcw, Search, Trash2, UserCheck } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
@@ -104,6 +104,11 @@ export function NewApprovalPage() {
     queryKey: ['templates'],
     queryFn: api.listTemplates,
   });
+  const preferencesQuery = useQuery({
+    queryKey: ['me-preferences', currentUserId],
+    queryFn: api.getPersonalPreferences,
+    enabled: currentUserId !== 'anonymous',
+  });
   const usersQuery = useQuery({
     queryKey: ['users'],
     queryFn: api.listUsers,
@@ -137,8 +142,24 @@ export function NewApprovalPage() {
         t.name.toLowerCase().includes(q) ||
         t.description.toLowerCase().includes(q)
       );
+    }).sort((a, b) => {
+      const favoriteIds = preferencesQuery.data?.preferences.favoriteTemplateIds ?? [];
+      return Number(favoriteIds.includes(b.id)) - Number(favoriteIds.includes(a.id));
     });
-  }, [templates, tplSearch, categoryFilter]);
+  }, [templates, tplSearch, categoryFilter, preferencesQuery.data]);
+
+  const favoriteMutation = useMutation({
+    mutationFn: (favoriteTemplateIds: string[]) => {
+      const current = preferencesQuery.data?.preferences;
+      if (!current) throw new Error('个人偏好尚未加载');
+      return api.updatePersonalPreferences({ ...current, favoriteTemplateIds });
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['me-preferences', currentUserId] });
+      toast.success('模板收藏已更新');
+    },
+    onError: (error) => toast.error(`更新模板收藏失败：${error.message}`),
+  });
 
   const relaunchTemplate = useMemo(() => {
     if (!relaunchFromId || !relaunchQuery.data) return null;
@@ -351,19 +372,23 @@ export function NewApprovalPage() {
             ) : (
               filteredTemplates.map((tpl) => {
                 const isSelected = activeTemplate?.id === tpl.id;
+                const isFavorite = preferencesQuery.data?.preferences.favoriteTemplateIds.includes(tpl.id) ?? false;
                 return (
-                  <button
+                  <div
                     key={tpl.id}
-                    type="button"
-                    data-testid={`tpl-card-${tpl.code}`}
-                    onClick={() => handleSelectTemplate(tpl)}
                     className={cn(
-                      'w-full rounded-lg border p-3.5 text-left transition-colors cursor-pointer',
+                      'relative rounded-lg border transition-colors',
                       isSelected
                         ? 'border-foreground/25 bg-accent/70 shadow-2xs'
                         : 'bg-card hover:bg-muted/50',
                     )}
                   >
+                    <button
+                      type="button"
+                      data-testid={`tpl-card-${tpl.code}`}
+                      onClick={() => handleSelectTemplate(tpl)}
+                      className="w-full cursor-pointer p-3.5 pr-11 text-left"
+                    >
                     <div className="flex items-center justify-between">
                       <span className="flex items-center gap-2 text-sm font-medium">
                         <FileText className="h-4 w-4 text-muted-foreground" />
@@ -380,7 +405,23 @@ export function NewApprovalPage() {
                         {tpl.description}
                       </p>
                     )}
-                  </button>
+                    </button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={isFavorite ? `取消收藏 ${tpl.name}` : `收藏 ${tpl.name}`}
+                      data-testid={`favorite-template-${tpl.code}`}
+                      className="absolute right-2 top-2 h-8 w-8"
+                      disabled={favoriteMutation.isPending || !preferencesQuery.data}
+                      onClick={() => {
+                        const current = preferencesQuery.data?.preferences.favoriteTemplateIds ?? [];
+                        favoriteMutation.mutate(isFavorite ? current.filter((id) => id !== tpl.id) : [...current, tpl.id]);
+                      }}
+                    >
+                      <Heart className={cn('h-4 w-4', isFavorite && 'fill-current text-primary')} />
+                    </Button>
+                  </div>
                 );
               })
             )}

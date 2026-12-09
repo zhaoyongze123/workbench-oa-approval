@@ -6,6 +6,7 @@ interface CheckboxProps {
   onCheckedChange: (checked: boolean) => void;
   id?: string;
   className?: string;
+  disabled?: boolean;
 }
 
 export function Checkbox({
@@ -13,16 +14,18 @@ export function Checkbox({
   onCheckedChange,
   id,
   className,
+  disabled = false,
 }: CheckboxProps) {
   return (
     <button
       id={id}
+      disabled={disabled}
       type="button"
       role="checkbox"
       aria-checked={checked}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        'flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 cursor-pointer',
+        'flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50',
         checked
           ? 'border-primary bg-primary text-primary-foreground'
           : 'border-input bg-background hover:border-muted-foreground/50',

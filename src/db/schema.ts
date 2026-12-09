@@ -196,6 +196,7 @@ export const notifications = sqliteTable(
     title: text('title').notNull(),
     content: text('content').notNull(),
     isRead: integer('is_read').notNull().default(0),
+    deliveryVisible: integer('delivery_visible').notNull().default(1),
     dedupeKey: text('dedupe_key'),
     createdAt: text('created_at').notNull(),
   },
@@ -266,5 +267,17 @@ export const systemSettings = sqliteTable('system_settings', {
   category: text('category').notNull(),
   valueJson: text('value_json').notNull(),
   updatedBy: text('updated_by'),
+  updatedAt: text('updated_at').notNull(),
+});
+
+// 个人偏好按本地用户 ID 隔离；JSON 字段仅承载用户可编辑的业务选择。
+export const userPreferences = sqliteTable('user_preferences', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  notificationPreferencesJson: text('notification_preferences_json').notNull(),
+  commonCommentsJson: text('common_comments_json').notNull(),
+  defaultWorkbench: text('default_workbench').notNull(),
+  favoriteTemplateIdsJson: text('favorite_template_ids_json').notNull(),
   updatedAt: text('updated_at').notNull(),
 });

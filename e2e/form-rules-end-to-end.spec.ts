@@ -81,7 +81,7 @@ test.describe('Form Rules End-to-End (No-Code Builder -> Preview -> Backend Vali
 
     // 5. Submit on NewApprovalPage with 单选项 = 选项二 (static-required 详细说明 is hidden!)
     await page.getByRole('link', { name: '发起审批' }).click();
-    await page.getByRole('button', { name: /动态联动专项测试/ }).click();
+    await page.locator('[data-testid^="tpl-card-"]', { hasText: '动态联动专项测试' }).click();
 
     await page.getByLabel(/申请事由/).fill('规则联动权威提交测试');
     await page.locator('form').getByRole('button', { name: /请选择单选项|选项一|选项二/ }).click();
