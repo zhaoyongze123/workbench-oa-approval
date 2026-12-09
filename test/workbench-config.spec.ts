@@ -18,6 +18,17 @@ afterEach(() => {
 });
 
 describe('Workbench runtime configuration', () => {
+  it('uses a non-routable HTTPS endpoint for development without explicit settings', () => {
+    expect(loadWorkbenchConfig({})).toMatchObject({
+      applicationId: '101',
+      workbench: {
+        url: 'https://example.invalid',
+        audience: 'oa-approval-api',
+        allowInsecureLocalhost: false,
+      },
+    });
+  });
+
   it('requires explicit production settings and issuer verification strategy', () => {
     expect(() => loadWorkbenchConfig({ NODE_ENV: 'production' })).toThrow(
       'WORKBENCH_URL is required in production',

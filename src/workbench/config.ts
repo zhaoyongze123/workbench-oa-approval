@@ -47,7 +47,7 @@ function credential(
   if (!file) return undefined;
 
   try {
-    // Docker/Kubernetes secret mounts can be symlinks; read the resolved secret without logging its value.
+    // Docker/Kubernetes secret 卷可能是符号链接；只读取值，错误和日志不暴露密钥内容。
     const value = readFileSync(file, 'utf8').replace(/\r?\n$/, '');
     const normalized = name === 'WORKBENCH_CLIENT_ID' ? value.trim() : value;
     if (!normalized.trim()) throw new Error('empty');
@@ -72,7 +72,8 @@ export function loadWorkbenchConfig(
   }
 
   const urlValue =
-    required(env, 'WORKBENCH_URL') ?? (production ? undefined : 'http://127.0.0.1:3000');
+    required(env, 'WORKBENCH_URL') ??
+    (production ? undefined : 'https://example.invalid');
   const audience =
     required(env, 'WORKBENCH_API_AUDIENCE') ??
     (production ? undefined : 'oa-approval-api');

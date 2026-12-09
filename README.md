@@ -20,7 +20,7 @@ npm run build
 cd frontend && npm install && npm run build && cd ..
 
 # 2. 本地演示启动（开发模式含多角色切换与内置模板）
-WORKBENCH_ALLOW_INSECURE_LOCALHOST=true OA_DEV_AUTH=true OA_SEED_DEMO=true node dist/main.js
+OA_DEV_AUTH=true OA_SEED_DEMO=true node dist/main.js
 # 访问 http://127.0.0.1:3108
 
 # 3. 单元测试与集成测试
