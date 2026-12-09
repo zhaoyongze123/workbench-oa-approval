@@ -76,6 +76,11 @@ jobs:
       - name: Build Storybook
         working-directory: frontend
         run: npm run build-storybook
+      - name: Install Chinese fonts for visual review
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+          fc-match -f '%{family}\n' ':lang=zh' | grep -q 'Noto.*CJK'
       - name: Install Playwright & run E2E
         run: |
           npx playwright install chromium
