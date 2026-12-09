@@ -6,6 +6,7 @@ import { NestFactory } from '@nestjs/core';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { AppModule } from './app.module.js';
 import { TemplateService } from './approval/template.service.js';
+import { applyBodyParsers } from './common/payload-limits.js';
 import { createDatabase } from './db/database.js';
 import { seedDefaultTemplates } from './seed/seed-templates.js';
 import { ensureDemoUser } from './seed/demo-users.js';
@@ -83,7 +84,9 @@ async function bootstrap() {
       applicationId: workbenchConfig.applicationId,
       dbContext: dbCtx,
     }),
+    { bodyParser: false },
   );
+  applyBodyParsers(app);
 
   app.enableShutdownHooks();
 
