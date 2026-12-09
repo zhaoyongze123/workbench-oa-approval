@@ -1,38 +1,44 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Expand,
   FileWarning,
   Loader2,
+  Minimize,
+  RotateCcw,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { api, getDevUserId } from '@/lib/api';
 import {
   type AttachmentMeta,
   formatFileSize,
   getFileCategory,
   getFileCategoryLabel,
-  parseCsvRows,
 } from './file-utils';
+import { FilePreviewWorkspace } from './FilePreviewWorkspace';
+import { PreviewDataGrid } from './PreviewDataGrid';
+import { PREVIEW_FORMATS, PREVIEW_LIMITS, type PreviewLayout } from './preview-contract';
+import { useFilePreview } from './use-file-preview';
+
+const WordPreview = lazy(() =>
+  import('./renderers/WordPreview').then((module) => ({ default: module.WordPreview })),
+);
+const PdfPreview = lazy(() =>
+  import('./renderers/PdfPreview').then((module) => ({ default: module.PdfPreview })),
+);
 
 interface FilePreviewDialogProps {
   files: AttachmentMeta[];
@@ -40,420 +46,386 @@ interface FilePreviewDialogProps {
   onActiveIndexChange: (index: number | null) => void;
 }
 
-type PreviewPayload =
-  | { kind: 'blob-url'; url: string; mode: 'image' | 'pdf' }
-  | { kind: 'text'; text: string }
-  | { kind: 'csv'; rows: string[][]; truncated: boolean }
-  | { kind: 'word'; html: string }
-  | {
-      kind: 'excel';
-      sheets: Array<{ name: string; rows: string[][]; truncated: boolean }>;
-    }
-  | { kind: 'unsupported' };
-
-const MAX_TABLE_ROWS = 200;
-
 export function FilePreviewDialog({
   files,
   activeIndex,
   onActiveIndexChange,
 }: FilePreviewDialogProps) {
-  const open = activeIndex !== null && Boolean(files[activeIndex]);
-  const file = activeIndex !== null ? files[activeIndex] : undefined;
-  const category = file ? getFileCategory(file.name, file.type) : 'other';
-
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [payload, setPayload] = useState<PreviewPayload | null>(null);
-  const [zoomState, setZoomState] = useState<{
-    index: number | null;
-    zoom: number;
-  }>({ index: null, zoom: 100 });
-  const zoom = zoomState.index === activeIndex ? zoomState.zoom : 100;
-  const updateZoom = (delta: number) =>
-    setZoomState((prev) => {
-      const base = prev.index === activeIndex ? prev.zoom : 100;
-      return {
-        index: activeIndex,
-        zoom: Math.min(200, Math.max(50, base + delta)),
-      };
-    });
-
-  useEffect(() => {
-    if (!open || !file?.id || category === 'other') {
-      return;
-    }
-
-    let cancelled = false;
-    let objectUrl: string | null = null;
-
-    const loadPreview = async () => {
-      await Promise.resolve();
-      if (cancelled) return;
-      setLoading(true);
-      setError(null);
-      setPayload(null);
-      try {
-        const res = await fetch(
-          api.getAttachmentUrl(file.id!, {
-            inline: category === 'image' || category === 'pdf',
-          }),
-          { headers: { 'x-dev-user-id': getDevUserId() } },
-        );
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as {
-            message?: string;
-          };
-          throw new Error(body.message || `加载失败 (${res.status})`);
-        }
-
-        if (category === 'image' || category === 'pdf') {
-          const blob = await res.blob();
-          objectUrl = URL.createObjectURL(blob);
-          if (!cancelled) {
-            setPayload({ kind: 'blob-url', url: objectUrl, mode: category });
-          }
-          return;
-        }
-
-        if (category === 'text') {
-          const text = await res.text();
-          if (!cancelled) {
-            setPayload({ kind: 'text', text });
-          }
-          return;
-        }
-
-        if (category === 'csv') {
-          const text = await res.text();
-          const allRows = parseCsvRows(text);
-          if (!cancelled) {
-            setPayload({
-              kind: 'csv',
-              rows: allRows.slice(0, MAX_TABLE_ROWS),
-              truncated: allRows.length > MAX_TABLE_ROWS,
-            });
-          }
-          return;
-        }
-
-        const buffer = await res.arrayBuffer();
-
-        if (category === 'word') {
-          const [{ default: mammoth }, { default: DOMPurify }] =
-            await Promise.all([import('mammoth'), import('dompurify')]);
-          const result = await mammoth.convertToHtml({ arrayBuffer: buffer });
-          const cleanHtml = DOMPurify.sanitize(result.value);
-          if (!cancelled) {
-            setPayload({ kind: 'word', html: cleanHtml });
-          }
-          return;
-        }
-
-        if (category === 'excel') {
-          const XLSX = await import('xlsx');
-          const workbook = XLSX.read(buffer, { type: 'array' });
-          const sheets = workbook.SheetNames.map((name) => {
-            const sheet = workbook.Sheets[name];
-            const rawRows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
-              header: 1,
-              defval: '',
-            });
-            const normalized = rawRows.slice(0, MAX_TABLE_ROWS).map((row) =>
-              (Array.isArray(row) ? row : []).map((cell) =>
-                cell == null ? '' : String(cell),
-              ),
-            );
-            return {
-              name,
-              rows: normalized,
-              truncated: rawRows.length > MAX_TABLE_ROWS,
-            };
-          });
-          if (!cancelled) {
-            setPayload({ kind: 'excel', sheets });
-          }
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : '附件预览失败');
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    };
-
-    void loadPreview();
-
-    return () => {
-      cancelled = true;
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
-    };
-  }, [open, file?.id, category]);
-
-  const canPrev = activeIndex !== null && activeIndex > 0;
-  const canNext = activeIndex !== null && activeIndex < files.length - 1;
-
+  const [attempt, setAttempt] = useState(0);
+  const file = activeIndex === null ? undefined : files[activeIndex];
+  if (!file || activeIndex === null) return null;
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) onActiveIndexChange(null);
-      }}
-    >
-      <DialogContent className="max-w-4xl">
-        <DialogHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
-            <div className="flex min-w-0 items-center gap-2">
-              <DialogTitle className="truncate text-base">
-                {file?.name ?? '附件预览'}
-              </DialogTitle>
-              <Badge variant="outline">{getFileCategoryLabel(category)}</Badge>
-              {typeof file?.size === 'number' && (
-                <span className="text-xs text-muted-foreground">
-                  {formatFileSize(file.size)}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5">
-              {files.length > 1 && activeIndex !== null && (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 px-2"
-                    disabled={!canPrev}
-                    onClick={() => onActiveIndexChange(activeIndex - 1)}
-                    aria-label="上一个附件"
-                  >
-                    <ChevronLeft className="h-3.5 w-3.5" />
-                  </Button>
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {activeIndex + 1} / {files.length}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 px-2"
-                    disabled={!canNext}
-                    onClick={() => onActiveIndexChange(activeIndex + 1)}
-                    aria-label="下一个附件"
-                  >
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </Button>
-                </>
-              )}
-              {category === 'image' && (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 px-2"
-                    disabled={zoom <= 50}
-                    onClick={() => updateZoom(-25)}
-                    aria-label="缩小"
-                  >
-                    <ZoomOut className="h-3.5 w-3.5" />
-                  </Button>
-                  <span className="w-10 text-center text-xs text-muted-foreground tabular-nums">
-                    {zoom}%
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 px-2"
-                    disabled={zoom >= 200}
-                    onClick={() => updateZoom(25)}
-                    aria-label="放大"
-                  >
-                    <ZoomIn className="h-3.5 w-3.5" />
-                  </Button>
-                </>
-              )}
-              {file?.id && (
-                <Button asChild variant="outline" size="sm" className="h-7 gap-1">
-                  <a
-                    href={api.getAttachmentUrl(file.id)}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    下载
-                  </a>
-                </Button>
-              )}
-            </div>
-          </div>
-        </DialogHeader>
-
-        <div className="min-h-[320px] max-h-[70vh] overflow-auto rounded-md border bg-muted/20 p-3">
-          {loading && (
-            <div className="flex h-64 items-center justify-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              正在加载预览...
-            </div>
-          )}
-
-          {!loading && error && (
-            <div className="flex h-64 flex-col items-center justify-center gap-2 text-sm text-destructive">
-              <FileWarning className="h-8 w-8" />
-              <p>{error}</p>
-            </div>
-          )}
-
-          {!loading && !error && payload?.kind === 'blob-url' && payload.mode === 'image' && (
-            <div className="flex min-h-[280px] items-center justify-center overflow-auto">
-              <img
-                src={payload.url}
-                alt={file?.name ?? '附件图片'}
-                style={{ width: `${zoom}%` }}
-                className="max-w-none rounded object-contain shadow-sm"
-              />
-            </div>
-          )}
-
-          {!loading && !error && payload?.kind === 'blob-url' && payload.mode === 'pdf' && (
-            <iframe
-              src={payload.url}
-              title={file?.name ?? 'PDF 预览'}
-              className="h-[64vh] w-full rounded border bg-background"
-            />
-          )}
-
-          {!loading && !error && payload?.kind === 'text' && (
-            <pre className="whitespace-pre-wrap break-words rounded bg-background p-4 font-mono text-xs leading-relaxed">
-              {payload.text || '（空文件）'}
-            </pre>
-          )}
-
-          {!loading && !error && payload?.kind === 'csv' && (
-            <PreviewGridTable rows={payload.rows} truncated={payload.truncated} />
-          )}
-
-          {!loading && !error && payload?.kind === 'word' && (
-            <div
-              className="prose prose-sm max-w-none rounded bg-background p-5 text-foreground"
-              dangerouslySetInnerHTML={{
-                __html: payload.html || '<p>文档内容为空</p>',
-              }}
-            />
-          )}
-
-          {!loading && !error && payload?.kind === 'excel' && (
-            payload.sheets.length > 0 ? (
-              <Tabs defaultValue={payload.sheets[0].name} className="space-y-3">
-                <TabsList>
-                  {payload.sheets.map((s) => (
-                    <TabsTrigger key={s.name} value={s.name}>
-                      {s.name}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-                {payload.sheets.map((s) => (
-                  <TabsContent key={s.name} value={s.name}>
-                    <PreviewGridTable rows={s.rows} truncated={s.truncated} />
-                  </TabsContent>
-                ))}
-              </Tabs>
-            ) : (
-              <p className="py-12 text-center text-sm text-muted-foreground">
-                工作簿为空
-              </p>
-            )
-          )}
-
-          {!loading &&
-            !error &&
-            (category === 'other' || payload?.kind === 'unsupported') && (
-            <div className="flex h-64 flex-col items-center justify-center gap-3 text-center">
-              <FileWarning className="h-10 w-10 text-muted-foreground" />
-              <div className="space-y-1">
-                <p className="text-sm font-medium">
-                  当前文件格式暂不支持在线预览
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {file?.name}
-                  {typeof file?.size === 'number'
-                    ? ` · ${formatFileSize(file.size)}`
-                    : ''}
-                </p>
-              </div>
-              {file?.id && (
-                <Button asChild size="sm" className="gap-1.5">
-                  <a
-                    href={api.getAttachmentUrl(file.id)}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    下载到本地查看
-                  </a>
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      </DialogContent>
+    <Dialog open onOpenChange={(open) => !open && onActiveIndexChange(null)}>
+      <FilePreviewSession
+        key={`${activeIndex}:${file.id}:${file.name}:${getDevUserId()}:${attempt}`}
+        files={files}
+        index={activeIndex}
+        onSelect={onActiveIndexChange}
+        onRetry={() => setAttempt((value) => value + 1)}
+      />
     </Dialog>
   );
 }
 
-function PreviewGridTable({
-  rows,
-  truncated,
+function LoadingPreview() {
+  return (
+    <div
+      role="status"
+      className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground"
+    >
+      <Loader2 className="size-4 animate-spin" />
+      正在加载预览...
+    </div>
+  );
+}
+
+function FilePreviewSession({
+  files,
+  index,
+  onSelect,
+  onRetry,
 }: {
-  rows: string[][];
-  truncated: boolean;
+  files: AttachmentMeta[];
+  index: number;
+  onSelect: (index: number | null) => void;
+  onRetry: () => void;
 }) {
-  if (rows.length === 0) {
-    return (
-      <p className="py-10 text-center text-sm text-muted-foreground">
-        表格无数据
-      </p>
-    );
-  }
-  const [header, ...body] = rows;
-  const colCount = Math.max(...rows.map((r) => r.length));
+  const file = files[index];
+  const category = getFileCategory(file.name, file.type);
+  const state = useFilePreview(file, 0);
+  const payload = state.status === 'ready' ? state.payload : null;
+  const [fullscreen, setFullscreen] = useState(false);
+  const [zoom, setZoom] = useState<number | 'fit'>('fit');
+  const [page, setPage] = useState(1);
+  const [sheetIndex, setSheetIndex] = useState(0);
+  const [layout, setLayout] = useState<PreviewLayout | null>(null);
+  const [renderError, setRenderError] = useState<string | null>(null);
+  const [availableWidth, setAvailableWidth] = useState(700);
+  const ready = useCallback(
+    (next: PreviewLayout) =>
+      setLayout((previous) =>
+        previous &&
+        previous.width === next.width &&
+        previous.height === next.height &&
+        previous.count === next.count &&
+        previous.mode === next.mode
+          ? previous
+          : next,
+      ),
+    [],
+  );
+  const failed = useCallback(
+    () => setRenderError('文件无法解析，可能已损坏，请下载原件查看'),
+    [],
+  );
+
+  const scale =
+    zoom === 'fit'
+      ? Math.min(
+          2,
+          Math.max(0.05, (availableWidth - 2) / (layout?.width ?? availableWidth)),
+        )
+      : zoom / 100;
+  const canZoom =
+    ['word', 'pdf', 'image'].includes(category) && Boolean(layout) && !renderError;
+  const zoomBy = (delta: number) =>
+    setZoom(Math.min(200, Math.max(25, Math.round((scale * 100) / 25) * 25 + delta)));
+  const count = layout?.count ?? 0;
+  const paged = (category === 'pdf' || layout?.mode === 'segments') && count > 0;
+  const isPdf = category === 'pdf';
+  const sheet =
+    payload?.kind === 'csv'
+      ? payload.sheet
+      : payload?.kind === 'excel'
+        ? payload.sheets[sheetIndex]
+        : undefined;
+  const error =
+    state.status === 'error' || state.status === 'unsupported'
+      ? state.message
+      : renderError;
 
   return (
-    <div className="space-y-2">
-      <div className="overflow-auto rounded-md border bg-background">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              {Array.from({ length: colCount }).map((_, ci) => (
-                <TableHead key={ci} className="whitespace-nowrap text-xs">
-                  {header[ci] || `列 ${ci + 1}`}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {body.map((row, ri) => (
-              <TableRow key={ri}>
-                {Array.from({ length: colCount }).map((_, ci) => (
-                  <TableCell key={ci} className="whitespace-nowrap text-xs">
-                    {row[ci] ?? ''}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+    <FilePreviewWorkspace
+      name={file.name}
+      onViewportResize={setAvailableWidth}
+      fullscreen={fullscreen}
+      metadata={
+        <>
+          <span>{getFileCategoryLabel(category)}</span>
+          {typeof file.size === 'number' && <span>{formatFileSize(file.size)}</span>}
+          <span>
+            {PREVIEW_FORMATS.find((format) => format.category === category)?.mode}
+          </span>
+        </>
+      }
+      toolbar={
+        <>
+          <div className="flex flex-wrap items-center gap-1">
+            {files.length > 1 && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  aria-label="上一个附件"
+                  disabled={index === 0}
+                  onClick={() => onSelect(index - 1)}
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+                <span className="px-1 text-xs tabular-nums text-muted-foreground">
+                  附件 {index + 1} / {files.length}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  aria-label="下一个附件"
+                  disabled={index === files.length - 1}
+                  onClick={() => onSelect(index + 1)}
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+              </>
+            )}
+            {canZoom && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  aria-label="缩小"
+                  disabled={scale <= 0.25}
+                  onClick={() => zoomBy(-25)}
+                >
+                  <ZoomOut className="size-4" />
+                </Button>
+                <span
+                  aria-label="当前缩放"
+                  className="w-12 text-center text-xs tabular-nums"
+                >
+                  {Math.round(scale * 100)}%
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  aria-label="放大"
+                  disabled={scale >= 2}
+                  onClick={() => zoomBy(25)}
+                >
+                  <ZoomIn className="size-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="适合宽度"
+                  onClick={() => setZoom('fit')}
+                >
+                  适宽
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="实际大小"
+                  onClick={() => setZoom(100)}
+                >
+                  100%
+                </Button>
+              </>
+            )}
+            {paged && (
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  aria-label={isPdf ? '上一页' : '上一分段'}
+                  disabled={page <= 1}
+                  onClick={() => setPage((value) => value - 1)}
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+                {isPdf ? (
+                  <>
+                    <Input
+                      key={page}
+                      aria-label="PDF 页码"
+                      type="number"
+                      min={1}
+                      max={count}
+                      defaultValue={page}
+                      className="h-8 w-14 text-center text-xs"
+                      onBlur={(event) => {
+                        const next = Number(event.target.value);
+                        setPage(
+                          Number.isFinite(next)
+                            ? Math.min(count, Math.max(1, Math.floor(next)))
+                            : page,
+                        );
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') event.currentTarget.blur();
+                      }}
+                    />
+                    <span className="text-xs tabular-nums">/ {count} 页</span>
+                  </>
+                ) : (
+                  <span className="text-xs tabular-nums">
+                    分段 {page} / {count}
+                  </span>
+                )}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  aria-label={isPdf ? '下一页' : '下一分段'}
+                  disabled={page >= count}
+                  onClick={() => setPage((value) => value + 1)}
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+              </div>
+            )}
+            {category === 'word' && layout?.mode === 'continuous' && (
+              <span className="px-2 text-xs text-muted-foreground">连续阅读</span>
+            )}
+            {payload?.kind === 'excel' && payload.sheets.length > 0 && (
+              <Select
+                value={String(sheetIndex)}
+                onValueChange={(value) => setSheetIndex(Number(value))}
+              >
+                <SelectTrigger aria-label="工作表" className="h-8 w-44 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {payload.sheets.map((item, sheetNumber) => (
+                    <SelectItem key={item.name} value={String(sheetNumber)}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+          <div className="ml-auto flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8"
+              aria-label={fullscreen ? '退出全屏' : '全屏预览'}
+              onClick={() => setFullscreen((value) => !value)}
+            >
+              {fullscreen ? (
+                <Minimize className="size-4" />
+              ) : (
+                <Expand className="size-4" />
+              )}
+            </Button>
+            {file.id && (
+              <Button asChild variant="outline" size="sm">
+                <a href={api.getAttachmentUrl(file.id)} target="_blank" rel="noreferrer">
+                  <Download className="size-4" />
+                  下载
+                </a>
+              </Button>
+            )}
+          </div>
+        </>
+      }
+      footer={
+        category === 'word' || sheet?.truncated ? (
+          <>
+            {category === 'word' && (
+              <span>版式阅读保留可还原的原稿样式，复杂排版以下载原件为准。</span>
+            )}
+            {sheet?.truncated && (
+              <span>
+                仅展示前 {PREVIEW_LIMITS.rows} 行、{PREVIEW_LIMITS.columns}{' '}
+                列，完整内容请下载后查看。
+              </span>
+            )}
+          </>
+        ) : undefined
+      }
+    >
+      <div className="min-h-full min-w-0">
+        {state.status === 'loading' && <LoadingPreview />}
+        {error && (
+          <div
+            role="alert"
+            className="flex min-h-40 flex-col items-center justify-center gap-3 text-center"
+          >
+            <FileWarning className="size-8 text-muted-foreground" />
+            <p className="max-w-md break-words text-sm">{error}</p>
+            {state.status !== 'unsupported' && (
+              <Button variant="outline" size="sm" onClick={onRetry}>
+                <RotateCcw className="size-4" />
+                重新加载
+              </Button>
+            )}
+          </div>
+        )}
+        {!error && payload && (
+          <Suspense fallback={<LoadingPreview />}>
+            {payload.kind === 'word' && (
+              <WordPreview
+                buffer={payload.buffer}
+                scale={scale}
+                page={page}
+                onReady={ready}
+                onError={failed}
+              />
+            )}
+            {payload.kind === 'pdf' && (
+              <PdfPreview
+                buffer={payload.buffer}
+                scale={scale}
+                page={page}
+                onReady={ready}
+                onError={failed}
+              />
+            )}
+            {payload.kind === 'image' && (
+              <div
+                className="mx-auto"
+                style={{ width: layout ? layout.width * scale : '100%' }}
+              >
+                <img
+                  alt={file.name}
+                  src={payload.url}
+                  className="block max-w-none"
+                  style={
+                    layout
+                      ? { width: layout.width * scale, height: layout.height * scale }
+                      : { maxWidth: '100%' }
+                  }
+                  onLoad={(event) =>
+                    ready({
+                      width: event.currentTarget.naturalWidth,
+                      height: event.currentTarget.naturalHeight,
+                      count: 1,
+                      mode: 'continuous',
+                    })
+                  }
+                  onError={failed}
+                />
+              </div>
+            )}
+            {payload.kind === 'text' && (
+              <pre className="mx-auto max-w-5xl whitespace-pre-wrap break-words rounded-md border bg-background p-5 font-mono text-sm leading-relaxed">
+                {payload.text || '（空文件）'}
+              </pre>
+            )}
+            {sheet && <PreviewDataGrid sheet={sheet} />}
+            {payload.kind === 'excel' && !payload.sheets.length && (
+              <p className="py-12 text-center text-sm text-muted-foreground">
+                工作簿为空
+              </p>
+            )}
+          </Suspense>
+        )}
       </div>
-      {truncated && (
-        <p className="text-xs text-muted-foreground">
-          仅展示前 {MAX_TABLE_ROWS} 行数据，完整内容请下载后查看。
-        </p>
-      )}
-    </div>
+    </FilePreviewWorkspace>
   );
 }

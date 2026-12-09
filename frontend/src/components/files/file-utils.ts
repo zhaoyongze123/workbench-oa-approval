@@ -1,3 +1,5 @@
+import { PREVIEW_FORMATS } from './preview-contract';
+
 export interface AttachmentMeta {
   id?: string;
   name: string;
@@ -5,14 +7,7 @@ export interface AttachmentMeta {
   type?: string;
 }
 
-export type FileCategory =
-  | 'image'
-  | 'pdf'
-  | 'word'
-  | 'excel'
-  | 'csv'
-  | 'text'
-  | 'other';
+export type FileCategory = 'image' | 'pdf' | 'word' | 'excel' | 'csv' | 'text' | 'other';
 
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
@@ -29,33 +24,16 @@ export function getFileExtension(name: string): string {
 
 export function getFileCategory(name: string, mimeType = ''): FileCategory {
   const ext = getFileExtension(name);
+  const declared = PREVIEW_FORMATS.find((format) =>
+    (format.extensions as readonly string[]).includes(ext),
+  );
+  if (declared) return declared.category;
   const mime = mimeType.toLowerCase();
-
-  if (
-    ['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext) ||
-    mime.startsWith('image/')
-  ) {
+  if (['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mime))
     return 'image';
-  }
-  if (ext === '.pdf' || mime === 'application/pdf') {
-    return 'pdf';
-  }
-  if (ext === '.docx') {
-    return 'word';
-  }
-  if (ext === '.xlsx' || ext === '.xls') {
-    return 'excel';
-  }
-  if (ext === '.csv' || mime === 'text/csv') {
-    return 'csv';
-  }
-  if (
-    ['.txt', '.md', '.json', '.log'].includes(ext) ||
-    mime.startsWith('text/') ||
-    mime === 'application/json'
-  ) {
-    return 'text';
-  }
+  if (mime === 'application/pdf') return 'pdf';
+  if (mime === 'text/csv') return 'csv';
+  if (mime.startsWith('text/') || mime === 'application/json') return 'text';
   return 'other';
 }
 
@@ -83,42 +61,57 @@ export function getFileCategoryLabel(category: FileCategory): string {
 }
 
 export function parseCsvRows(raw: string): string[][] {
+  return parseCsvPreview(raw).rows;
+}
+
+/** 引号状态与原解析语义共用；超出范围的列不构建字符串，达到行数后不再扫描后续数据。 */
+export function parseCsvPreview(
+  raw: string,
+  maxRows = Infinity,
+  maxColumns = Infinity,
+): { rows: string[][]; truncated: boolean } {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
   let inQuotes = false;
-
-  for (let i = 0; i < raw.length; i += 1) {
-    const ch = raw[i];
+  let column = 0;
+  let rowStarted = false;
+  let truncated = false;
+  const append = (character: string) => {
+    if (column < maxColumns) cell += character;
+  };
+  const endCell = () => {
+    if (column < maxColumns) row.push(cell);
+    else truncated = true;
+    column += 1;
+    cell = '';
+  };
+  for (let index = 0; index < raw.length; index += 1) {
+    const character = raw[index];
+    rowStarted = true;
     if (inQuotes) {
-      if (ch === '"' && raw[i + 1] === '"') {
-        cell += '"';
-        i += 1;
-      } else if (ch === '"') {
-        inQuotes = false;
-      } else {
-        cell += ch;
-      }
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ',') {
-      row.push(cell);
-      cell = '';
-    } else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && raw[i + 1] === '\n') {
-        i += 1;
-      }
-      row.push(cell);
+      if (character === '"' && raw[index + 1] === '"') {
+        append('"');
+        index += 1;
+      } else if (character === '"') inQuotes = false;
+      else append(character);
+    } else if (character === '"') inQuotes = true;
+    else if (character === ',') endCell();
+    else if (character === '\n' || character === '\r') {
+      if (character === '\r' && raw[index + 1] === '\n') index += 1;
+      endCell();
       rows.push(row);
+      if (rows.length >= maxRows)
+        return { rows, truncated: truncated || index + 1 < raw.length };
       row = [];
       cell = '';
-    } else {
-      cell += ch;
-    }
+      column = 0;
+      rowStarted = false;
+    } else append(character);
   }
-  if (cell.length > 0 || row.length > 0) {
-    row.push(cell);
+  if (rowStarted) {
+    endCell();
     rows.push(row);
   }
-  return rows;
+  return { rows, truncated };
 }

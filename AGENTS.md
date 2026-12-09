@@ -46,7 +46,21 @@ Run before pushing or opening a PR:
 - Frontend: `cd frontend && npm run lint:code && npm run lint:design && npm run typecheck && npm run build && npm run build-storybook`
 - E2E & Package: `npx playwright test` and `npm run app:zip`
 
-## 6. Truthfulness & Delivery Rules
+## 6. Domain Pattern Delivery Loop
+For changes to a complex business UI domain, follow the existing L3–L6 design contracts and the applicable pattern in `docs/design-system/domain-patterns/README.md`. Domain Patterns are a vertical refinement of the existing six-layer system, not an additional governance layer or a second progress tracker.
+
+Before implementation, complete this sequence in the Issue/PR design record:
+1. Research representative mature products and real user tasks; identify roles, business rules, and failure costs.
+2. Define supported capabilities and explicit limits, including each format, state, permission, and edge boundary that applies.
+3. Specify interaction and recovery behavior using L5, page/container choice using L4, product outcomes using L6, and shared component responsibilities using L3.
+4. Run a small PoC against representative real or authorized samples before committing to a technical approach; synthetic fixtures alone do not prove real-sample behavior.
+5. Record the technical choice and component/API contract, including ownership and downstream consumers.
+6. Implement the contract, then map every claimed capability and boundary to a sample, automated check and result, browser screenshot/video, and known limitation.
+7. Obtain an independent review of the implementation and evidence. A base primitive or generic L3 component Storybook story does not prove a composed domain workflow is mature.
+
+The Issue is the source of truth for the requested outcome and acceptance criteria. The PR is the source of truth for implementation and evidence. Do not create a separate progress table. Missing evidence must remain explicitly unverified and must not be reported as complete.
+
+## 7. Truthfulness & Delivery Rules
 - **Issue-first & PR-driven**: Every non-trivial change links a GitHub Issue (`Closes #<id>`) and uses `.github/PULL_REQUEST_TEMPLATE.md`.
 - **CI green != business acceptance**: Never equate local `OA_DEV_AUTH=true` simulation, `docker compose config`, or `app:zip` packaging with real Docker container runtime or live Workbench staging verification.
 - **SQLite Backup Redline**: Before production upgrades/migrations, back up SQLite consistently (e.g., `sqlite3.backup` / `.backup`), never copy live `-wal`/`-shm` files blindly.

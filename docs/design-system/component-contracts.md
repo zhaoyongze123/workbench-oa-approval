@@ -67,3 +67,5 @@ Before writing any modal, drawer, picker, empty state, or 403 screen in a page, 
 - `ApprovalDecisionBar`：受控审批意见、忙碌/错误状态及主次动作插槽；调用方决定权限、确认流程及提交。组件不含审批业务规则。
 
 阅读详情中，业务标题、正文和文件名允许换行，作为通用 `truncate` 规范的显式例外；使用 `min-w-0` 与独立动作区域保证不溢出。
+
+L3 组件复用只证明组件层契约得到复用；复杂业务组合仍需按[领域模式契约](domain-patterns/README.md)验证真实样本、状态组合和下游闭环。基础组件或单个 Storybook story 不能替代复合流程验收。

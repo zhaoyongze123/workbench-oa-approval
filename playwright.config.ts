@@ -12,7 +12,10 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     viewport: { width: 1280, height: 800 },
+    trace: 'retain-on-failure',
+    video: 'retain-on-failure',
   },
+  // 独立 E2E 目录随测试库一起重建，不能与本地演示 /tmp/oa-uploads 共用或互相清理。
   webServer: {
     command: 'node scripts/start-e2e.mjs',
     url: `http://127.0.0.1:${port}/api/health/ready`,

@@ -1,0 +1,14 @@
+.word-preview-frame {
+  display: block;
+  margin-inline: auto;
+  flex: none;
+  border: 0;
+  background: transparent;
+}
+
+.pdf-preview-canvas {
+  display: block;
+  margin-inline: auto;
+  flex: none;
+  background: white;
+}

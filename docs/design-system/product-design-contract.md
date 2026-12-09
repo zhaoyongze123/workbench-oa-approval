@@ -49,3 +49,5 @@
 - 沟通评论与审批意见语义独立；不将评论自动带入审批意见，也不自动代替审批决策。
 
 本模式参考了[飞书审批成员手册](https://www.feishu.cn/hc/zh-CN/articles/102254611657-飞书审批成员手册)中的侧栏详情与沟通操作、[钉钉审批能力契约](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/blob/main/skills/mono/references/products/oa.md)中审批内容/真实记录/预测流程/附件预览下载的职责划分，并以现有 shadcn Sheet/Dialog 保持视觉和交互一致。借鉴任务顺序、渐进披露和可追溯性，保留本平台自身的黑白灰视觉体系。
+
+复杂业务 UI 的真实任务、能力边界和产品结果验收按[领域模式契约](domain-patterns/README.md)细化；缺少对应样本及浏览器证据时，不得宣称业务能力已验收。

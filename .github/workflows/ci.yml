@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main, 'feat/**']
 
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
   source-checks:
     uses: ./.github/workflows/source-checks.yml

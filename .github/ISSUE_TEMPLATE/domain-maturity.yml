@@ -1,0 +1,76 @@
+name: 复杂 UI 领域专项
+description: 为复杂业务 UI 明确能力、样本和可验证的验收条件
+title: '[领域专项] '
+labels:
+  - 'product-maturity'
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issue 记录目标与验收标准；实现证据由 PR 按能力逐项记录。请选择七类领域之一，并按设计闭环推进。缺少真实样本的能力不能标记为已验收。
+  - type: dropdown
+    id: domain
+    attributes:
+      label: 领域模式
+      options:
+        - 数据表格与列表（含审批工作台）
+        - 审批详情与协作
+        - 文件上传
+        - 文件预览
+        - 系统设置与管理配置
+        - 表单设计器与运行时表单
+        - 流程设计器与运行时流程
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 用户目标与业务闭环
+      description: 谁在什么业务场景完成什么任务？下游状态或实际效果是什么？
+      placeholder: 说明角色、任务、业务结果和失败影响。
+    validations:
+      required: true
+  - type: textarea
+    id: research
+    attributes:
+      label: 调研与现状
+      description: 代表性成熟产品、真实任务、当前能力和差距。
+    validations:
+      required: true
+  - type: textarea
+    id: capabilities
+    attributes:
+      label: 能力与边界
+      description: 按能力、格式、状态、权限、边界列出支持/不支持范围。
+    validations:
+      required: true
+  - type: textarea
+    id: interactions
+    attributes:
+      label: 交互和恢复契约
+      description: 主路径、异常、恢复、空/加载/失败状态、未保存保护及角色差异，并引用适用的 L3–L6 规则。
+    validations:
+      required: true
+  - type: textarea
+    id: samples
+    attributes:
+      label: 真实样本与 PoC
+      description: 列出获准真实样本、来源/代表性、关键假设及 PoC 结果。若暂缺，写明阻塞和不可宣称的能力。
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收条件
+      description: |
+        按能力/格式/边界拆分。说明对应测试与预期结果、浏览器场景及截图/录屏要求、角色/视口、限制和独立 Review 标准。
+        对照 `docs/design-system/domain-patterns/README.md` 的本领域最低样本，不用“功能正常”或“E2E 全通过”代替逐项验收。
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: 依赖与约束
+      description: 关联 Issue/PR、数据/API 约束和需要独立 Review 的人员或角色。
+    validations:
+      required: false
