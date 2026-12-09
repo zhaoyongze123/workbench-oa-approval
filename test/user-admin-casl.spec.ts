@@ -92,12 +92,42 @@ describe('B1: User Management, User Groups, Bootstrap Protection & CASL', () => 
       // 2. Revoke bootstrap admin -> Workbench sync / login MUST NOT re-grant admin
       userAdmin.updateUserRole(superAdmin.id, bootAdmin.id, 'member');
       await users.applyWorkbenchUpdate('wb_boot_admin', {
-        version: 5,
+        active: true,
+        version: '5',
         profile: { displayName: '初始管理员改名', email: 'boot@test.local' },
       });
       const afterSync = users.ensureByWorkbenchId('wb_boot_admin');
       expect(afterSync.role).toBe('member');
       expect(afterSync.roleSource).toBe('manual');
+
+      const syncTarget = users.upsertLocalUser({
+        id: 'u_sync_target',
+        workbenchUserId: 'wb_sync_target',
+        displayName: '原始姓名',
+      });
+      const largeVersion = '90071992547409931234567890';
+      await users.applyWorkbenchUpdate('wb_sync_target', {
+        active: false,
+        version: largeVersion,
+        profile: { displayName: '同步姓名', email: 'sync@example.com' },
+      });
+      userAdmin.updateUserStatus(superAdmin.id, syncTarget.id, false);
+      await users.applyWorkbenchUpdate('wb_sync_target', {
+        active: true,
+        version: '90071992547409931234567891',
+      });
+      const syncedUser = users.getByWorkbenchId('wb_sync_target')!;
+      expect(syncedUser.workbenchSyncVersion).toBe('90071992547409931234567891');
+      expect(syncedUser.platformActive).toBe(1);
+      expect(syncedUser.isActive).toBe(0);
+      expect(syncedUser.displayName).toBe('同步姓名');
+      await users.applyWorkbenchUpdate('wb_sync_target', {
+        active: true,
+        version: '90071992547409931234567890',
+      });
+      expect(users.getByWorkbenchId('wb_sync_target')?.workbenchSyncVersion).toBe(
+        '90071992547409931234567891',
+      );
 
       // 3. Self-demote & last-admin protection
       expect(() =>
@@ -188,7 +218,7 @@ describe('B1: User Management, User Groups, Bootstrap Protection & CASL', () => 
       // List users returns grouped pendingTaskCount & summary
       const listRes = userAdmin.listUsers({ search: '员工' });
       expect(listRes.items.length).toBe(1);
-      expect(listRes.summary.total).toBe(4);
+      expect(listRes.summary.total).toBe(5);
     } finally {
       if (prevBootstrap === undefined) {
         delete process.env.OA_BOOTSTRAP_ADMIN_WORKBENCH_IDS;

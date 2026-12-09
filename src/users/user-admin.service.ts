@@ -141,6 +141,7 @@ export class UserAdminService {
         role: u.role,
         roleSource: u.roleSource,
         isActive: u.isActive === 1,
+        platformActive: u.platformActive === 1,
         lastSyncedAt: u.lastSyncedAt,
         updatedAt: u.updatedAt,
         pendingTaskCount: pendingCounts.get(u.id) ?? 0,
@@ -245,6 +246,7 @@ export class UserAdminService {
         role: user.role,
         roleSource: user.roleSource,
         isActive: user.isActive === 1,
+        platformActive: user.platformActive === 1,
         lastSyncedAt: user.lastSyncedAt,
         updatedAt: user.updatedAt,
       },
@@ -495,27 +497,6 @@ export class UserAdminService {
       }
     }
     return { updatedCount: uniqueIds.length };
-  }
-
-  syncDirectoryTimestamp(actorId: string) {
-    const now = new Date().toISOString();
-    this.dbCtx.db
-      .update(users)
-      .set({ lastSyncedAt: now })
-      .run();
-    const total = this.dbCtx.db
-      .select({ count: sql<number>`count(*)` })
-      .from(users)
-      .get();
-    this.writeAudit(
-      actorId,
-      'system',
-      'user_sync',
-      'sync_users',
-      {},
-      { syncedAt: now, total: Number(total?.count ?? 0) },
-    );
-    return { syncedAt: now, totalUsers: Number(total?.count ?? 0) };
   }
 
   listUserGroups() {

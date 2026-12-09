@@ -257,6 +257,7 @@ export interface AdminUserItem {
   role: 'admin' | 'member';
   roleSource: string;
   isActive: boolean;
+  platformActive: boolean;
   lastSyncedAt: string | null;
   updatedAt: string;
   pendingTaskCount: number;

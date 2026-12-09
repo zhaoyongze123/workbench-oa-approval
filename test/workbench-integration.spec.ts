@@ -148,12 +148,22 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     // Contract & manifest consistency
     const contract = buildOaOpenApiContract(registry);
     const manifest = validateManifest();
-    expect(Object.keys(contract.paths)).toHaveLength(7);
+    expect(Object.keys(contract.paths)).toHaveLength(8);
     expect(manifest.actions).toHaveLength(8);
     expect(contract['x-workbench-scopes'].map((s) => s.code).sort()).toEqual([
       'oa:read',
       'oa:write',
+      'users.sync',
     ]);
+    expect(registry.getManifest().apis).toContainEqual(
+      expect.objectContaining({
+        id: 'users.sync',
+        method: 'PUT',
+        path: '/integration/users/{workbenchUserId}',
+        scopes: ['users.sync'],
+        identities: ['application'],
+      }),
+    );
 
     const admin = userSvc.upsertLocalUser({
       id: 'u_admin',
@@ -202,6 +212,12 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
       })
       .expect(204);
 
+    await request(server)
+      .put('/integration/users/1001')
+      .set('x-workbench-gateway-actor', syncToken)
+      .send({ active: true, version: {} })
+      .expect(400);
+
     // 401 & 403
     await request(server).get('/api/approvals').expect(401);
     await request(server)
@@ -214,6 +230,25 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
 
     // Zod 400 mapping on invalid body
     const empJwt = signBrowserToken('1001', '李四');
+    const session = await request(server)
+      .get('/api/me/session')
+      .set('x-workbench-user-assertion', empJwt)
+      .set('x-workbench-user-id', '1001')
+      .set('x-workbench-identity-mode', 'user')
+      .expect(200);
+    expect(session.body.user.workbenchUserId).toBe('1001');
+    expect(session.body.user.email).toBe('lisi@example.com');
+    expect(session.body.user.managerDisplayName).toBeNull();
+    expect(session.body.user.userGroupNames).toEqual([]);
+    expect(session.body.devMode).toBe(false);
+    expect(session.body.logoutUrl).toBe('/_wb/logout');
+
+    await request(server)
+      .post('/api/admin/users/sync')
+      .set('x-workbench-user-assertion', signBrowserToken('1000', '管理员'))
+      .set('x-workbench-user-id', '1000')
+      .set('x-workbench-identity-mode', 'user')
+      .expect(501);
     const badRes = await request(server)
       .post('/api/approvals')
       .set('x-workbench-user-assertion', empJwt)
@@ -265,6 +300,18 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
       .expect(201);
     expect(decideRes.body.instance.status).toBe('approved');
     expect(decideRes.body.comments).toHaveLength(1);
+
+    await request(server)
+      .put('/integration/users/1001')
+      .set('x-workbench-gateway-actor', syncToken)
+      .send({ active: false, version: '4' })
+      .expect(204);
+    await request(server)
+      .get('/api/approvals')
+      .set('x-workbench-user-assertion', empJwt)
+      .set('x-workbench-user-id', '1001')
+      .set('x-workbench-identity-mode', 'user')
+      .expect(403);
 
     await app.close();
     dbCtx.sqlite.close();

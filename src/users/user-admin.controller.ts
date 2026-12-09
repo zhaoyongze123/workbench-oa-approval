@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  NotImplementedException,
   Query,
   Req,
   UseGuards,
@@ -154,7 +155,7 @@ export class UserAdminController {
   @Post('admin/users/sync')
   syncUsers(@Req() req: MemberRequest) {
     this.assertAdminUsers(req);
-    return this.userAdmin.syncDirectoryTimestamp(req.member.localUserId);
+    throw new NotImplementedException('Workbench 尚未提供用户目录主动拉取接口');
   }
 
   @Get('user-groups')

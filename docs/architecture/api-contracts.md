@@ -23,7 +23,8 @@
 - **Approvals**: `GET /api/approvals`, `POST /api/approvals`, `GET /api/approvals/:id`, `POST /api/approvals/:id/decide`, `POST /api/approvals/:id/transfer`, `POST /api/approvals/:id/withdraw`.
 - **Templates (Admin)**: `GET /api/admin/templates`, `POST /api/admin/templates`, `PATCH /api/admin/templates/:id`, `POST /api/admin/templates/:id/publish`, `GET /api/admin/templates/:id/versions`.
 - **Notifications**: `GET /api/notifications`, `POST /api/notifications/:id/read`.
-- **Users & Auth**: `GET /api/me`, `GET /api/users`, plus Workbench User Sync webhook (`UserSyncController`).
+- **Users & Auth**: `GET /api/me`, `GET /api/me/session` (非秘密的当前用户资料、`devMode` 与 SDK 同源 `logoutUrl`), `GET /api/users`, plus Workbench User Sync webhook (`UserSyncController`).
+- Workbench `users.sync` is a platform-to-application callback declared in the SDK registry; it is not one of the eight member-facing OA Skill actions.
 
 ## 4. API Invariants
 1. **No Internal BPMN Leakage**: `bpmnStateJson` MUST NEVER appear in any Web or Agent response DTO.

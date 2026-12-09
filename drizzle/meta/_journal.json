@@ -50,6 +50,13 @@
       "when": 1796788957667,
       "tag": "0006_rapid_madripoor",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796797825927,
+      "tag": "0007_eager_shriek",
+      "breakpoints": true
     }
   ]
 }

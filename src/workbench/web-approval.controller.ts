@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { z } from 'zod';
+import { WorkbenchClient } from '@basilos-ai/workbench-sdk';
 import { AbilityFactory } from '../authz/ability.factory.js';
 import { ApprovalService } from '../approval/approval.service.js';
 import { TemplateService } from '../approval/template.service.js';
@@ -106,12 +107,22 @@ export class WebApprovalController {
     private readonly approvals: ApprovalService,
     private readonly templates: TemplateService,
     private readonly users: UserService,
+    private readonly workbench: WorkbenchClient,
     private readonly abilities: AbilityFactory,
   ) {}
 
   @Get('me')
   me(@Req() req: MemberRequest) {
     return { user: req.member };
+  }
+
+  @Get('me/session')
+  meSession(@Req() req: MemberRequest) {
+    return {
+      user: this.users.getSessionProfile(req.member.localUserId),
+      devMode: req.member.devAuthEnabled,
+      logoutUrl: this.workbench.logout(),
+    };
   }
 
   @Get('me/abilities')
