@@ -114,6 +114,7 @@ test.describe('Track-4: Attachment & File Management E2E', () => {
     // Next attachment -> Image preview + zoom
     await page.getByRole('button', { name: '下一个附件' }).click();
     await expect(page.getByRole('img', { name: 'receipt.png' })).toBeVisible();
+    await page.getByRole('button', { name: '实际大小' }).click();
     await page.getByRole('button', { name: '放大' }).click();
     await expect(page.getByText('125%')).toBeVisible();
     await page.screenshot({

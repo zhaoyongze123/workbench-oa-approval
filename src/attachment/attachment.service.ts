@@ -32,6 +32,7 @@ const ALLOWED_EXTENSIONS = new Set([
   '.webp',
   '.gif',
   '.txt',
+  '.log',
   '.csv',
   '.md',
   '.json',

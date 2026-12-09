@@ -29,3 +29,4 @@ When visual, interaction, or product questions arise, resolve in this exact orde
   - Layout anti-patterns (`h-[calc(100vh-...)]`, `min-h-[640px]`)
 - `frontend/.storybook/` provides isolated Storybook stories and `npm run build-storybook` verification for all L3 composite components.
 - `docs/design-system/product-maturity-engineering.md` defines **Product Maturity Engineering** (module-level maturity matrix, 7-dimension product review criteria, and PME-1 → PME-4 roadmap).
+- `docs/design-system/domain-patterns/README.md` refines the existing L3–L6 contracts for seven complex UI domains with minimum sample and acceptance evidence. It is not a new governance layer or a second progress ledger.

@@ -16,3 +16,6 @@ test-results/
 playwright-report/
 data/
 storybook-static/
+
+# PDF.js 同源字体、字符映射与解码资源，由构建脚本生成
+frontend/public/pdfjs/

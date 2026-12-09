@@ -31,3 +31,5 @@
 | **PME-2** | **P0** | Workflow Studio (`WorkflowStudio` / `NodeConfigDrawer`) | 清理旧硬编码角色策略、选人切换 `MemberGroupPicker`、条件分支复用 L3 `ConditionRuleBuilder`、空审批人兜底策略与退回指定节点 |
 | **PME-3** | **P1** | 模板管理、表单设计细节与系统设置闭环 (`TemplatesListPage` / `TemplateStudioPage` / `SettingsAdminPage`) | 模板启用/停用上下架、克隆复制、历史版本快照与恢复草稿；删除被引用字段影响提示、日期默认当天；`SettingsAdminPage` 全配置项后端真实生效闭环审计 |
 | **PME-4** | **P2** | 站内信 (`NotificationsPage`) + 统计分析 (`AnalyticsPage`) | 站内信类型筛选、分页与侧栏角标即时同步；统计分析自定义时间区间、审批人效率排行与受控导出 |
+
+复杂 UI 的能力定义、代表样本和逐项证据要求见 [`domain-patterns/README.md`](domain-patterns/README.md)。该文档是 PME 与现有 L3–L6 设计契约的纵向落地说明，不另设治理层级，也不重复维护进度状态。PME 表中的目标或既有测试不能单独证明真实样本已验收；缺少样本和浏览器证据的能力必须保留为未验证。
