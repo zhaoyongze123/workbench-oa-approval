@@ -8,7 +8,7 @@ RUN npm run build
 FROM node:22-bookworm-slim AS backend-build
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
-COPY package.json package-lock.json basilos-ai-workbench-sdk-0.1.0-beta.7.tgz ./
+COPY package.json package-lock.json basilos-ai-workbench-sdk-0.1.0-beta.9.tgz ./
 RUN npm ci --no-audit --no-fund
 COPY tsconfig.json ./
 COPY src ./src

@@ -1,0 +1,45 @@
+# OA Agent 契约、发布与联调
+
+本专项仅消费官方 SDK 的 `Actor`、`ExposeApi`、`publishContract`、`publishSkill`；没有自建 OAuth Server、Token 签发或网关鉴权。官方依据固定为 SDK main `62cbf914011a47603ffffb77f87ea30605fb5ec3`，Node SDK beta.9 的 `INTEGRATION.md`、`CONTRACT.md` 与 `examples/fieldnotes/scripts/note-contract.mjs`。
+
+## 现有 Action 审计
+
+全部业务 Action 只接受 `user_delegated`，用户与 Web 以同一 Workbench ID 映射至本地用户、共用业务服务与对象 ACL。应用身份只能用于 `users.sync` 等明确允许的基础集成能力，不能办理成员审批。
+
+| Action | Scope | 参数与权限 | 重复与异常处理 |
+| --- | --- | --- | --- |
+| oa.template.list | oa:read | 仅当前成员可发起的已发布模板 | 查询可重试 |
+| oa.approval.list | oa:read | all/initiated/todo/done/cc、status/search/limit/offset；服务端过滤可见性 | 查询可重试 |
+| oa.approval.get | oa:read | 真实实例 ID、实例 ACL、隐藏字段屏蔽 | 404/403 不当作空单据 |
+| oa.approval.create | oa:write | templateId/formData/selectedApprovers；模板发起规则与服务端表单校验 | 同成员同幂等键同载荷复用，载荷含自选审批人；不同载荷409；头/正文键冲突400 |
+| oa.approval.decide | oa:write | taskId/decision/comment/formDataPatch；当前待办人、字段及节点权限 | 已处理任务拒绝；不盲目重复写入 |
+| oa.approval.transfer | oa:write | taskId/targetUserId/comment；当前待办与节点转交权限 | 先重新读详情确认结果，不自动重试 |
+| oa.approval.withdraw | oa:write | id；发起人及可撤回状态/设置 | 已结束或不允许撤回拒绝 |
+| oa.approval.comment | oa:write | id/content；实例可见性与节点评论权限 | 无通用写入幂等键，未知结果须先读详情核对，不自动重试 |
+
+`src/workbench/action-schemas.ts` 是运行时参数事实源；OpenAPI 通过成熟的 Zod → JSON Schema 转换生成相同参数约束。`WorkbenchRegistry` 从实际路由装饰器提供路径、方法、Scope 和身份元数据。响应声明核心对象及集合，不将未知扩展字段当成完整静态模型。`validateContractManifest()` 校验业务 Action 数量、ID/路径/方法/Scope/参数及 Skill 引用。`users.sync` 是平台基础回调，不放进用户操作 Skill 的八项业务 Action。
+
+## 预览与发布
+
+```sh
+npm run build
+node scripts/export-contract.mjs --output /tmp/oa-contract.json --version oa.approval.v2
+# 显式发布需要真实环境配置和授权；以下仅为操作说明，本专项没有对真实平台执行。
+node scripts/export-contract.mjs --publish --version oa.approval.v2 --state ./data/workbench-contract-release.json
+# 回退内容须在历史文档中显式更新 info.version，并以新的 --version 发布；不能隐式重放旧版本。
+node scripts/export-contract.mjs --publish --skill --version 1.1.0 --state ./data/workbench-skill-release.json
+```
+
+预览只初始化内存业务容器，不联系 Workbench，也不打开演示库。发布使用统一校验后的服务端配置，凭证绝不进入契约、Skill、前端或发布记录。Skill 发布额外依赖目标 Workbench 部署支持该接口及授予本应用 `skills.publish`；合同发布也必须确认部署的 contracts 能力。命令行具备能力不代表目标部署已支持。
+
+发布记录绑定目标 URL、Application ID、Audience、Client ID 与发布类型。首次 Revision 为 null；后续使用上次已确认的 Revision。写前落盘 pending，网络失败/响应丢失后保留同一版本、原文档、原 Revision，禁止换内容覆盖未知结果。重试沿用完全相同的参数；成功后记录新 Revision 与历史，同版本不同内容拒绝。CLI 默认拒绝重新发布已离开 current 的历史版本，防止幂等历史回执被误作新的当前 Revision。回退内容可采用新发布版本；官方支持的原版本回滚需在目标部署核实真实 Revision 语义后由授权负责人执行，本工具不假称自动回滚已验证。
+
+本机文件锁用于同一发布记录的进程互斥。**发布工作站或单实例发布任务必须共用同一个持久化状态文件；多节点不能各用一份文件并发发布。** 如进程崩溃留下锁，只能在确认没有运行中的发布进程后人工删除 `.lock`；不要删除 pending 或重置 Revision 来绕过冲突。平台409冲突应核对当前版本和 Revision，再由授权负责人处理，工具不猜测或自动覆盖。
+
+## 验收分类
+
+- 本地：SDK 验签协议测试覆盖过期、Issuer/Audience 错误、Scope 未授权、身份模式不允许、Action/HTTP 方法错配、浏览器声明用户不一致；Web/Agent 同身份幂等与跨用户对象权限；发布记录未知结果/重试/冲突/互斥。测试内生成的密钥及 HTTP fixture **仅为协议测试**。
+- 真实平台待联调：托管 SSO 的真实 Cookie/网关注入、OAuth 授权与实际 Scope 撤权、目标部署发现/JWKS、真实 Agent 调用、contracts/skills 发布/Revision 冲突/回滚、平台退出及宿主主题。
+- 未建设：没有 OA 实际出站业务需求，不接入 Studio、Chat，不申请无用的出站 Scope。没有提供真实平台环境或凭证时，不运行真实发布，不宣称集成成功。
+
+旧版本带自选审批人的幂等记录未包含该选人载荷哈希；新版本对此采用更完整的载荷哈希。这类旧请求重试可能返回409，需核对原单据后使用新的幂等键，不能直接重复提交。

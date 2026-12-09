@@ -33,6 +33,8 @@ import { HealthController } from './workbench/health.controller.js';
 import { UserService } from './workbench/user.service.js';
 import { UserSyncController } from './workbench/user-sync.controller.js';
 import { WebApprovalController } from './workbench/web-approval.controller.js';
+import { UserPreferencesController } from './users/user-preferences.controller.js';
+import { UserPreferencesService } from './users/user-preferences.service.js';
 
 export interface AppConfig {
   workbench: WorkbenchOptions;
@@ -55,6 +57,7 @@ export class AppModule {
           scopeNames: {
             'oa:read': '读取审批模板、审批单与待办任务',
             'oa:write': '发起、审批、转交、撤回与评论审批单',
+            'users.sync': '同步成员资料',
           },
         }),
       ],
@@ -68,6 +71,7 @@ export class AppModule {
         SettingsPublicController,
         ApprovalActionsController,
         UserSyncController,
+        UserPreferencesController,
       ],
       providers: [
         { provide: APP_FILTER, useClass: ZodExceptionFilter },
@@ -86,6 +90,7 @@ export class AppModule {
         TemplateService,
         ApprovalService,
         UserService,
+        UserPreferencesService,
         BrowserIdentityGuard,
       ],
       exports: [

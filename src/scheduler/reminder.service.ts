@@ -3,7 +3,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { and, eq, isNotNull, lte } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
-import { approvalTasks, notifications } from '../db/schema.js';
+import { approvalTasks, notifications, userPreferences } from '../db/schema.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 
@@ -49,6 +49,19 @@ export class ReminderService {
 
     const tx = this.dbCtx.sqlite.transaction(() => {
       for (const task of overdueTasks) {
+        const personalPreferences = this.dbCtx.db
+          .select({ value: userPreferences.notificationPreferencesJson })
+          .from(userPreferences)
+          .where(eq(userPreferences.userId, task.assigneeId))
+          .get();
+        if (personalPreferences) {
+          try {
+            const value = JSON.parse(personalPreferences.value) as { reminder?: boolean };
+            if (value.reminder === false) continue;
+          } catch {
+            // Malformed personal preferences retain the default enabled behavior.
+          }
+        }
         if (task.remindedAt) {
           const lastMs = new Date(task.remindedAt).getTime();
           if (nowMs - lastMs < cooldownMs) {

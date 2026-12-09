@@ -73,25 +73,20 @@ jobs:
           npm run lint:design
           npm run typecheck
           npm run build
-      - name: Build Storybook
-        working-directory: frontend
-        run: npm run build-storybook
-      - name: Install Chinese fonts for visual review
+          npm run build-storybook
+      - name: Install Playwright & run E2E
         run: |
           sudo apt-get update
           sudo apt-get install -y fonts-noto-cjk
-          fc-list --format='%{family}\n' 'Noto Sans CJK SC:lang=zh-cn' > "$RUNNER_TEMP/oa-cjk-fonts.txt"
-          cat "$RUNNER_TEMP/oa-cjk-fonts.txt"
-          grep -q 'Noto.*CJK' "$RUNNER_TEMP/oa-cjk-fonts.txt"
-      - name: Install Playwright & run E2E
-        run: |
+          fc-cache -f
+          fc-list --format='%{family[0]}:lang=%{lang}\n' | awk -F ':lang=' '$1 == "Noto Sans CJK SC" { n=split($2, langs, /[,| ]/); for (i=1; i<=n; i++) if (langs[i] == "zh-cn") { print "Verified font: " $1 ":lang=zh-cn"; found=1 } } END { if (!found) exit 1 }'
           npx playwright install chromium
           npx playwright test
-      - name: Upload Playwright screenshots, traces, and videos
+      - name: Upload synthetic Playwright evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-public-fixtures-${{ github.run_id }}
+          name: playwright-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             test-results/
             playwright-report/

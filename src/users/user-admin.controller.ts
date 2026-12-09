@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  NotImplementedException,
   Query,
   Req,
   UseGuards,
@@ -45,6 +46,23 @@ const updateGroupSchema = z.object({
   name: z.string().min(1).max(80).optional(),
   description: z.string().max(240).optional(),
   memberIds: z.array(z.string().min(1)).optional(),
+});
+
+const createDepartmentSchema = z.object({
+  name: z.string().min(1).max(80),
+  parentId: z.string().nullable().optional(),
+  headUserId: z.string().nullable().optional(),
+});
+
+const updateDepartmentSchema = z.object({
+  name: z.string().min(1).max(80).optional(),
+  parentId: z.string().nullable().optional(),
+  headUserId: z.string().nullable().optional(),
+});
+
+const updateUserOrgSchema = z.object({
+  managerId: z.string().nullable().optional(),
+  departmentId: z.string().nullable().optional(),
 });
 
 @Controller('api')
@@ -137,7 +155,7 @@ export class UserAdminController {
   @Post('admin/users/sync')
   syncUsers(@Req() req: MemberRequest) {
     this.assertAdminUsers(req);
-    return this.userAdmin.syncDirectoryTimestamp(req.member.localUserId);
+    throw new NotImplementedException('Workbench 尚未提供用户目录主动拉取接口');
   }
 
   @Get('user-groups')
@@ -173,5 +191,51 @@ export class UserAdminController {
   deleteGroup(@Req() req: MemberRequest, @Param('id') id: string) {
     this.assertAdminUsers(req);
     return this.userAdmin.deleteUserGroup(req.member.localUserId, id);
+  }
+
+  @Patch('admin/users/:id/org')
+  updateUserOrg(
+    @Req() req: MemberRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.assertAdminUsers(req);
+    const parsed = updateUserOrgSchema.parse(body);
+    return this.userAdmin.updateUserOrg(req.member.localUserId, id, parsed);
+  }
+
+  @Get('departments')
+  listPublicDepartments() {
+    return { departments: this.userAdmin.listDepartments() };
+  }
+
+  @Get('admin/departments')
+  listAdminDepartments(@Req() req: MemberRequest) {
+    this.assertAdminUsers(req);
+    return { departments: this.userAdmin.listDepartments() };
+  }
+
+  @Post('admin/departments')
+  createDepartment(@Req() req: MemberRequest, @Body() body: unknown) {
+    this.assertAdminUsers(req);
+    const parsed = createDepartmentSchema.parse(body);
+    return this.userAdmin.createDepartment(req.member.localUserId, parsed);
+  }
+
+  @Patch('admin/departments/:id')
+  updateDepartment(
+    @Req() req: MemberRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    this.assertAdminUsers(req);
+    const parsed = updateDepartmentSchema.parse(body);
+    return this.userAdmin.updateDepartment(req.member.localUserId, id, parsed);
+  }
+
+  @Delete('admin/departments/:id')
+  deleteDepartment(@Req() req: MemberRequest, @Param('id') id: string) {
+    this.assertAdminUsers(req);
+    return this.userAdmin.deleteDepartment(req.member.localUserId, id);
   }
 }

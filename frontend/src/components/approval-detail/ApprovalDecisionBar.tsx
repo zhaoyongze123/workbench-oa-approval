@@ -2,9 +2,12 @@ import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 
+const DEFAULT_QUICK_OPINIONS = ['同意', '已核对，同意', '请补充材料后重新提交'];
+
 interface ApprovalDecisionBarProps {
   opinion?: string;
   onOpinionChange?: (value: string) => void;
+  quickOpinions?: string[];
   busy: boolean;
   error?: string | null;
   secondaryActions: ReactNode;
@@ -15,11 +18,13 @@ interface ApprovalDecisionBarProps {
 export function ApprovalDecisionBar({
   opinion,
   onOpinionChange,
+  quickOpinions,
   busy,
   error,
   secondaryActions,
   primaryActions,
 }: ApprovalDecisionBarProps) {
+  const presets = quickOpinions ?? DEFAULT_QUICK_OPINIONS;
   return (
     <div className="space-y-3">
       {onOpinionChange && (
@@ -34,7 +39,7 @@ export function ApprovalDecisionBar({
             onChange={(event) => onOpinionChange(event.target.value)}
           />
           <div className="flex flex-wrap gap-1">
-            {['同意', '已核对，同意', '请补充材料后重新提交'].map((preset) => (
+            {presets.map((preset) => (
               <Button
                 key={preset}
                 type="button"

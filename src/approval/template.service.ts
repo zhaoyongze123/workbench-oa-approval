@@ -448,11 +448,11 @@ export class TemplateService {
 
   assertCanLaunchTemplate(userId: string, templateId: string): void {
     const user = this.dbCtx.db
-      .select({ role: users.role, isActive: users.isActive })
+      .select({ role: users.role, isActive: users.isActive, platformActive: users.platformActive })
       .from(users)
       .where(eq(users.id, userId))
       .get();
-    if (!user || user.isActive === 0) {
+    if (!user || user.isActive === 0 || user.platformActive === 0) {
       throw new ForbiddenException('当前账号无权发起审批');
     }
     const tpl = this.dbCtx.db

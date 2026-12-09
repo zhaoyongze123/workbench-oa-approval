@@ -1,5 +1,38 @@
 const DEV_USER_STORAGE_KEY = 'oa_dev_user_id';
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: 'session_expired' | 'request_failed',
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+let sessionExpired = false;
+const sessionExpiredListeners = new Set<() => void>();
+
+export function isSessionExpired(): boolean {
+  return sessionExpired;
+}
+
+export function onSessionExpired(listener: () => void): () => void {
+  sessionExpiredListeners.add(listener);
+  if (sessionExpired) listener();
+  return () => sessionExpiredListeners.delete(listener);
+}
+
+function markSessionExpired(path: string): void {
+  if (sessionExpired) return;
+  sessionExpired = true;
+  window.dispatchEvent(
+    new CustomEvent('oa:session-expired', { detail: { path } }),
+  );
+  for (const listener of sessionExpiredListeners) listener();
+}
+
 export function getDevUserId(): string {
   return window.localStorage.getItem(DEV_USER_STORAGE_KEY) || 'u_req';
 }
@@ -14,6 +47,26 @@ export interface UserProfile {
   role: string;
   displayName: string;
   devAuthEnabled: boolean;
+}
+
+export interface CurrentSessionProfile {
+  id: string;
+  workbenchUserId: string;
+  displayName: string;
+  email: string;
+  department: string;
+  managerDisplayName: string | null;
+  userGroupNames: string[];
+  role: string;
+  isActive: boolean;
+  platformActive: boolean;
+}
+
+export interface PersonalPreferences {
+  notifications: { task: boolean; result: boolean; cc: boolean; reminder: boolean };
+  commonComments: string[];
+  defaultWorkbench: 'todo' | 'all' | 'initiated';
+  favoriteTemplateIds: string[];
 }
 
 export interface DirectoryUser {
@@ -256,9 +309,13 @@ export interface AdminUserItem {
   displayName: string;
   email: string;
   department: string;
+  departmentId?: string | null;
+  managerId?: string | null;
+  managerName?: string | null;
   role: 'admin' | 'member';
   roleSource: string;
   isActive: boolean;
+  platformActive: boolean;
   lastSyncedAt: string | null;
   updatedAt: string;
   pendingTaskCount: number;
@@ -278,7 +335,7 @@ export interface AdminUsersResponse {
 }
 
 export interface AdminUserDetail {
-  user: Omit<AdminUserItem, 'department' | 'pendingTaskCount'>;
+  user: Omit<AdminUserItem, 'pendingTaskCount'>;
   stats: {
     initiatedCount: number;
     pendingTaskCount: number;
@@ -303,6 +360,17 @@ export interface AdminUserDetail {
     afterJson: string;
     createdAt: string;
   }>;
+}
+
+export interface DepartmentItem {
+  id: string;
+  name: string;
+  parentId: string | null;
+  headUserId: string | null;
+  headUserName: string | null;
+  memberCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface UserGroupItem {
@@ -464,7 +532,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const body = (await res.json().catch(() => ({}))) as {
       message?: string;
     };
-    throw new Error(body.message || `请求失败 (${res.status})`);
+    if (res.status === 401) markSessionExpired(path);
+    throw new ApiError(
+      res.status === 401
+        ? 'Workbench 会话已失效，请重新进入应用'
+        : body.message || `请求失败 (${res.status})`,
+      res.status,
+      res.status === 401 ? 'session_expired' : 'request_failed',
+    );
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -472,6 +547,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   me: () => request<{ user: UserProfile }>('/api/me'),
+  meSession: () => request<{ user: CurrentSessionProfile; devMode: boolean; logoutUrl: string }>('/api/me/session'),
+  getPersonalPreferences: () => request<{ preferences: PersonalPreferences; globalNotificationsEnabled: boolean }>('/api/me/preferences'),
+  updatePersonalPreferences: (preferences: PersonalPreferences) => request<{ preferences: PersonalPreferences }>('/api/me/preferences', {
+    method: 'PUT',
+    body: JSON.stringify(preferences),
+  }),
   meAbilities: () =>
     request<{
       role: string;
@@ -500,6 +581,43 @@ export const api = {
     request<AdminUserItem>(`/api/admin/users/${id}/role`, {
       method: 'PATCH',
       body: JSON.stringify({ role }),
+    }),
+  updateUserOrg: (
+    id: string,
+    payload: { managerId?: string | null; departmentId?: string | null },
+  ) =>
+    request<AdminUserDetail>(`/api/admin/users/${id}/org`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  listDepartments: () =>
+    request<{ departments: DepartmentItem[] }>('/api/departments'),
+  listAdminDepartments: () =>
+    request<{ departments: DepartmentItem[] }>('/api/admin/departments'),
+  createDepartment: (payload: {
+    name: string;
+    parentId?: string | null;
+    headUserId?: string | null;
+  }) =>
+    request<DepartmentItem>('/api/admin/departments', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateDepartment: (
+    id: string,
+    payload: {
+      name?: string;
+      parentId?: string | null;
+      headUserId?: string | null;
+    },
+  ) =>
+    request<DepartmentItem>(`/api/admin/departments/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteDepartment: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/departments/${id}`, {
+      method: 'DELETE',
     }),
   updateUserStatus: (
     id: string,

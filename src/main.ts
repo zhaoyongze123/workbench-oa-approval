@@ -8,21 +8,18 @@ import { AppModule } from './app.module.js';
 import { TemplateService } from './approval/template.service.js';
 import { createDatabase } from './db/database.js';
 import { seedDefaultTemplates } from './seed/seed-templates.js';
-import {
-  getBootstrapAdminWorkbenchIds,
-  UserService,
-} from './workbench/user.service.js';
+import { ensureDemoUser } from './seed/demo-users.js';
+import { UserAdminService } from './users/user-admin.service.js';
+import { getBootstrapAdminWorkbenchIds, UserService } from './workbench/user.service.js';
+import { loadWorkbenchConfig } from './workbench/config.js';
 
-const ROOT_DIR = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '..',
-);
+const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 async function seedDemoIfEmpty(
   users: UserService,
   templates: TemplateService,
 ): Promise<void> {
-  const admin = users.upsertLocalUser({
+  const admin = ensureDemoUser(users, {
     id: 'u_admin',
     workbenchUserId: '1000',
     displayName: '系统管理员',
@@ -30,16 +27,7 @@ async function seedDemoIfEmpty(
     department: '信息部',
     role: 'admin',
   });
-  const req = users.upsertLocalUser({
-    id: 'u_req',
-    workbenchUserId: '1001',
-    displayName: '李四（员工）',
-    email: 'lisi@oa.local',
-    department: '产品研发部',
-    role: 'member',
-    managerId: 'u_mgr',
-  });
-  const mgr = users.upsertLocalUser({
+  const mgr = ensureDemoUser(users, {
     id: 'u_mgr',
     workbenchUserId: '1002',
     displayName: '张伟（主管）',
@@ -47,7 +35,7 @@ async function seedDemoIfEmpty(
     department: '产品研发部',
     role: 'member',
   });
-  const fin = users.upsertLocalUser({
+  const fin = ensureDemoUser(users, {
     id: 'u_fin',
     workbenchUserId: '1003',
     displayName: '王芳（财务）',
@@ -55,14 +43,27 @@ async function seedDemoIfEmpty(
     department: '财务部',
     role: 'member',
   });
+  const req = ensureDemoUser(users, {
+    id: 'u_req',
+    workbenchUserId: '1001',
+    displayName: '李四（员工）',
+    email: 'lisi@oa.local',
+    department: '产品研发部',
+    role: 'member',
+    managerId: mgr.id,
+  });
   void req;
 
-  if (templates.listAllTemplatesForAdmin(admin.role).length === 0) {
+  if (
+    admin.role === 'admin' &&
+    templates.listAllTemplatesForAdmin(admin.role).length === 0
+  ) {
     await seedDefaultTemplates(templates, admin.role, mgr.id, fin.id);
   }
 }
 
 async function bootstrap() {
+  const workbenchConfig = loadWorkbenchConfig();
   if (process.env.NODE_ENV === 'production') {
     if (process.env.OA_DEV_AUTH === 'true' || process.env.OA_SEED_DEMO === 'true') {
       throw new Error(
@@ -76,25 +77,10 @@ async function bootstrap() {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const dbCtx = createDatabase(dbPath);
 
-  const workbenchUrl =
-    process.env.WORKBENCH_URL || 'http://127.0.0.1:3000';
-  const workbenchAudience =
-    process.env.WORKBENCH_API_AUDIENCE || 'oa-approval-api';
-  const applicationId = process.env.WORKBENCH_APPLICATION_ID || '101';
-  const allowInsecureLocalhost =
-    process.env.WORKBENCH_ALLOW_INSECURE_LOCALHOST === 'true' ||
-    workbenchUrl.startsWith('http://127.0.0.1') ||
-    workbenchUrl.startsWith('http://localhost');
-
   const app = await NestFactory.create(
     AppModule.register({
-      workbench: {
-        url: workbenchUrl,
-        audience: workbenchAudience,
-        expectedIssuer: process.env.WORKBENCH_EXPECTED_ISSUER || undefined,
-        allowInsecureLocalhost,
-      },
-      applicationId,
+      workbench: workbenchConfig.workbench,
+      applicationId: workbenchConfig.applicationId,
       dbContext: dbCtx,
     }),
   );
@@ -103,6 +89,7 @@ async function bootstrap() {
 
   if (process.env.OA_SEED_DEMO === 'true' && process.env.NODE_ENV !== 'production') {
     await seedDemoIfEmpty(app.get(UserService), app.get(TemplateService));
+    app.get(UserAdminService).seedDefaultDepartments();
   }
 
   const bootstrapAdmins = getBootstrapAdminWorkbenchIds();
@@ -123,10 +110,7 @@ async function bootstrap() {
     } else if (!req.path.startsWith('/api/')) {
       const frameOrigin =
         process.env.WORKBENCH_ORIGIN || 'https://app.workbench.aos.work';
-      res.setHeader(
-        'Content-Security-Policy',
-        `frame-ancestors 'self' ${frameOrigin}`,
-      );
+      res.setHeader('Content-Security-Policy', `frame-ancestors 'self' ${frameOrigin}`);
     }
     next();
   });

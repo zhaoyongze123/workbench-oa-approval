@@ -17,13 +17,14 @@
 | `oa.approval.decide` | `POST /api/actions/approvals/:id/decide` | Approve or reject a pending task |
 | `oa.approval.transfer` | `POST /api/actions/approvals/:id/transfer` | Transfer a pending task to another user |
 | `oa.approval.withdraw` | `POST /api/actions/approvals/:id/withdraw` | Withdraw an in-flight approval by requester |
-| `oa.notification.list` | `GET /api/actions/approvals/notifications` | List in-app notifications for current user |
+| `oa.approval.comment` | `POST /api/actions/approvals/:id/comments` | Comment on a visible approval |
 
 ## 3. Web API Endpoints (`/api/*`)
 - **Approvals**: `GET /api/approvals`, `POST /api/approvals`, `GET /api/approvals/:id`, `POST /api/approvals/:id/decide`, `POST /api/approvals/:id/transfer`, `POST /api/approvals/:id/withdraw`.
 - **Templates (Admin)**: `GET /api/admin/templates`, `POST /api/admin/templates`, `PATCH /api/admin/templates/:id`, `POST /api/admin/templates/:id/publish`, `GET /api/admin/templates/:id/versions`.
 - **Notifications**: `GET /api/notifications`, `POST /api/notifications/:id/read`.
-- **Users & Auth**: `GET /api/me`, `GET /api/users`, plus Workbench User Sync webhook (`UserSyncController`).
+- **Users & Auth**: `GET /api/me`, `GET /api/me/session` (非秘密的当前用户资料、`devMode` 与 SDK 同源 `logoutUrl`), `GET /api/users`, plus Workbench User Sync webhook (`UserSyncController`).
+- Workbench `users.sync` is a platform-to-application callback declared in the SDK registry; it is not one of the eight member-facing OA Skill actions.
 
 ## 4. API Invariants
 1. **No Internal BPMN Leakage**: `bpmnStateJson` MUST NEVER appear in any Web or Agent response DTO.

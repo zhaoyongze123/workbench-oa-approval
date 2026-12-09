@@ -12,14 +12,30 @@ export const users = sqliteTable('users', {
   displayName: text('display_name').notNull(),
   email: text('email').notNull().default(''),
   department: text('department').notNull().default(''),
+  departmentId: text('department_id'),
   role: text('role').notNull().default('member'),
   roleSource: text('role_source').notNull().default('bootstrap'),
   isActive: integer('is_active').notNull().default(1),
+  platformActive: integer('platform_active').notNull().default(1),
   managerId: text('manager_id'),
   syncVersion: integer('sync_version').notNull().default(0),
+  workbenchSyncVersion: text('workbench_sync_version').notNull().default('0'),
   lastSyncedAt: text('last_synced_at'),
   updatedAt: text('updated_at').notNull(),
 });
+
+export const departments = sqliteTable(
+  'departments',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull().unique(),
+    parentId: text('parent_id'),
+    headUserId: text('head_user_id'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [index('idx_departments_parent').on(table.parentId)],
+);
 
 export const userGroups = sqliteTable('user_groups', {
   id: text('id').primaryKey(),
@@ -180,6 +196,7 @@ export const notifications = sqliteTable(
     title: text('title').notNull(),
     content: text('content').notNull(),
     isRead: integer('is_read').notNull().default(0),
+    deliveryVisible: integer('delivery_visible').notNull().default(1),
     dedupeKey: text('dedupe_key'),
     createdAt: text('created_at').notNull(),
   },
@@ -250,5 +267,17 @@ export const systemSettings = sqliteTable('system_settings', {
   category: text('category').notNull(),
   valueJson: text('value_json').notNull(),
   updatedBy: text('updated_by'),
+  updatedAt: text('updated_at').notNull(),
+});
+
+// 个人偏好按本地用户 ID 隔离；JSON 字段仅承载用户可编辑的业务选择。
+export const userPreferences = sqliteTable('user_preferences', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  notificationPreferencesJson: text('notification_preferences_json').notNull(),
+  commonCommentsJson: text('common_comments_json').notNull(),
+  defaultWorkbench: text('default_workbench').notNull(),
+  favoriteTemplateIdsJson: text('favorite_template_ids_json').notNull(),
   updatedAt: text('updated_at').notNull(),
 });

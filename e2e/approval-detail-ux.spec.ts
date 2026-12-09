@@ -465,6 +465,7 @@ test.describe('审批详情真实后端与浏览器验收', () => {
     await requesterContext.keyboard.press('Escape');
     await requesterContext.close();
 
+    await page.goto('/');
     await switchDevUser(page, /系统管理员/);
     const adminDetail = await openInstance(page, adminTitle, 'initiated');
     await expect(adminDetail.getByRole('heading', { name: '申请信息' })).toBeVisible();

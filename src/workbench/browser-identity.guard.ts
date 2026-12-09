@@ -1,5 +1,4 @@
 import {
-  ForbiddenException,
   Inject,
   Injectable,
   ServiceUnavailableException,
@@ -52,9 +51,7 @@ export class BrowserIdentityGuard implements CanActivate {
       if (!localUser) {
         throw new UnauthorizedException('开发模式用户不存在，请开启 OA_SEED_DEMO=true');
       }
-      if (localUser.isActive === 0) {
-        throw new ForbiddenException('当前账号已在 OA 应用内停用，请联系管理员');
-      }
+      this.users.assertActive(localUser);
       request.member = {
         localUserId: localUser.id,
         workbenchUserId: localUser.workbenchUserId,
@@ -70,13 +67,16 @@ export class BrowserIdentityGuard implements CanActivate {
         request.headers,
         this.applicationId,
       );
-      const localUser = this.users.ensureByWorkbenchId(
+      if (request.headers['x-workbench-request-context'] !== undefined) {
+        const context = await this.sdk.readUserContext(request.headers);
+        if (context.userId !== browserUser.userId()) {
+          throw new UnauthorizedException('Workbench 用户上下文与浏览器身份不匹配');
+        }
+      }
+      const localUser = this.users.assertActive(this.users.ensureByWorkbenchId(
         browserUser.userId(),
         browserUser.getUserDisplayName() ?? browserUser.getUsername(),
-      );
-      if (localUser.isActive === 0) {
-        throw new ForbiddenException('当前账号已在 OA 应用内停用，请联系管理员');
-      }
+      ));
       request.member = {
         localUserId: localUser.id,
         workbenchUserId: localUser.workbenchUserId,

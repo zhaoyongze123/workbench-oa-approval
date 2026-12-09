@@ -62,6 +62,11 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
   const [actionError, setActionError] = useState<string | null>(null);
 
   const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const preferencesQuery = useQuery({
+    queryKey: ['me-preferences', meQuery.data?.user.localUserId],
+    queryFn: api.getPersonalPreferences,
+    enabled: Boolean(meQuery.data?.user.localUserId),
+  });
   const usersQuery = useQuery({ queryKey: ['users'], queryFn: api.listUsers });
   const templatesQuery = useQuery({
     queryKey: ['templates'],
@@ -401,6 +406,7 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
                     }
                   : undefined
               }
+              quickOpinions={preferencesQuery.data?.preferences.commonComments}
               busy={busy}
               error={actionError}
               secondaryActions={
