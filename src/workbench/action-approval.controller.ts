@@ -1,5 +1,6 @@
 import {
   Body,
+  BadRequestException,
   Controller,
   ForbiddenException,
   Get,
@@ -10,40 +11,16 @@ import {
 } from '@nestjs/common';
 import type { Actor } from '@basilos-ai/workbench-sdk';
 import { ExposeApi, WorkbenchActor } from '@basilos-ai/workbench-sdk/nestjs';
-import { z } from 'zod';
+import {
+  listActionSchema,
+  createActionSchema,
+  decideActionSchema,
+  transferActionSchema,
+  commentActionSchema,
+} from './action-schemas.js';
 import { ApprovalService } from '../approval/approval.service.js';
 import { TemplateService } from '../approval/template.service.js';
 import { UserService } from './user.service.js';
-
-const listActionSchema = z.object({
-  scope: z.enum(['all', 'initiated', 'todo', 'done']).optional(),
-  status: z.enum(['pending', 'approved', 'rejected', 'withdrawn']).optional(),
-  search: z.string().max(120).optional(),
-  limit: z.coerce.number().int().min(1).max(100).optional(),
-  offset: z.coerce.number().int().min(0).optional(),
-});
-
-const createActionSchema = z.object({
-  templateId: z.string().min(1),
-  formData: z.record(z.unknown()),
-  idempotencyKey: z.string().min(1).max(128).optional(),
-});
-
-const decideActionSchema = z.object({
-  taskId: z.string().min(1),
-  decision: z.enum(['approved', 'rejected']),
-  comment: z.string().max(1000).optional(),
-});
-
-const transferActionSchema = z.object({
-  taskId: z.string().min(1),
-  targetUserId: z.string().min(1),
-  comment: z.string().max(1000).optional(),
-});
-
-const commentActionSchema = z.object({
-  content: z.string().trim().min(1).max(2000),
-});
 
 @Controller('api/actions/approvals')
 export class ApprovalActionsController {
@@ -113,7 +90,14 @@ export class ApprovalActionsController {
     @Headers('idempotency-key') headerKey?: string,
   ) {
     const user = this.resolveActorUser(actor);
-    const parsed = createActionSchema.parse(body);
+    const input = createActionSchema.parse(body);
+    if (input.idempotencyKey && headerKey && input.idempotencyKey !== headerKey) {
+      throw new BadRequestException('请求头与正文的幂等键不一致');
+    }
+    const parsed = createActionSchema.parse({
+      ...input,
+      idempotencyKey: input.idempotencyKey ?? headerKey,
+    });
     return this.approvals.createInstance(user.id, {
       ...parsed,
       idempotencyKey: parsed.idempotencyKey ?? headerKey,
@@ -127,11 +111,7 @@ export class ApprovalActionsController {
     scope: 'oa:write',
     identities: ['user_delegated'],
   })
-  decide(
-    @WorkbenchActor() actor: Actor,
-    @Param('id') id: string,
-    @Body() body: unknown,
-  ) {
+  decide(@WorkbenchActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
     const user = this.resolveActorUser(actor);
     const parsed = decideActionSchema.parse(body);
     return this.approvals.decideTask(user.id, {

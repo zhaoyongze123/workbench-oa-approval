@@ -4,8 +4,9 @@ import type { AddressInfo } from 'node:net';
 import { WorkbenchRegistry } from '@basilos-ai/workbench-sdk/nestjs';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { Ajv } from 'ajv';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { validateManifest } from '../scripts/build-app-zip.mjs';
+import { validateManifest, validateContractManifest } from '../scripts/build-app-zip.mjs';
 import { AppModule } from '../src/app.module.js';
 import { TemplateService } from '../src/approval/template.service.js';
 import { createDatabase } from '../src/db/database.js';
@@ -66,6 +67,8 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     method: string,
     scope: string,
     identityMode: 'user_delegated' | 'application' = 'user_delegated',
+    claims: Record<string, unknown> = {},
+    ttl = 25,
   ): string {
     return signJwt(
       'wb-gateway-actor+jwt',
@@ -80,8 +83,9 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
         method,
         scope,
         name: workbenchUserId,
+        ...claims,
       },
-      25,
+      ttl,
     );
   }
 
@@ -148,6 +152,7 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     // Contract & manifest consistency
     const contract = buildOaOpenApiContract(registry);
     const manifest = validateManifest();
+    expect(validateContractManifest(contract).actions).toHaveLength(8);
     expect(Object.keys(contract.paths)).toHaveLength(8);
     expect(manifest.actions).toHaveLength(8);
     expect(contract['x-workbench-scopes'].map((s) => s.code).sort()).toEqual([
@@ -189,7 +194,9 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
         },
       },
       flowDefinition: {
-        stages: [{ id: 'stage_mgr', name: '主管审批', mode: 'any', assigneeIds: [mgr.id] }],
+        stages: [
+          { id: 'stage_mgr', name: '主管审批', mode: 'any', assigneeIds: [mgr.id] },
+        ],
       },
     });
     await templates.publishTemplate(admin.role, tpl.id);
@@ -227,6 +234,50 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
         signActionToken('1002', 'oa.approval.list', 'GET', 'wrong:scope'),
       )
       .expect(403);
+
+    // 本地签名协议测试，不代表真实 Workbench OAuth/网关已联通。
+    for (const [claims, ttl, expected] of [
+      [{ aud: 'other-api' }, 25, 401],
+      [{ iss: 'https://wrong-issuer.invalid' }, 25, 401],
+      [{}, -600, 401],
+      [{ action: 'oa.approval.create' }, 25, 401],
+      [{ method: 'POST' }, 25, 401],
+    ] as const) {
+      await request(server)
+        .get('/api/actions/approvals')
+        .set(
+          'x-workbench-gateway-actor',
+          signActionToken(
+            '1002',
+            'oa.approval.list',
+            'GET',
+            'oa:read',
+            'user_delegated',
+            claims,
+            ttl,
+          ),
+        )
+        .expect(expected);
+    }
+    await request(server)
+      .get('/api/actions/approvals')
+      .set(
+        'x-workbench-gateway-actor',
+        signActionToken(
+          applicationId,
+          'oa.approval.list',
+          'GET',
+          'oa:read',
+          'application',
+        ),
+      )
+      .expect(403);
+    await request(server)
+      .get('/api/me')
+      .set('x-workbench-user-assertion', signBrowserToken('1001', '李四'))
+      .set('x-workbench-user-id', '1002')
+      .set('x-workbench-identity-mode', 'user')
+      .expect(401);
 
     // Zod 400 mapping on invalid body
     const empJwt = signBrowserToken('1001', '李四');
@@ -281,6 +332,71 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
       .send({ templateId: tpl.id, formData: { title: '机票报销', amount: 1500 } })
       .expect(201);
 
+    const retry = await request(server)
+      .post('/api/actions/approvals')
+      .set(
+        'x-workbench-gateway-actor',
+        signActionToken('1001', 'oa.approval.create', 'POST', 'oa:write'),
+      )
+      .send({
+        templateId: tpl.id,
+        formData: { title: '机票报销', amount: 1500 },
+        idempotencyKey: 'web-idem-1',
+      })
+      .expect(201);
+    expect(retry.body.instance.id).toBe(createRes.body.instance.id);
+    await request(server)
+      .post('/api/actions/approvals')
+      .set(
+        'x-workbench-gateway-actor',
+        signActionToken('1001', 'oa.approval.create', 'POST', 'oa:write'),
+      )
+      .send({
+        templateId: tpl.id,
+        formData: { title: '不同内容', amount: 1 },
+        idempotencyKey: 'web-idem-1',
+      })
+      .expect(409);
+    await request(server)
+      .post('/api/actions/approvals')
+      .set(
+        'x-workbench-gateway-actor',
+        signActionToken('1001', 'oa.approval.create', 'POST', 'oa:write'),
+      )
+      .send({
+        templateId: tpl.id,
+        formData: { title: '机票报销', amount: 1500 },
+        selectedApprovers: { stage_mgr: ['u_mgr'] },
+        idempotencyKey: 'web-idem-1',
+      })
+      .expect(409);
+    await request(server)
+      .post('/api/actions/approvals')
+      .set(
+        'x-workbench-gateway-actor',
+        signActionToken('1001', 'oa.approval.create', 'POST', 'oa:write'),
+      )
+      .set('idempotency-key', 'header-key')
+      .send({ templateId: tpl.id, formData: {}, idempotencyKey: 'body-key' })
+      .expect(400);
+    userSvc.ensureByWorkbenchId('1004', '隔离用户');
+    await request(server)
+      .get(`/api/actions/approvals/${createRes.body.instance.id}`)
+      .set(
+        'x-workbench-gateway-actor',
+        signActionToken('1004', 'oa.approval.get', 'GET', 'oa:read'),
+      )
+      .expect(403);
+
+    const validator = new Ajv({ strict: false });
+    const detailResponseSchema =
+      contract.paths['/api/actions/approvals'].post.responses['201'].content[
+        'application/json'
+      ].schema;
+    const validateDetail = validator.compile(detailResponseSchema);
+    expect(validateDetail(createRes.body), JSON.stringify(validateDetail.errors)).toBe(
+      true,
+    );
     const instanceId = createRes.body.instance.id as string;
     expect('bpmnStateJson' in createRes.body.instance).toBe(false);
 
@@ -291,6 +407,12 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
         signActionToken('1002', 'oa.approval.list', 'GET', 'oa:read'),
       )
       .expect(200);
+    const listResponseSchema =
+      contract.paths['/api/actions/approvals'].get.responses['200'].content[
+        'application/json'
+      ].schema;
+    const validateList = validator.compile(listResponseSchema);
+    expect(validateList(listRes.body), JSON.stringify(validateList.errors)).toBe(true);
     expect(listRes.body.items).toHaveLength(1);
     const taskId = listRes.body.todoTasks[0].id as string;
 
