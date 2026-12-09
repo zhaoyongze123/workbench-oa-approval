@@ -55,6 +55,13 @@ describe('Workbench runtime configuration', () => {
   });
 
   it('rejects invalid application IDs, unsafe URLs and ambiguous issuer settings', () => {
+    expect(
+      loadWorkbenchConfig({
+        ...baseProductionEnv,
+        WORKBENCH_APPLICATION_ID: '9007199254740993123',
+        WORKBENCH_ISSUER_MODE: 'well-known',
+      }).applicationId,
+    ).toBe('9007199254740993123');
     expect(() =>
       loadWorkbenchConfig({
         ...baseProductionEnv,

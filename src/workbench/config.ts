@@ -83,10 +83,8 @@ export function loadWorkbenchConfig(
   if (!audience) throw new Error('WORKBENCH_API_AUDIENCE is required in production');
   if (!applicationId)
     throw new Error('WORKBENCH_APPLICATION_ID is required in production');
-  if (
-    !/^[1-9][0-9]*$/.test(applicationId) ||
-    !Number.isSafeInteger(Number(applicationId))
-  ) {
+  // 与 SDK 一致保留十进制 ID 字符串，不通过 Number 限制平台的 bigint ID。
+  if (!/^[1-9][0-9]*$/.test(applicationId)) {
     throw new Error('WORKBENCH_APPLICATION_ID must be a positive integer');
   }
 
