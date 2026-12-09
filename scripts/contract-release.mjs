@@ -8,6 +8,7 @@ function atomicWrite(file, value) {
   try {
     descriptor = fs.openSync(temporary, 'wx', 0o600);
     fs.writeFileSync(descriptor, JSON.stringify(value, null, 2) + '\n');
+    fs.fsyncSync(descriptor);
     fs.closeSync(descriptor);
     descriptor = undefined;
     fs.renameSync(temporary, file);
@@ -21,7 +22,7 @@ function atomicWrite(file, value) {
 export async function publishVersion({ statePath, binding, version, document, publish }) {
   if (!version?.trim() || version.length > 128)
     throw new Error('发布版本必须为 1–128 个字符');
-  fs.mkdirSync(path.dirname(statePath), { recursive: true });
+  fs.mkdirSync(path.dirname(statePath), { recursive: true, mode: 0o700 });
   const lockPath = `${statePath}.lock`;
   let lock;
   try {

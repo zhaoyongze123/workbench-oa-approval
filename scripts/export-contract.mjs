@@ -48,9 +48,16 @@ async function main() {
     { logger: false },
   );
   try {
-    const contract = values.document
-      ? JSON.parse(fs.readFileSync(values.document, 'utf8'))
-      : buildOaOpenApiContract(app.get(WorkbenchRegistry), values.version);
+    let contract;
+    if (values.document) {
+      try {
+        contract = JSON.parse(fs.readFileSync(values.document, 'utf8'));
+      } catch {
+        throw new Error('历史契约文档无法读取为有效 JSON');
+      }
+    } else {
+      contract = buildOaOpenApiContract(app.get(WorkbenchRegistry), values.version);
+    }
     if (contract.info?.version !== values.version || contract.openapi !== '3.0.3')
       throw new Error('契约版本与 --version 不一致或 OpenAPI 版本无效');
     const manifest = validateContractManifest(contract);
