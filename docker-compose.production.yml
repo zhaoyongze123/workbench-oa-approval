@@ -1,0 +1,57 @@
+name: oa-approval-production
+
+# 生产编排：单机 Docker Compose + 外部网关终止 TLS。
+# 网关负责 HTTPS 与域名；本服务只监听受限地址，并通过 OA_SOURCE_ALLOWLIST 只放行网关源站。
+services:
+  oa-approval:
+    image: ${OA_IMAGE:-ghcr.io/zhaoyongze123/workbench-oa-approval}:${OA_IMAGE_TAG:-1.0.0}
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      NODE_ENV: production
+      OA_ENV: ${OA_ENV:-production}
+      PORT: "3108"
+      HOST: 0.0.0.0
+      # 数据库、附件与备份目录都位于同一个持久化卷内
+      OA_DB_PATH: /app/data/oa-approval.sqlite
+    ports:
+      - "${OA_BIND_ADDRESS:-127.0.0.1}:${OA_HTTP_PORT:-3108}:3108"
+    volumes:
+      - oa_data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3108/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+        reservations:
+          memory: 128M
+
+volumes:
+  oa_data:

@@ -1,0 +1,106 @@
+name: Release
+
+# tag 触发正式发布：构建并推送 GHCR 镜像，同时产出 OpenAPI 契约与 Workbench 应用包。
+# workflow_dispatch 仅用于演练：构建镜像但不推送、不发布。
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 演练用版本号（仅构建，不推送）
+        required: false
+        default: 0.0.0-rehearsal
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Build backend
+        run: npm run build
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Export OpenAPI contract
+        run: node scripts/export-contract.mjs --output /tmp/oa-contract.json
+
+      - name: Build Workbench app package
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+          fi
+          node scripts/build-app-zip.mjs \
+            --output "/tmp/OA_Approval_app_v${VERSION}.zip" \
+            ${OA_APP_BASE_URL:+--base-url "$OA_APP_BASE_URL"}
+        env:
+          OA_APP_BASE_URL: ${{ vars.OA_APP_BASE_URL }}
+
+      - name: Upload contract and app package
+        uses: actions/upload-artifact@v4
+        with:
+          name: oa-approval-release-artifacts
+          path: |
+            /tmp/oa-contract.json
+            /tmp/OA_Approval_app_v*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: ${{ github.event_name == 'push' }}
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image metadata
+        id: meta
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "commit=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "tags=ghcr.io/${{ github.repository }}:${VERSION},ghcr.io/${{ github.repository }}:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            OA_APP_VERSION=${{ steps.meta.outputs.version }}
+            OA_BUILD_COMMIT=${{ steps.meta.outputs.commit }}
+            OA_BUILD_TIME=${{ steps.meta.outputs.created }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

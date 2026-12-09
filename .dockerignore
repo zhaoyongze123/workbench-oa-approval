@@ -7,7 +7,16 @@ data
 *.db
 .git
 .env
+.env.*
 coverage
 e2e
+test
 test-results
 playwright-report
+docs
+deploy
+plugin
+scripts
+.github
+docker-compose*.yml
+*.md

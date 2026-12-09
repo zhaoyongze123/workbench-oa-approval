@@ -16,7 +16,17 @@ COPY drizzle ./drizzle
 RUN npm run build && npm prune --omit=dev
 
 FROM node:22-bookworm-slim AS runtime
-ENV NODE_ENV=production PORT=3108 HOST=0.0.0.0
+ARG OA_APP_VERSION=0.0.0
+ARG OA_BUILD_COMMIT=dev
+ARG OA_BUILD_TIME=unknown
+ENV NODE_ENV=production PORT=3108 HOST=0.0.0.0 \
+    OA_APP_VERSION=${OA_APP_VERSION} \
+    OA_BUILD_COMMIT=${OA_BUILD_COMMIT} \
+    OA_BUILD_TIME=${OA_BUILD_TIME}
+LABEL org.opencontainers.image.title="workbench-oa-approval" \
+      org.opencontainers.image.version="${OA_APP_VERSION}" \
+      org.opencontainers.image.revision="${OA_BUILD_COMMIT}" \
+      org.opencontainers.image.created="${OA_BUILD_TIME}"
 WORKDIR /app
 RUN groupadd --system oa && useradd --system --gid oa --home /app oa
 COPY --from=backend-build /app/package.json ./
