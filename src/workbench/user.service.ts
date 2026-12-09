@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import type { UserSyncRequest } from '@basilos-ai/workbench-sdk';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
-import { users } from '../db/schema.js';
+import { userGroupMembers, userGroups, users } from '../db/schema.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
 
 export function getBootstrapAdminWorkbenchIds(): Set<string> {
@@ -28,7 +28,7 @@ export class UserService {
     department?: string;
     role?: string;
     managerId?: string | null;
-    syncVersion?: number;
+    syncVersion?: string;
   }) {
     const now = new Date().toISOString();
     const existing = this.dbCtx.db
@@ -47,7 +47,7 @@ export class UserService {
           role: input.role ?? existing.role,
           managerId:
             input.managerId !== undefined ? input.managerId : existing.managerId,
-          syncVersion: input.syncVersion ?? existing.syncVersion,
+          workbenchSyncVersion: input.syncVersion ?? existing.workbenchSyncVersion,
           updatedAt: now,
         })
         .where(eq(users.id, existing.id))
@@ -65,7 +65,7 @@ export class UserService {
         department: input.department ?? '',
         role: input.role ?? 'member',
         managerId: input.managerId ?? null,
-        syncVersion: input.syncVersion ?? 0,
+        workbenchSyncVersion: input.syncVersion ?? '0',
         updatedAt: now,
       })
       .run();
@@ -77,10 +77,22 @@ export class UserService {
     update: UserSyncRequest,
   ): Promise<void> {
     const now = new Date().toISOString();
-    const incomingVersion = Number(update.version ?? 0);
-    const displayName =
-      String(update.profile?.displayName ?? '').trim() || workbenchUserId;
-    const email = String(update.profile?.email ?? '');
+    const incomingVersion = update.version;
+    const compareVersions = (left: string, right: string) => {
+      const a = left.replace(/^0+/, '') || '0';
+      const b = right.replace(/^0+/, '') || '0';
+      return a.length === b.length
+        ? a < b
+          ? -1
+          : a > b
+            ? 1
+            : 0
+        : a.length - b.length;
+    };
+    const displayName = update.profile?.displayName?.trim();
+    const hasDisplayName = update.profile !== undefined && 'displayName' in update.profile;
+    const hasEmail = update.profile !== undefined && 'email' in update.profile;
+    const email = update.profile?.email;
 
     const tx = this.dbCtx.sqlite.transaction(() => {
       const existing = this.dbCtx.db
@@ -90,7 +102,7 @@ export class UserService {
         .get();
 
       if (existing) {
-        if (incomingVersion <= existing.syncVersion) {
+        if (compareVersions(incomingVersion, existing.workbenchSyncVersion) <= 0) {
           // 忽略旧版本或重复投递
           return;
         }
@@ -100,10 +112,11 @@ export class UserService {
         this.dbCtx.db
           .update(users)
           .set({
-            displayName,
-            email,
+            ...(hasDisplayName ? { displayName: displayName || workbenchUserId } : {}),
+            ...(hasEmail ? { email: email?.trim() ?? '' } : {}),
             ...(bootstrapAdmin ? { role: 'admin' } : {}),
-            syncVersion: incomingVersion,
+            platformActive: update.active ? 1 : 0,
+            workbenchSyncVersion: incomingVersion,
             lastSyncedAt: now,
             updatedAt: now,
           })
@@ -120,11 +133,16 @@ export class UserService {
         .values({
           id: randomUUID(),
           workbenchUserId,
-          displayName,
-          email,
+          displayName: displayName || workbenchUserId,
+          email: email || '',
           role,
+          roleSource: getBootstrapAdminWorkbenchIds().has(workbenchUserId)
+            ? 'bootstrap'
+            : 'member',
           managerId: null,
-          syncVersion: incomingVersion,
+          platformActive: update.active ? 1 : 0,
+          workbenchSyncVersion: incomingVersion,
+          lastSyncedAt: now,
           updatedAt: now,
         })
         .run();
@@ -168,6 +186,7 @@ export class UserService {
         role: isAdmin ? 'admin' : 'member',
         roleSource: isAdmin ? 'bootstrap' : 'member',
         isActive: 1,
+        platformActive: 1,
         managerId: null,
         syncVersion: 0,
         updatedAt: now,
@@ -188,6 +207,38 @@ export class UserService {
     return this.dbCtx.db.select().from(users).where(eq(users.id, id)).get();
   }
 
+  assertActive(user: NonNullable<ReturnType<UserService['getById']>>) {
+    if (user.isActive === 0 || user.platformActive === 0) {
+      throw new ForbiddenException('当前账号已停用，请联系管理员');
+    }
+    return user;
+  }
+
+  getSessionProfile(localUserId: string) {
+    const user = this.getById(localUserId);
+    if (!user) return null;
+    const manager = user.managerId ? this.getById(user.managerId) : undefined;
+    const groups = this.dbCtx.db
+      .select({ name: userGroups.name })
+      .from(userGroupMembers)
+      .innerJoin(userGroups, eq(userGroups.id, userGroupMembers.groupId))
+      .where(eq(userGroupMembers.userId, localUserId))
+      .all()
+      .map((group) => group.name);
+    return {
+      id: user.id,
+      workbenchUserId: user.workbenchUserId,
+      displayName: user.displayName,
+      email: user.email,
+      department: user.department,
+      managerDisplayName: manager?.displayName ?? null,
+      userGroupNames: groups,
+      role: user.role,
+      isActive: user.isActive === 1,
+      platformActive: user.platformActive === 1,
+    };
+  }
+
   listUsers() {
     return this.dbCtx.db
       .select({
@@ -200,6 +251,7 @@ export class UserService {
         isActive: users.isActive,
       })
       .from(users)
+      .where(and(eq(users.isActive, 1), eq(users.platformActive, 1)))
       .all();
   }
 }

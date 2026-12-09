@@ -1,5 +1,38 @@
 const DEV_USER_STORAGE_KEY = 'oa_dev_user_id';
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: 'session_expired' | 'request_failed',
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+let sessionExpired = false;
+const sessionExpiredListeners = new Set<() => void>();
+
+export function isSessionExpired(): boolean {
+  return sessionExpired;
+}
+
+export function onSessionExpired(listener: () => void): () => void {
+  sessionExpiredListeners.add(listener);
+  if (sessionExpired) listener();
+  return () => sessionExpiredListeners.delete(listener);
+}
+
+function markSessionExpired(path: string): void {
+  if (sessionExpired) return;
+  sessionExpired = true;
+  window.dispatchEvent(
+    new CustomEvent('oa:session-expired', { detail: { path } }),
+  );
+  for (const listener of sessionExpiredListeners) listener();
+}
+
 export function getDevUserId(): string {
   return window.localStorage.getItem(DEV_USER_STORAGE_KEY) || 'u_req';
 }
@@ -257,6 +290,7 @@ export interface AdminUserItem {
   role: 'admin' | 'member';
   roleSource: string;
   isActive: boolean;
+  platformActive: boolean;
   lastSyncedAt: string | null;
   updatedAt: string;
   pendingTaskCount: number;
@@ -473,7 +507,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const body = (await res.json().catch(() => ({}))) as {
       message?: string;
     };
-    throw new Error(body.message || `请求失败 (${res.status})`);
+    if (res.status === 401) markSessionExpired(path);
+    throw new ApiError(
+      res.status === 401
+        ? 'Workbench 会话已失效，请重新进入应用'
+        : body.message || `请求失败 (${res.status})`,
+      res.status,
+      res.status === 401 ? 'session_expired' : 'request_failed',
+    );
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;

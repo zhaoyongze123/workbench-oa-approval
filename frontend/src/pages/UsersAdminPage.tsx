@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Plus,
-  RefreshCw,
   Search,
   Shield,
   ShieldOff,
@@ -64,7 +63,6 @@ export function UsersAdminPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [detailUserId, setDetailUserId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   // Disable user modal/sheet state (handles pending tasks)
   const [disableTarget, setDisableTarget] = useState<AdminUserItem | null>(null);
@@ -133,20 +131,6 @@ export function UsersAdminPage() {
       queryClient.invalidateQueries({ queryKey: ['admin-departments'] }),
     ]);
   };
-
-  const syncMutation = useMutation({
-    mutationFn: api.syncUsers,
-    onSuccess: async (res) => {
-      setActionError(null);
-      setSyncNotice(`已同步 ${res.totalUsers} 名用户`);
-      toast.success(`已同步 ${res.totalUsers} 名用户`);
-      await invalidateUsers();
-    },
-    onError: (err) => {
-      setActionError(err.message);
-      toast.error(err.message);
-    },
-  });
 
   const roleMutation = useMutation({
     mutationFn: ({ id, role }: { id: string; role: 'admin' | 'member' }) =>
@@ -305,19 +289,15 @@ export function UsersAdminPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold tracking-tight">用户管理</h1>
         <div className="flex items-center gap-2">
-          {syncNotice && (
-            <span className="text-xs text-muted-foreground">{syncNotice}</span>
-          )}
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="gap-1.5"
-            disabled={syncMutation.isPending}
-            onClick={() => syncMutation.mutate()}
+            disabled
+            title="Workbench 目前不提供目录主动拉取接口，用户信息通过平台同步推送更新"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            同步用户
+            用户目录由 Workbench 推送
           </Button>
         </div>
       </div>
@@ -555,6 +535,9 @@ export function UsersAdminPage() {
                           <Badge variant={u.isActive ? 'outline' : 'destructive'}>
                             {u.isActive ? '正常' : '停用'}
                           </Badge>
+                          {!u.platformActive && (
+                            <Badge variant="secondary">Workbench 已停用</Badge>
+                          )}
                         </TableCell>
                         <TableCell className="tabular-nums">
                           {u.pendingTaskCount}

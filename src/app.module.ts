@@ -55,6 +55,7 @@ export class AppModule {
           scopeNames: {
             'oa:read': '读取审批模板、审批单与待办任务',
             'oa:write': '发起、审批、转交、撤回与评论审批单',
+            'users.sync': '同步成员资料',
           },
         }),
       ],

@@ -16,8 +16,10 @@ export const users = sqliteTable('users', {
   role: text('role').notNull().default('member'),
   roleSource: text('role_source').notNull().default('bootstrap'),
   isActive: integer('is_active').notNull().default(1),
+  platformActive: integer('platform_active').notNull().default(1),
   managerId: text('manager_id'),
   syncVersion: integer('sync_version').notNull().default(0),
+  workbenchSyncVersion: text('workbench_sync_version').notNull().default('0'),
   lastSyncedAt: text('last_synced_at'),
   updatedAt: text('updated_at').notNull(),
 });

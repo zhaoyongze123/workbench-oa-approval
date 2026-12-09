@@ -141,6 +141,7 @@ export class UserAdminService {
         role: u.role,
         roleSource: u.roleSource,
         isActive: u.isActive === 1,
+        platformActive: u.platformActive === 1,
         lastSyncedAt: u.lastSyncedAt,
         updatedAt: u.updatedAt,
         pendingTaskCount: pendingCounts.get(u.id) ?? 0,
@@ -245,6 +246,7 @@ export class UserAdminService {
         role: user.role,
         roleSource: user.roleSource,
         isActive: user.isActive === 1,
+        platformActive: user.platformActive === 1,
         lastSyncedAt: user.lastSyncedAt,
         updatedAt: user.updatedAt,
       },
@@ -262,7 +264,13 @@ export class UserAdminService {
     const row = this.dbCtx.db
       .select({ count: sql<number>`count(*)` })
       .from(users)
-      .where(and(eq(users.role, 'admin'), eq(users.isActive, 1)))
+      .where(
+        and(
+          eq(users.role, 'admin'),
+          eq(users.isActive, 1),
+          eq(users.platformActive, 1),
+        ),
+      )
       .get();
     return Number(row?.count ?? 0);
   }
@@ -307,7 +315,7 @@ export class UserAdminService {
         .get();
       if (!target) throw new NotFoundException('用户不存在');
 
-      if (target.role === 'admin' && nextRole !== 'admin' && target.isActive === 1) {
+      if (target.role === 'admin' && nextRole !== 'admin' && target.isActive === 1 && target.platformActive === 1) {
         if (this.countActiveAdmins() <= 1) {
           throw new ConflictException('系统至少需要保留一名活跃管理员');
         }
@@ -356,7 +364,7 @@ export class UserAdminService {
         .get();
       if (!target) throw new NotFoundException('用户不存在');
 
-      if (!isActive && target.role === 'admin' && target.isActive === 1) {
+      if (!isActive && target.role === 'admin' && target.isActive === 1 && target.platformActive === 1) {
         if (this.countActiveAdmins() <= 1) {
           throw new ConflictException('不能停用系统最后一名活跃管理员');
         }
@@ -393,7 +401,7 @@ export class UserAdminService {
               .from(users)
               .where(eq(users.id, policy.reassignToUserId))
               .get();
-            if (!successor || successor.isActive === 0) {
+            if (!successor || successor.isActive === 0 || successor.platformActive === 0) {
               throw new BadRequestException('待办承接人不存在或已停用');
             }
             for (const task of pendingTasks) {
@@ -495,27 +503,6 @@ export class UserAdminService {
       }
     }
     return { updatedCount: uniqueIds.length };
-  }
-
-  syncDirectoryTimestamp(actorId: string) {
-    const now = new Date().toISOString();
-    this.dbCtx.db
-      .update(users)
-      .set({ lastSyncedAt: now })
-      .run();
-    const total = this.dbCtx.db
-      .select({ count: sql<number>`count(*)` })
-      .from(users)
-      .get();
-    this.writeAudit(
-      actorId,
-      'system',
-      'user_sync',
-      'sync_users',
-      {},
-      { syncedAt: now, total: Number(total?.count ?? 0) },
-    );
-    return { syncedAt: now, totalUsers: Number(total?.count ?? 0) };
   }
 
   listUserGroups() {
@@ -693,6 +680,7 @@ export class UserAdminService {
         and(
           inArray(userGroupMembers.groupId, groupIds),
           eq(users.isActive, 1),
+          eq(users.platformActive, 1),
         ),
       )
       .all();

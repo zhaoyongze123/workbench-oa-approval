@@ -637,6 +637,18 @@ export class ApprovalService {
       if (input.targetUserId === actorUserId) {
         throw new BadRequestException('不能转交给自己');
       }
+      const transferTarget = this.dbCtx.db
+        .select({ isActive: users.isActive, platformActive: users.platformActive })
+        .from(users)
+        .where(eq(users.id, input.targetUserId))
+        .get();
+      if (
+        !transferTarget ||
+        transferTarget.isActive === 0 ||
+        transferTarget.platformActive === 0
+      ) {
+        throw new BadRequestException('待办承接人不存在或已停用');
+      }
 
       const version = this.templates.getVersionById(instance.templateVersionId);
       if ((version.flowSchemaVersion ?? 1) === 2) {

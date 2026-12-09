@@ -58,10 +58,10 @@ export class ApprovalActionsController {
     if (!wbId) {
       throw new ForbiddenException('需要当前成员的用户委托身份');
     }
-    return this.users.ensureByWorkbenchId(
+    return this.users.assertActive(this.users.ensureByWorkbenchId(
       wbId,
       actor.getUserDisplayName() ?? undefined,
-    );
+    ));
   }
 
   @Get('templates')
@@ -72,9 +72,6 @@ export class ApprovalActionsController {
   })
   listTemplates(@WorkbenchActor() actor: Actor) {
     const user = this.resolveActorUser(actor);
-    if (user.isActive === 0) {
-      throw new ForbiddenException('当前账号已在 OA 应用内停用');
-    }
     return { templates: this.templates.listPublishedTemplates(user.id, user.role) };
   }
 

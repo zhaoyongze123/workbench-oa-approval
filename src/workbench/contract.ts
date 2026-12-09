@@ -147,6 +147,50 @@ export function buildOaOpenApiContract(registry: WorkbenchRegistry) {
           responses: { '201': jsonResponse('评论后详情') },
         },
       },
+      '/integration/users/{workbenchUserId}': {
+        put: {
+          operationId: 'users.sync',
+          summary: '同步 Workbench 成员资料与平台状态',
+          parameters: [
+            {
+              name: 'workbenchUserId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['active', 'version'],
+                  properties: {
+                    active: { type: 'boolean' },
+                    version: { type: 'string', pattern: '^[1-9][0-9]*$' },
+                    profile: {
+                      type: 'object',
+                      properties: {
+                        displayName: { type: 'string', nullable: true },
+                        email: { type: 'string', nullable: true },
+                      },
+                      additionalProperties: true,
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '204': { description: '成员资料已接收并持久化' },
+            '400': { description: '请求格式无效' },
+            '401': { description: '平台身份验证失败' },
+            '403': { description: '平台身份或 users.sync 权限不匹配' },
+            '503': { description: '暂时无法验证平台身份' },
+          },
+        },
+      },
     },
   });
 }
