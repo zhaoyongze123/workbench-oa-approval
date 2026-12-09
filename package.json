@@ -32,7 +32,7 @@
     "better-sqlite3": "^11.10.0",
     "bpmn-engine": "^26.0.6",
     "bpmn-moddle": "^10.4.0",
-    "drizzle-orm": "^0.44.0",
+    "drizzle-orm": "^0.45.4",
     "jszip": "^3.10.2",
     "multer": "^2.5.0",
     "reflect-metadata": "0.2.2",
