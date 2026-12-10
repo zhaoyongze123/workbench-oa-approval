@@ -62,7 +62,8 @@ test.describe('PME-3: Template Versions, Form Details & Settings E2E', () => {
       path: path.join(SCREENSHOT_DIR, '02-template-version-snapshot.png'),
       fullPage: true,
     });
-    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').getByRole('button', { name: '关闭' }).first().click();
+    await expect(page.getByText('版本快照 v1')).not.toBeVisible();
 
     // 3. Verify defaultToday populates today's date on /new
     await switchDevUser(page, /李四/);

@@ -419,6 +419,13 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
       notifications: { ...customPreferences.notifications, reminder: false },
     });
     await preferencesRequest('1001').send(patchInput).expect(409);
+    const browserPreferences = (method: 'put' | 'patch') => request(server)[method]('/api/me/preferences')
+      .set('x-workbench-user-assertion', empJwt)
+      .set('x-workbench-user-id', '1001')
+      .set('x-workbench-identity-mode', 'user');
+    await browserPreferences('put').send(customPreferences).expect(428);
+    await browserPreferences('put').set('If-Match', '"' + beforePatch + '"').send(customPreferences).expect(409);
+    await browserPreferences('patch').send({ expectedDigest: beforePatch, patch: { commonComments: ['过期浏览器修改'] } }).expect(409);
     expect((await contextRequest('1001').expect(200)).body.preferences).toEqual(patched.body.preferences);
     const otherContext = await contextRequest('1002').expect(200);
     expect(otherContext.body.user.workbenchUserId).toBe('1002');
