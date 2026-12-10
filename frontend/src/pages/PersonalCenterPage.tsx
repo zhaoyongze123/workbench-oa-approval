@@ -311,6 +311,7 @@ export function PersonalCenterPage() {
               <div className="sticky bottom-0 z-10 flex justify-end border-t bg-background/95 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
                 <Button
                   disabled={!hasUnsavedChanges || saveMutation.isPending}
+                  aria-busy={saveMutation.isPending}
                   onClick={() =>
                     saveMutation.mutate({ ...draft, commonComments: normalizedComments })
                   }
@@ -363,7 +364,7 @@ function FavoriteTemplates({
     return (
       <div className="flex items-center justify-between text-sm">
         <span className="text-destructive">模板列表加载失败。</span>
-        <Button size="sm" variant="outline" onClick={() => void templatesQuery.refetch()}>
+        <Button size="sm" variant="outline" disabled={templatesQuery.isFetching} aria-busy={templatesQuery.isFetching} onClick={() => void templatesQuery.refetch()}>
           重试
         </Button>
       </div>
@@ -381,6 +382,7 @@ function FavoriteTemplates({
             className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm transition-[background-color,border-color] duration-150 ease-[var(--ease-out-expo)] hover:border-foreground/15 hover:bg-muted/40"
           >
             <Checkbox
+              aria-label={`收藏 ${template.name}`}
               checked={checked}
               disabled={globalSavePending}
               onCheckedChange={(next) =>

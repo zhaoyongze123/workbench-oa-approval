@@ -62,6 +62,7 @@ export function NotificationsPage() {
     mutationFn: (id: string) => api.markNotificationRead(id),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+    onError: () => toast.error('标记已读失败，请重试。'),
   });
 
   const markAllMutation = useMutation({
@@ -70,6 +71,7 @@ export function NotificationsPage() {
       toast.success('已将全部消息标为已读');
       await queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
+    onError: () => toast.error('批量标记已读失败，请重试。'),
   });
 
   const items = listQuery.data?.notifications ?? [];
@@ -81,11 +83,12 @@ export function NotificationsPage() {
         <Button
           size="sm"
           variant="outline"
-          disabled={markAllMutation.isPending || items.length === 0}
+          disabled={markAllMutation.isPending || unreadCount === 0}
+          aria-busy={markAllMutation.isPending}
           onClick={() => markAllMutation.mutate()}
         >
           <CheckCheck className="h-4 w-4" />
-          全部标为已读
+          {markAllMutation.isPending ? '处理中…' : '全部标为已读'}
         </Button>
       </div>
 
@@ -186,7 +189,7 @@ export function NotificationsPage() {
                 <Card
                   className="flex items-center justify-between gap-4 p-4 transition-[background-color,border-color,transform] duration-150 ease-[var(--ease-out-expo)] hover:border-foreground/15 hover:bg-accent/30 active:scale-[0.995] cursor-pointer"
                   onClick={() => {
-                    if (n.isRead === 0) markReadMutation.mutate(n.id);
+                    if (n.isRead === 0 && !(markReadMutation.isPending && markReadMutation.variables === n.id)) markReadMutation.mutate(n.id);
                     setSelectedInstanceId(n.instanceId);
                   }}
                 >
@@ -198,7 +201,15 @@ export function NotificationsPage() {
                       <Badge variant="outline" className="h-4 px-1.5 text-[10px] font-normal">
                         {getNotifCategoryLabel(n.type)}
                       </Badge>
-                      <span className="text-sm font-medium truncate">{n.title}</span>
+                      <button
+                        type="button"
+                        className="min-w-0 cursor-pointer truncate rounded-sm text-left text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (n.isRead === 0 && !(markReadMutation.isPending && markReadMutation.variables === n.id)) markReadMutation.mutate(n.id);
+                          setSelectedInstanceId(n.instanceId);
+                        }}
+                      >{n.title}</button>
                       {n.isRead === 0 && <Badge variant="secondary">未读</Badge>}
                     </div>
                     <p className="text-xs text-muted-foreground">{n.content}</p>
@@ -210,6 +221,8 @@ export function NotificationsPage() {
                         size="sm"
                         variant="ghost"
                         className="h-7 px-2 text-xs"
+                        disabled={markReadMutation.isPending && markReadMutation.variables === n.id}
+                        aria-busy={markReadMutation.isPending && markReadMutation.variables === n.id}
                         onClick={(e) => {
                           e.stopPropagation();
                           markReadMutation.mutate(n.id);

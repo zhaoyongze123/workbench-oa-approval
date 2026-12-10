@@ -25,10 +25,10 @@ export function ConfirmDialog({
   onConfirm,
 }: ConfirmDialogProps) {
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+    <DialogPrimitive.Root open={open} onOpenChange={(next) => { if (!loading || next) onOpenChange(next); }}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-foreground/20 backdrop-blur-[1px]" />
-        <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-card p-6 text-card-foreground shadow-lg">
+        <DialogPrimitive.Overlay className="oa-motion-overlay fixed inset-0 z-50 bg-foreground/20 backdrop-blur-[1px]" />
+        <DialogPrimitive.Content aria-busy={loading} className="oa-motion-dialog fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-card p-6 text-card-foreground shadow-lg">
           <DialogPrimitive.Title className="text-base font-semibold">
             {title}
           </DialogPrimitive.Title>
@@ -50,7 +50,8 @@ export function ConfirmDialog({
               variant={variant === 'destructive' ? 'destructive' : 'default'}
               size="sm"
               disabled={loading}
-              onClick={onConfirm}
+              aria-busy={loading}
+              onClick={() => { if (!loading) onConfirm(); }}
             >
               {loading ? '处理中…' : confirmLabel}
             </Button>

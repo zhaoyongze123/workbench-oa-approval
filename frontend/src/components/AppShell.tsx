@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
@@ -15,12 +15,13 @@ import {
   Users,
 } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import {
   CountTick,
   PageTransition,
   TopLoadingBar,
 } from '@/components/motion/MotionPrimitives';
+import { CommandPalette } from '@/components/composite/CommandPalette';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -49,6 +50,9 @@ const ROUTE_TITLES: Record<string, string> = {
 
 export function AppShell() {
   const location = useLocation();
+  const navigationType = useNavigationType();
+  const contentRef = useRef<HTMLElement>(null);
+  const scrollPositions = useRef(new Map<string, number>());
   const [collapsed, setCollapsed] = useState(() => window.matchMedia('(max-width: 767px)').matches);
   const [isDark, setIsDark] = useState(() =>
     document.documentElement.classList.contains('dark'),
@@ -85,6 +89,21 @@ export function AppShell() {
   const isWorkspaceRoute = /^\/templates\/[^/]+\/studio\/?$/.test(
     location.pathname,
   );
+  useLayoutEffect(() => {
+    if (isWorkspaceRoute || !contentRef.current) return;
+    const element = contentRef.current;
+    element.scrollTop = navigationType === 'POP' ? scrollPositions.current.get(location.key) ?? 0 : 0;
+    const remember = () => {
+      const positions = scrollPositions.current;
+      positions.set(location.key, element.scrollTop);
+      if (positions.size > 40) {
+        const oldest = positions.keys().next().value;
+        if (oldest !== undefined) positions.delete(oldest);
+      }
+    };
+    element.addEventListener('scroll', remember, { passive: true });
+    return () => element.removeEventListener('scroll', remember);
+  }, [location.key, navigationType, isWorkspaceRoute]);
   const pageTitle = isWorkspaceRoute
     ? '模板工作台'
     : (ROUTE_TITLES[location.pathname] ?? (location.pathname === '/me' ? '个人中心' : appName));
@@ -143,6 +162,7 @@ export function AppShell() {
       key={item.to}
       to={item.to}
       end={item.end}
+      aria-label={item.label}
       title={collapsed ? item.label : undefined}
       className={({ isActive }) =>
         cn(
@@ -222,7 +242,7 @@ export function AppShell() {
           )}
         </div>
 
-        <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto p-2.5">
+        <nav aria-label="主导航" className="min-h-0 flex-1 space-y-4 overflow-y-auto p-2.5">
           <div className="space-y-1">
             {!collapsed && (
               <div className="px-2.5 pb-1 text-[11px] font-medium text-muted-foreground">
@@ -347,11 +367,13 @@ export function AppShell() {
           </div>
 
           <div className="flex items-center gap-2">
+            <CommandPalette items={[...dailyNavItems, ...adminNavItems, { to: '/me', label: '个人中心' }]} />
             <Button
               variant="ghost"
               size="icon"
               className="h-8 w-8 text-muted-foreground"
               aria-label="切换主题"
+              aria-pressed={isDark}
               onClick={toggleTheme}
             >
               <AnimatePresence mode="wait" initial={false}>
@@ -380,8 +402,9 @@ export function AppShell() {
           </main>
         ) : (
           <main
+            ref={contentRef}
             data-layout="content"
-            className="min-h-0 flex-1 overflow-y-auto"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
           >
             <div className="mx-auto max-w-6xl p-6">
               <PageTransition routeKey={location.pathname}>

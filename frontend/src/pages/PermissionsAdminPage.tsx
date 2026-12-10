@@ -327,9 +327,11 @@ export function PermissionsAdminPage() {
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
+                aria-pressed={policyMode === 'all'}
+                disabled={policyMutation.isPending}
                 onClick={() => setPolicyMode('all')}
                 className={cn(
-                  'rounded-lg border p-3 text-left transition-colors cursor-pointer',
+                  'rounded-lg border p-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed',
                   policyMode === 'all'
                     ? 'border-primary bg-accent/60'
                     : 'hover:bg-muted/40',
@@ -342,9 +344,11 @@ export function PermissionsAdminPage() {
               </button>
               <button
                 type="button"
+                aria-pressed={policyMode === 'restricted'}
+                disabled={policyMutation.isPending}
                 onClick={() => setPolicyMode('restricted')}
                 className={cn(
-                  'rounded-lg border p-3 text-left transition-colors cursor-pointer',
+                  'rounded-lg border p-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed',
                   policyMode === 'restricted'
                     ? 'border-primary bg-accent/60'
                     : 'hover:bg-muted/40',
