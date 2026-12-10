@@ -415,6 +415,7 @@ export function NewApprovalPage() {
                       variant="ghost"
                       size="icon"
                       aria-label={isFavorite ? `取消收藏 ${tpl.name}` : `收藏 ${tpl.name}`}
+                      aria-pressed={isFavorite}
                       data-testid={`favorite-template-${tpl.code}`}
                       className="absolute right-2 top-2 h-8 w-8"
                       disabled={favoriteMutation.isPending || !preferencesQuery.data}
@@ -423,7 +424,9 @@ export function NewApprovalPage() {
                         favoriteMutation.mutate(isFavorite ? current.filter((id) => id !== tpl.id) : [...current, tpl.id]);
                       }}
                     >
+                      <AnimatePresence initial={false}>
                       <m.span
+                        data-oa-icon-motion="favorite"
                         key={isFavorite ? 'fav' : 'unfav'}
                         initial={{ scale: 0.85 }}
                         animate={{ scale: 1 }}
@@ -432,11 +435,12 @@ export function NewApprovalPage() {
                       >
                         <Heart
                           className={cn(
-                            'h-4 w-4 transition-colors duration-150',
+                            'h-4 w-4 transition-[color,fill] duration-[var(--motion-fast)]',
                             isFavorite && 'fill-current text-primary',
                           )}
                         />
                       </m.span>
+                      </AnimatePresence>
                     </Button>
                   </m.div>
                 );
@@ -457,7 +461,7 @@ export function NewApprovalPage() {
                   className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
                 >
                   <span className="flex items-center gap-1.5">
-                    <RotateCcw className="h-3.5 w-3.5" />
+                    <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
                     已载入原审批单内容，可修改后重新发起
                   </span>
                 </div>

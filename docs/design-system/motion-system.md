@@ -38,3 +38,11 @@
   - `InstanceDetailSheet` & `StatusBadge` & `approval-detail/*`：骨架屏到正文 `AnimatePresence` 150ms 交叉淡变、状态徽标平滑切换、时间线有上限微错峰入场、新评论 `layout="position"` 滑入。
   - `NewApprovalPage` & `TemplatesListPage` & `NotificationsPage`：`SegmentedFilter` 滑动分类胶囊、收藏模板 `layout="position"` 平滑升至顶部、切换模板右侧表单 `140ms` 淡入淡出、动态审批流预览 `AnimatePresence` 过渡、站内信已读 `popLayout` 平滑折叠与 `TemplatesListPage` 高级选项 `180°` 旋转箭头。
   - **表单与流程设计器（`FormCanvas` / `FieldInspector` / `InlineNodeAdder` / `OaNodeCard`）**：画布字段悬浮工具条位移显隐、桌面/移动端预览宽度平滑插值、设计/预览模式交叉淡变、属性面板切换字段微淡变、流程加号按钮 `45°` 旋转与弹出菜单方向入场。
+
+## 5. Component-level micro-interactions（#125）
+
+- 使用 `data-oa-icon-motion` 声明明确的操作语义：forward/back/up/down/external、refresh/undo、copy/edit、close、add/remove/favorite。仅真实可操作控件的直属标记图标响应悬停与按压；非交互装饰、危险操作、拖拽手柄保持稳定。悬停仅启用于精确指针，禁用和忙碌态不响应。
+- 不使用全局 SVG hover，不引入额外动画依赖；CSS individual transform 属性与现有 Motion transform 分离，复用时长与缓动 token。按压状态不得等待动画结束才执行操作。
+- 收藏使用真实查询状态及 aria-pressed；刷新使用真实 fetching 状态，不用悬停表示请求成功。Check 线条绘制只在真实勾选/选中出现时播放。
+- 减弱动效同时处理固定 Tailwind duration、animate utilities 和按压 scale；不改变焦点、语义、状态或 Radix 关闭生命周期。
+- Storybook: `Motion/IconMicroInteractions` 覆盖语义图标、选择、禁用与忙碌。逐业务页面、浏览器、管理员/普通成员及截图/录屏验收另见 #125；未实测不得视为已验收。

@@ -340,7 +340,7 @@ export function WorkbenchPage() {
         <h1 className="text-xl font-semibold tracking-tight">审批工作台</h1>
         <Button asChild size="sm">
           <Link to="/new">
-            <Plus className="h-4 w-4" />
+            <Plus data-oa-icon-motion="add" className="h-4 w-4" />
             发起审批
           </Link>
         </Button>
@@ -430,7 +430,7 @@ export function WorkbenchPage() {
                 }}
                 className="absolute right-2 top-2 rounded-sm p-0.5 text-muted-foreground transition-[color,transform] duration-150 ease-[var(--ease-out-expo)] hover:text-foreground active:scale-90 cursor-pointer"
               >
-                <X className="h-3.5 w-3.5" />
+                <X data-oa-icon-motion="close" className="h-3.5 w-3.5" />
               </button>
             ) : !searchFocused ? (
               <kbd
@@ -522,8 +522,10 @@ export function WorkbenchPage() {
             size="sm"
             variant="outline"
             onClick={() => void listQuery.refetch()}
+              disabled={listQuery.isFetching}
+              aria-busy={listQuery.isFetching}
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw data-oa-icon-motion="refresh" className={cn("h-3.5 w-3.5", listQuery.isFetching && "motion-safe:animate-spin")} />
             重新加载
           </Button>
         </div>
