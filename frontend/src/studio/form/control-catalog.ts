@@ -1,4 +1,12 @@
 import {
+  CONTROL_CATALOG,
+  type OaControlType,
+  type OaControlCategory,
+} from '../../../../src/shared/form-design-capabilities.js';
+export { CONTROL_CATALOG } from '../../../../src/shared/form-design-capabilities.js';
+export type { OaControlType, OaControlCategory, OaControlMeta } from '../../../../src/shared/form-design-capabilities.js';
+
+import {
   extractFormRules,
   isConditionGroup,
   type OaConditionGroup,
@@ -6,34 +14,6 @@ import {
   type OaFormRule,
 } from '../../../../src/shared/form-rules/index.js';
 import type { ConditionFieldMeta } from '@/components/composite/ConditionRuleBuilder';
-
-export type OaControlType =
-  | 'text'
-  | 'textarea'
-  | 'number'
-  | 'currency'
-  | 'select'
-  | 'multiselect'
-  | 'switch'
-  | 'date'
-  | 'daterange'
-  | 'user'
-  | 'dept'
-  | 'attachment'
-  | 'subtable'
-  | 'divider'
-  | 'note';
-
-export type OaControlCategory = 'basic' | 'business' | 'layout';
-
-export interface OaControlMeta {
-  type: OaControlType;
-  label: string;
-  category: OaControlCategory;
-  defaultTitle: string;
-  defaultPlaceholder?: string;
-  deprecated?: boolean;
-}
 
 export type OaLinkageOp = 'eq' | 'neq' | 'gt' | 'lt' | 'contains';
 
@@ -100,23 +80,6 @@ export const CONTROL_CATEGORY_LABELS: Record<OaControlCategory, string> = {
   layout: '布局与说明',
 };
 
-export const CONTROL_CATALOG: OaControlMeta[] = [
-  { type: 'text', label: '单行文本', category: 'basic', defaultTitle: '文本字段', defaultPlaceholder: '请输入' },
-  { type: 'textarea', label: '多行文本', category: 'basic', defaultTitle: '详细说明', defaultPlaceholder: '请输入详细说明' },
-  { type: 'number', label: '数字', category: 'basic', defaultTitle: '数量', defaultPlaceholder: '0' },
-  { type: 'currency', label: '金额', category: 'basic', defaultTitle: '金额（元）', defaultPlaceholder: '0.00' },
-  { type: 'select', label: '单选框', category: 'basic', defaultTitle: '单选项' },
-  { type: 'multiselect', label: '多选框', category: 'basic', defaultTitle: '多选项' },
-  { type: 'switch', label: '开关', category: 'basic', defaultTitle: '是否确认' },
-  { type: 'date', label: '日期', category: 'basic', defaultTitle: '日期', defaultPlaceholder: '请选择日期' },
-  { type: 'daterange', label: '日期区间', category: 'basic', defaultTitle: '起止日期' },
-  { type: 'user', label: '选人', category: 'business', defaultTitle: '相关人员' },
-  { type: 'dept', label: '选部门', category: 'business', defaultTitle: '所属部门', deprecated: true },
-  { type: 'attachment', label: '附件', category: 'business', defaultTitle: '相关附件' },
-  { type: 'subtable', label: '明细子表', category: 'business', defaultTitle: '费用明细' },
-  { type: 'divider', label: '分组分割线', category: 'layout', defaultTitle: '基本信息' },
-  { type: 'note', label: '说明文字', category: 'layout', defaultTitle: '填写提示' },
-];
 
 const KNOWN_SCHEMA_KEYS = new Set([
   'type',
@@ -344,12 +307,25 @@ export function schemaToControls(
       typeof prop.items === 'object' &&
       Array.isArray((prop.items as Record<string, unknown>).enum)
     ) {
-      enumValues = (
-        (prop.items as Record<string, unknown>).enum as unknown[]
-      ).map((v) => String(v));
+      enumValues = ((prop.items as Record<string, unknown>).enum as unknown[]).map((v) =>
+        String(v),
+      );
     }
 
     const rawSchemaExtras = pickExtras(prop, KNOWN_SCHEMA_KEYS);
+    // 可视化编辑只管理已支持的属性；保留Agent写入的扩展、原始类型及不可编辑默认值。
+    rawSchemaExtras['x-oa'] = { ...xOa };
+    rawSchemaExtras.type = prop.type;
+    if (Array.isArray(prop.enum)) rawSchemaExtras.enum = prop.enum;
+    if (prop.default !== undefined && (!['string', 'number', 'boolean'].includes(typeof prop.default) || prop.default === '')) {
+      rawSchemaExtras.default = prop.default;
+    }
+    if (
+      typeof prop.format === 'string' &&
+      !['date', 'email', 'uri'].includes(prop.format)
+    ) {
+      rawSchemaExtras.format = prop.format;
+    }
     const subtableColumns =
       controlType === 'subtable' ? parseSubtableColumns(prop, propUi) : undefined;
     if (controlType === 'subtable' && prop.items) {
@@ -377,9 +353,7 @@ export function schemaToControls(
       title: typeof prop.title === 'string' ? prop.title : key,
       description: typeof prop.description === 'string' ? prop.description : '',
       placeholder:
-        typeof propUi['ui:placeholder'] === 'string'
-          ? propUi['ui:placeholder']
-          : '',
+        typeof propUi['ui:placeholder'] === 'string' ? propUi['ui:placeholder'] : '',
       required: requiredSet.has(key),
       defaultValue: defaultVal,
       readonly: propUi['ui:readonly'] === true ? true : undefined,
@@ -390,23 +364,17 @@ export function schemaToControls(
       minLength: typeof prop.minLength === 'number' ? prop.minLength : undefined,
       maxLength: typeof prop.maxLength === 'number' ? prop.maxLength : undefined,
       pattern: typeof prop.pattern === 'string' ? prop.pattern : undefined,
-      format:
-        prop.format === 'email' || prop.format === 'uri'
-          ? prop.format
-          : undefined,
+      format: prop.format === 'email' || prop.format === 'uri' ? prop.format : undefined,
       maxItems: typeof prop.maxItems === 'number' ? prop.maxItems : undefined,
       multiple:
         controlType === 'user'
           ? prop.type === 'array' || uiOptions.multiple === true
           : undefined,
-      defaultCurrentUser:
-        xOa.defaultCurrentUser === true ? true : undefined,
+      defaultCurrentUser: xOa.defaultCurrentUser === true ? true : undefined,
       defaultToday:
         controlType === 'date' && xOa.defaultToday === true ? true : undefined,
       showUppercaseRmb:
-        controlType === 'currency'
-          ? uiOptions.showUppercaseRmb !== false
-          : undefined,
+        controlType === 'currency' ? uiOptions.showUppercaseRmb !== false : undefined,
       decimalPlaces:
         controlType === 'currency'
           ? typeof uiOptions.decimalPlaces === 'number'
@@ -418,7 +386,10 @@ export function schemaToControls(
       formula: typeof formulas[key] === 'string' ? formulas[key] : undefined,
       linkage: linkageMap[key],
       rawSchemaExtras,
-      rawUiExtras: pickExtras(propUi, KNOWN_UI_KEYS),
+      rawUiExtras: {
+        ...pickExtras(propUi, KNOWN_UI_KEYS),
+        ...(propUi['ui:options'] ? { 'ui:options': propUi['ui:options'] } : {}),
+      },
     };
   });
 
@@ -426,6 +397,8 @@ export function schemaToControls(
     formSchema,
     new Set(['type', 'properties', 'required', 'x-oa']),
   );
+  const extendedXoa = pickExtras(rootXoa, new Set(['rules', 'formulas', 'linkage']));
+  if (Object.keys(extendedXoa).length) rootExtras['x-oa'] = extendedXoa;
   const rootUiExtras: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(uiSchema)) {
     if (k !== 'ui:order' && !properties[k]) {
@@ -456,15 +429,16 @@ export function controlsToSchema(
     const key = item.key.trim();
     if (!key) continue;
     order.push(key);
-    if (
-      item.required &&
-      item.controlType !== 'divider' &&
-      item.controlType !== 'note'
-    ) {
+    if (item.required && item.controlType !== 'divider' && item.controlType !== 'note') {
       required.push(key);
     }
 
-    const xOaMeta: Record<string, unknown> = { controlType: item.controlType };
+    const xOaMeta: Record<string, unknown> = {
+      ...((item.rawSchemaExtras['x-oa'] ?? {}) as Record<string, unknown>),
+      controlType: item.controlType,
+    };
+    delete xOaMeta.defaultCurrentUser;
+    delete xOaMeta.defaultToday;
     if (item.defaultCurrentUser) {
       xOaMeta.defaultCurrentUser = true;
     }
@@ -490,6 +464,12 @@ export function controlsToSchema(
     }
 
     const propUi: Record<string, unknown> = { ...item.rawUiExtras };
+    const preservedOptions = {
+      ...((propUi['ui:options'] ?? {}) as Record<string, unknown>),
+    };
+    delete preservedOptions.colSpan;
+    if (Object.keys(preservedOptions).length) propUi['ui:options'] = preservedOptions;
+    else delete propUi['ui:options'];
     if (item.placeholder) {
       propUi['ui:placeholder'] = item.placeholder;
     }
@@ -497,16 +477,13 @@ export function controlsToSchema(
       propUi['ui:readonly'] = true;
     }
     if (item.colSpan === 6) {
-      const existingOpts = (propUi['ui:options'] ?? {}) as Record<
-        string,
-        unknown
-      >;
+      const existingOpts = (propUi['ui:options'] ?? {}) as Record<string, unknown>;
       propUi['ui:options'] = { ...existingOpts, colSpan: 6 };
     }
 
     switch (item.controlType) {
       case 'text':
-        prop.type = 'string';
+        prop.type = item.rawSchemaExtras.type === 'object' ? 'object' : 'string';
         if (item.minLength !== undefined) prop.minLength = item.minLength;
         if (item.maxLength !== undefined) prop.maxLength = item.maxLength;
         if (item.pattern) prop.pattern = item.pattern;
@@ -519,8 +496,7 @@ export function controlsToSchema(
         if (item.maxLength !== undefined) prop.maxLength = item.maxLength;
         break;
       case 'number':
-        prop.type =
-          item.rawSchemaExtras.type === 'integer' ? 'integer' : 'number';
+        prop.type = item.rawSchemaExtras.type === 'integer' ? 'integer' : 'number';
         if (item.minimum !== undefined) prop.minimum = item.minimum;
         if (item.maximum !== undefined) prop.maximum = item.maximum;
         break;
@@ -531,29 +507,39 @@ export function controlsToSchema(
         if (item.maximum !== undefined) prop.maximum = item.maximum;
         if (
           item.showUppercaseRmb === false ||
-          (item.decimalPlaces !== undefined && item.decimalPlaces !== 2)
+          (item.decimalPlaces !== undefined && item.decimalPlaces !== 2) ||
+          typeof ((propUi['ui:options'] ?? {}) as Record<string, unknown>)
+            .showUppercaseRmb === 'boolean' ||
+          typeof ((propUi['ui:options'] ?? {}) as Record<string, unknown>)
+            .decimalPlaces === 'number'
         ) {
-          const curOpts = (propUi['ui:options'] ?? {}) as Record<
-            string,
-            unknown
-          >;
+          const curOpts = (propUi['ui:options'] ?? {}) as Record<string, unknown>;
           propUi['ui:options'] = {
             ...curOpts,
-            ...(item.showUppercaseRmb === false ? { showUppercaseRmb: false } : {}),
-            ...(item.decimalPlaces !== undefined && item.decimalPlaces !== 2
-              ? { decimalPlaces: item.decimalPlaces }
-              : {}),
+            showUppercaseRmb: item.showUppercaseRmb !== false,
+            decimalPlaces: item.decimalPlaces ?? 2,
           };
         }
         break;
       }
-      case 'select':
+      case 'select': {
         prop.type = 'string';
-        prop.enum = item.enumValues.length > 0 ? item.enumValues : ['选项一'];
+        const originalEnum = item.rawSchemaExtras.enum;
+        const sameEnum =
+          Array.isArray(originalEnum) &&
+          JSON.stringify(originalEnum.map(String)) === JSON.stringify(item.enumValues);
+        prop.enum = sameEnum
+          ? originalEnum
+          : item.enumValues.length > 0
+            ? item.enumValues
+            : ['选项一'];
+        if (sameEnum && typeof item.rawSchemaExtras.type === 'string')
+          prop.type = item.rawSchemaExtras.type;
         if (item.displayStyle === 'radio') {
           propUi['ui:widget'] = 'radio';
         }
         break;
+      }
       case 'multiselect':
         prop.type = 'array';
         prop.uniqueItems = true;
@@ -578,13 +564,16 @@ export function controlsToSchema(
         propUi['ui:widget'] = 'DateRangeWidget';
         break;
       case 'user':
+        if (!item.multiple && propUi['ui:options']) {
+          propUi['ui:options'] = {
+            ...(propUi['ui:options'] as Record<string, unknown>),
+            multiple: false,
+          };
+        }
         if (item.multiple) {
           prop.type = 'array';
           prop.items = { type: 'string' };
-          const curOpts = (propUi['ui:options'] ?? {}) as Record<
-            string,
-            unknown
-          >;
+          const curOpts = (propUi['ui:options'] ?? {}) as Record<string, unknown>;
           propUi['ui:options'] = { ...curOpts, multiple: true };
         } else {
           prop.type = 'string';
@@ -614,6 +603,18 @@ export function controlsToSchema(
         prop.type = 'array';
         const cols = item.subtableColumns ?? [];
         if (cols.length > 0) {
+          const originalItems = (item.rawSchemaExtras.items ?? {}) as Record<
+            string,
+            unknown
+          >;
+          const originalProps = (originalItems.properties ?? {}) as Record<
+            string,
+            Record<string, unknown>
+          >;
+          const originalItemUi = (item.rawUiExtras.items ?? {}) as Record<
+            string,
+            Record<string, unknown>
+          >;
           const itemProperties: Record<string, Record<string, unknown>> = {};
           const itemRequired: string[] = [];
           const itemUi: Record<string, Record<string, unknown>> = {};
@@ -623,24 +624,29 @@ export function controlsToSchema(
             const cKey = col.key.trim();
             if (!cKey) continue;
             const cProp: Record<string, unknown> = {
+              ...(originalProps[cKey] ?? {}),
               title: col.title || cKey,
             };
+            if (originalItemUi[cKey]) itemUi[cKey] = { ...originalItemUi[cKey] };
             if (col.required) itemRequired.push(cKey);
             if (col.type === 'number') {
-              cProp.type = 'number';
+              cProp.type = originalProps[cKey]?.type === 'integer' ? 'integer' : 'number';
               if (col.sum) summaryKeys.push(cKey);
             } else if (col.type === 'currency') {
               cProp.type = 'number';
-              cProp.minimum = 0;
-              itemUi[cKey] = { 'ui:widget': 'CurrencyWidget' };
+              cProp.minimum = originalProps[cKey]?.minimum ?? 0;
+              itemUi[cKey] = { ...itemUi[cKey], 'ui:widget': 'CurrencyWidget' };
               if (col.sum) summaryKeys.push(cKey);
             } else if (col.type === 'date') {
               cProp.type = 'string';
               cProp.format = 'date';
-              itemUi[cKey] = { 'ui:widget': 'DateWidget' };
+              itemUi[cKey] = { ...itemUi[cKey], 'ui:widget': 'DateWidget' };
             } else if (col.type === 'select') {
               cProp.type = 'string';
-              cProp.enum =
+              const previousEnum = originalProps[cKey]?.enum;
+              const sameNumericEnum = Array.isArray(previousEnum) && JSON.stringify(previousEnum.map(String)) === JSON.stringify(col.enumValues);
+              if (sameNumericEnum && typeof originalProps[cKey]?.type === 'string') cProp.type = originalProps[cKey].type;
+              cProp.enum = sameNumericEnum ? previousEnum :
                 col.enumValues && col.enumValues.length > 0
                   ? col.enumValues
                   : ['选项一', '选项二'];
@@ -651,13 +657,15 @@ export function controlsToSchema(
           }
 
           prop.items = {
+            ...originalItems,
             type: 'object',
             properties: itemProperties,
-            ...(itemRequired.length > 0 ? { required: itemRequired } : {}),
+            required: itemRequired,
           };
           if (Object.keys(itemUi).length > 0) {
             propUi.items = itemUi;
           }
+          delete xOaMeta.subtableSummaryKeys;
           if (summaryKeys.length > 0) {
             xOaMeta.subtableSummaryKeys = summaryKeys;
           }
@@ -688,12 +696,13 @@ export function controlsToSchema(
     }
     if (
       item.linkage &&
-      (item.linkage.whenField ||
-        (item.linkage.conditions ?? []).some((c) => c.whenField))
+      (item.linkage.whenField || (item.linkage.conditions ?? []).some((c) => c.whenField))
     ) {
       linkage[key] = item.linkage;
     }
 
+    if (prop.type === 'array' && item.maxItems !== undefined)
+      prop.maxItems = item.maxItems;
     properties[key] = prop;
     if (Object.keys(propUi).length > 0) {
       uiSchema[key] = propUi;
@@ -713,6 +722,7 @@ export function controlsToSchema(
   const hasLegacyLinkage = rules === undefined && Object.keys(linkage).length > 0;
   if (formulas.length > 0 || hasRules || hasLegacyLinkage) {
     formSchema['x-oa'] = {
+      ...((rootExtras['x-oa'] ?? {}) as Record<string, unknown>),
       ...(formulas.length > 0 ? { formulas } : {}),
       ...(hasRules ? { rules } : {}),
       ...(hasLegacyLinkage ? { linkage } : {}),
