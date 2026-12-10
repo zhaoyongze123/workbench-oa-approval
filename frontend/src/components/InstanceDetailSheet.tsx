@@ -501,7 +501,6 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
                       disabled={busy}
                       onClick={() => {
                         const targetId = detail.instance.id;
-                        onClose();
                         void navigate(`/new?relaunchFrom=${targetId}`);
                       }}
                     >

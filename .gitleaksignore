@@ -1,0 +1,3 @@
+# Verified historical false positive: analytics metric identifier, not a credential.
+# Only this exact commit/path/rule/line is ignored; all other findings remain blocking.
+f7c09aaec7489aafb966f77d0e2a9d47487caee8:src/analytics/analytics.service.ts:generic-api-key:246
