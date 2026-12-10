@@ -124,19 +124,30 @@ export class SettingsService {
     return result;
   }
 
-  private configurationDigest(category: SettingsCategory, value: SystemSettingsBundle[SettingsCategory]) {
+  private configurationDigest(category: SettingsCategory, value: SystemSettingsBundle[SettingsCategory], revision: string | null = null) {
     return createHash('sha256').update(JSON.stringify([
-      category, Object.entries(value).sort(([a], [b]) => a.localeCompare(b)),
+      category, revision, Object.entries(value).sort(([a], [b]) => a.localeCompare(b)),
     ])).digest('hex');
   }
 
+  private configurationRevision(category: SettingsCategory) {
+    return this.dbCtx.db.select({ updatedAt: systemSettings.updatedAt }).from(systemSettings).where(eq(systemSettings.key, category)).get()?.updatedAt ?? null;
+  }
+
+  private nextConfigurationRevision(category: SettingsCategory) {
+    const previous = Date.parse(this.configurationRevision(category) ?? '');
+    return new Date(Math.max(Date.now(), Number.isFinite(previous) ? previous + 1 : 0)).toISOString();
+  }
+
   getConfiguration() {
-    const settings = this.getAllSettings();
-    const digests = Object.fromEntries(
-      (Object.keys(settings) as SettingsCategory[]).map((category) =>
-        [category, this.configurationDigest(category, settings[category])]),
-    );
-    return { settings, digests, writableCategories: writableSettingsCategorySchema.options };
+    return this.dbCtx.sqlite.transaction(() => {
+      const settings = this.getAllSettings();
+      const digests = Object.fromEntries(
+        (Object.keys(settings) as SettingsCategory[]).map((category) =>
+          [category, this.configurationDigest(category, settings[category], this.configurationRevision(category))]),
+      );
+      return { settings, digests, writableCategories: writableSettingsCategorySchema.options };
+    })();
   }
 
   planCategoryChange(actorId: string, category: SettingsCategory, patch: unknown) {
@@ -144,16 +155,18 @@ export class SettingsService {
       throw new BadRequestException('Agent 不允许修改此类系统配置');
     }
     const normalized = validateSettingsPatch(category, patch);
-    const before = this.getAllSettings()[category];
-    const after = { ...before, ...normalized };
-    const expectedDigest = this.configurationDigest(category, before);
-    const changeDigest = createHash('sha256').update(JSON.stringify([
-      actorId, category, expectedDigest, Object.entries(normalized).sort(([a], [b]) => a.localeCompare(b)),
-    ])).digest('hex');
-    const changedKeys = Object.keys(normalized).filter((key) =>
-      (before as unknown as Record<string, unknown>)[key] !== normalized[key],
-    ).sort();
-    return { category, before, after, patch: normalized, expectedDigest, changeDigest, changedKeys };
+    return this.dbCtx.sqlite.transaction(() => {
+      const before = this.getAllSettings()[category];
+      const after = { ...before, ...normalized };
+      const expectedDigest = this.configurationDigest(category, before, this.configurationRevision(category));
+      const changeDigest = createHash('sha256').update(JSON.stringify([
+        actorId, category, expectedDigest, Object.entries(normalized).sort(([a], [b]) => a.localeCompare(b)),
+      ])).digest('hex');
+      const changedKeys = Object.keys(normalized).filter((key) =>
+        (before as unknown as Record<string, unknown>)[key] !== normalized[key],
+      ).sort();
+      return { category, before, after, patch: normalized, expectedDigest, changeDigest, changedKeys };
+    })();
   }
 
   confirmCategoryChange(actorId: string, category: SettingsCategory, patch: unknown, expectedDigest: string, confirmedChangeDigest: string) {
@@ -189,7 +202,7 @@ export class SettingsService {
   }
 
   private persistCategory(actorId: string, category: SettingsCategory, before: SystemSettingsBundle[SettingsCategory], merged: SystemSettingsBundle[SettingsCategory], confirmationDigest?: string) {
-    const now = new Date().toISOString();
+    const now = this.nextConfigurationRevision(category);
     this.dbCtx.db.insert(systemSettings).values({
       key: category, category, valueJson: JSON.stringify(merged), updatedBy: actorId, updatedAt: now,
     }).onConflictDoUpdate({
@@ -205,17 +218,16 @@ export class SettingsService {
   }
 
   resetCategory(actorId: string, category: SettingsCategory) {
-    const current = this.getAllSettings();
-    const defaults = { ...DEFAULT_SETTINGS[category] } as Record<
-      string,
-      unknown
-    >;
-    if (category === 'data') {
-      defaults.lastBackupAt = current.data.lastBackupAt;
-    }
-    const now = new Date().toISOString();
-
     const tx = this.dbCtx.sqlite.transaction(() => {
+      const current = this.getAllSettings();
+      const defaults = { ...DEFAULT_SETTINGS[category] } as Record<
+        string,
+        unknown
+      >;
+      if (category === 'data') {
+        defaults.lastBackupAt = current.data.lastBackupAt;
+      }
+      const now = this.nextConfigurationRevision(category);
       const existing = this.dbCtx.db
         .select()
         .from(systemSettings)
@@ -258,7 +270,7 @@ export class SettingsService {
         })
         .run();
     });
-    tx();
+    tx.immediate();
     return this.getAllSettings();
   }
 

@@ -84,6 +84,15 @@ describe('B4: System Settings, SQLite Backup, Audit Logs & System Status', () =>
     expect(meta.items[0]).not.toHaveProperty('beforeJson');
     expect(meta.items[0]).not.toHaveProperty('afterJson');
 
+    // A -> B -> A still invalidates the old confirmation; a newly planned change works.
+    const original = settings.planCategoryChange(admin.id, 'notification', { reminderCooldownHours: 9 });
+    settings.updateCategory(admin.id, 'notification', { reminderCooldownHours: 10 });
+    settings.updateCategory(admin.id, 'notification', { reminderCooldownHours: 8 });
+    expect(() => settings.confirmCategoryChange(admin.id, 'notification', original.patch, original.expectedDigest, original.changeDigest)).toThrow();
+    const replanned = settings.planCategoryChange(admin.id, 'notification', original.patch);
+    expect(replanned.changeDigest).not.toBe(original.changeDigest);
+    expect(settings.confirmCategoryChange(admin.id, 'notification', replanned.patch, replanned.expectedDigest, replanned.changeDigest).settings.notification.reminderCooldownHours).toBe(9);
+
     // SQLite consistent backup
     const backup = await settings.createDatabaseBackup(admin.id);
     expect(backup.filename).toMatch(/^oa-backup-.*\.sqlite$/);

@@ -47,6 +47,10 @@ export class UserPreferencesService {
       .from(userPreferences)
       .where(eq(userPreferences.userId, userId))
       .get();
+    return this.decode(row);
+  }
+
+  private decode(row: typeof userPreferences.$inferSelect | undefined): PersonalPreferences {
     if (!row) return structuredClone(DEFAULT_PERSONAL_PREFERENCES);
     return {
       notifications: {
@@ -63,8 +67,9 @@ export class UserPreferencesService {
   }
 
   snapshot(userId: string) {
-    const preferences = this.get(userId);
-    return { preferences, preferencesDigest: this.digest(userId, preferences) };
+    const row = this.dbCtx.db.select().from(userPreferences).where(eq(userPreferences.userId, userId)).get();
+    const preferences = this.decode(row);
+    return { preferences, preferencesDigest: createHash('sha256').update(JSON.stringify([this.digest(userId, preferences), row?.updatedAt ?? null])).digest('hex') };
   }
 
   patch(userId: string, input: z.infer<typeof personalPreferencesPatchSchema>) {
@@ -91,7 +96,7 @@ export class UserPreferencesService {
           ...parsed.patch.notifications,
         },
       };
-      if (this.digest(userId, next) !== current.preferencesDigest) {
+      if (this.digest(userId, next) !== this.digest(userId, current.preferences)) {
         this.update(userId, next);
       }
       return this.snapshot(userId);
@@ -113,29 +118,33 @@ export class UserPreferencesService {
   }
 
   update(userId: string, value: PersonalPreferences): PersonalPreferences {
-    const now = new Date().toISOString();
-    this.dbCtx.db
-      .insert(userPreferences)
-      .values({
-        userId,
-        notificationPreferencesJson: JSON.stringify(value.notifications),
-        commonCommentsJson: JSON.stringify(value.commonComments),
-        defaultWorkbench: value.defaultWorkbench,
-        favoriteTemplateIdsJson: JSON.stringify(value.favoriteTemplateIds),
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: userPreferences.userId,
-        set: {
+    return this.dbCtx.sqlite.transaction(() => {
+      const previous = this.dbCtx.db.select({ updatedAt: userPreferences.updatedAt }).from(userPreferences).where(eq(userPreferences.userId, userId)).get();
+      const timestamp = Date.parse(previous?.updatedAt ?? '');
+      const now = new Date(Math.max(Date.now(), Number.isFinite(timestamp) ? timestamp + 1 : 0)).toISOString();
+      this.dbCtx.db
+        .insert(userPreferences)
+        .values({
+          userId,
           notificationPreferencesJson: JSON.stringify(value.notifications),
           commonCommentsJson: JSON.stringify(value.commonComments),
           defaultWorkbench: value.defaultWorkbench,
           favoriteTemplateIdsJson: JSON.stringify(value.favoriteTemplateIds),
           updatedAt: now,
-        },
-      })
-      .run();
-    return this.get(userId);
+        })
+        .onConflictDoUpdate({
+          target: userPreferences.userId,
+          set: {
+            notificationPreferencesJson: JSON.stringify(value.notifications),
+            commonCommentsJson: JSON.stringify(value.commonComments),
+            defaultWorkbench: value.defaultWorkbench,
+            favoriteTemplateIdsJson: JSON.stringify(value.favoriteTemplateIds),
+            updatedAt: now,
+          },
+        })
+        .run();
+      return this.get(userId);
+    }).immediate();
   }
 
   private parseJson<T>(raw: string, fallback: T): T {

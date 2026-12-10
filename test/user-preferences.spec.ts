@@ -53,6 +53,10 @@ describe('UserPreferencesService', () => {
       expectedDigest: changed.preferencesDigest,
       patch: { notifications: { reminder: true } },
     })).toEqual(changed);
+    const restored = service.patch('u_req', { expectedDigest: changed.preferencesDigest, patch: { notifications: { reminder: false } } });
+    expect(restored.preferences).toEqual(baseline.preferences);
+    expect(restored.preferencesDigest).not.toBe(baseline.preferencesDigest);
+    expect(() => service.patch('u_req', patch)).toThrow();
     expect(service.get('u_mgr').defaultWorkbench).toBe('todo');
     expect(context.db.select().from(userPreferences).where(eq(userPreferences.userId, 'u_mgr')).get()).toBeUndefined();
   });
