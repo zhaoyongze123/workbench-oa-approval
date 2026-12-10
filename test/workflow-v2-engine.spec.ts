@@ -232,11 +232,39 @@ describe('Workflow v2 Engine, Approver Strategies & Field Permissions', () => {
     const closeTask = afterVp.tasks.find(
       (task) => task.status === 'pending' && task.assigneeId === closer.id,
     )!;
+    const closeDetail = approvals2.getInstance(closer.id, created.instance.id);
+    const finCandidate = closeDetail.returnCandidates?.find(
+      (candidate) => candidate.targetStageId === 'stage_fin',
+    );
+    if (!finCandidate) throw new Error('Expected actual return candidate for stage_fin');
+
+    await expect(
+      approvals2.returnTask(closer.id, {
+        instanceId: created.instance.id,
+        taskId: closeTask.id,
+        targetStageId: 'stage_fin',
+        expectedLockVersion: closeDetail.instance.lockVersion - 1,
+        expectedReopenedStageIds: finCandidate.reopenedStages.map((stage) => stage.stageId),
+        comment: '过期的确认',
+      }),
+    ).rejects.toThrow(ConflictException);
+    await expect(
+      approvals2.returnTask(closer.id, {
+        instanceId: created.instance.id,
+        taskId: closeTask.id,
+        targetStageId: 'stage_fin',
+        expectedLockVersion: closeDetail.instance.lockVersion,
+        expectedReopenedStageIds: ['stage_fin'],
+        comment: '过期的影响范围',
+      }),
+    ).rejects.toThrow(ConflictException);
 
     const returned = await approvals2.returnTask(closer.id, {
       instanceId: created.instance.id,
       taskId: closeTask.id,
       targetStageId: 'stage_fin',
+      expectedLockVersion: closeDetail.instance.lockVersion,
+      expectedReopenedStageIds: finCandidate.reopenedStages.map((stage) => stage.stageId),
       comment: '并行节点需重新核对',
     });
     expect(returned.returnImpact?.reopenedStageIds).toContain('stage_fin');

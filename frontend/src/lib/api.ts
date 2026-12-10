@@ -997,7 +997,13 @@ export const api = {
     }),
   returnTask: (
     instanceId: string,
-    payload: { taskId: string; targetStageId?: string; comment: string },
+    payload: {
+      taskId: string;
+      targetStageId?: string;
+      expectedLockVersion: number;
+      expectedReopenedStageIds: string[];
+      comment: string;
+    },
   ) =>
     request<InstanceDetail>(`/api/approvals/${instanceId}/return`, {
       method: 'POST',

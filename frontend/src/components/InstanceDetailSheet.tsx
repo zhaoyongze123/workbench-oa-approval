@@ -215,9 +215,17 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
       );
       if (!pendingTask) throw new Error('未找到当前用户的待办任务');
       if (!returnTargetStageId) throw new Error('请先选择退回目标节点');
+      const selectedCandidate = detailQuery.data!.returnCandidates?.find(
+        (candidate) => candidate.targetStageId === returnTargetStageId,
+      );
+      if (!selectedCandidate) throw new Error('退回影响范围已变化，请刷新审批详情');
       return api.returnTask(instanceId!, {
         taskId: pendingTask.id,
         targetStageId: returnTargetStageId,
+        expectedLockVersion: detailQuery.data!.instance.lockVersion,
+        expectedReopenedStageIds: selectedCandidate.reopenedStages.map(
+          (stage) => stage.stageId,
+        ),
         comment: decisionComment.trim(),
       });
     },

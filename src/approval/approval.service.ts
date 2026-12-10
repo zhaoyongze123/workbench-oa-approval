@@ -1643,6 +1643,8 @@ export class ApprovalService {
       taskId: string;
       targetStageId?: string;
       comment: string;
+      expectedLockVersion?: number;
+      expectedReopenedStageIds?: string[];
       channel?: ActionChannel;
     },
   ) {
@@ -1656,6 +1658,13 @@ export class ApprovalService {
     }
     if (instance.status !== 'pending') {
       throw new ConflictException('审批实例已结束，无法退回');
+    }
+    if (
+      input.expectedLockVersion !== undefined &&
+      (!Number.isInteger(input.expectedLockVersion) ||
+        input.expectedLockVersion !== instance.lockVersion)
+    ) {
+      throw new ConflictException('退回预览已过期，请刷新审批详情并重新确认影响范围');
     }
 
     const allTasks = this.dbCtx.db
@@ -1722,6 +1731,17 @@ export class ApprovalService {
     );
     if (!selectedCandidate) {
       throw new BadRequestException('目标节点不在本轮实际经过的可退回路径中');
+    }
+    if (input.expectedReopenedStageIds) {
+      const expected = [...input.expectedReopenedStageIds].sort();
+      const actual = selectedCandidate.reopenedStages.map((stage) => stage.stageId).sort();
+      if (
+        new Set(expected).size !== expected.length ||
+        expected.length !== actual.length ||
+        expected.some((stageId, index) => stageId !== actual[index])
+      ) {
+        throw new ConflictException('退回影响范围已变化，请刷新审批详情并重新确认');
+      }
     }
     const targetCheckpoint = this.dbCtx.db
       .select()

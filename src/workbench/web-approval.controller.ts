@@ -112,6 +112,8 @@ const transferTaskSchema = z.object({
 const returnTaskSchema = z.object({
   taskId: z.string().min(1),
   targetStageId: z.string().min(1).optional(),
+  expectedLockVersion: z.number().int().min(0),
+  expectedReopenedStageIds: z.array(z.string().min(1)).min(1).max(100),
   comment: z.string().trim().min(1).max(1000),
 });
 
