@@ -44,6 +44,8 @@ skills:
     entry: oa-business-analysis/SKILL.md
     actionIds:
       - oa.analytics.query
+      - oa.analytics.capabilities
+      - oa.analytics.export
   - key: oa-system-administration
     entry: oa-system-administration/SKILL.md
     actionIds:

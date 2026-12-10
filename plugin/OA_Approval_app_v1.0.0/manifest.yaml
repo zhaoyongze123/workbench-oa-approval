@@ -205,12 +205,65 @@ actions:
         type: string
       groupBy:
         type: string
-        enum: [overview, day, week, month, template]
+        enum: [overview, day, week, month, template, user, stage]
         default: overview
       limit:
         type: integer
         default: 20
     body:
+      from: "{{input.from}}"
+      to: "{{input.to}}"
+      templateId: "{{input.templateId}}"
+      metricField: "{{input.metricField}}"
+      groupBy: "{{input.groupBy}}"
+      limit: "{{input.limit}}"
+  - key: oa.analytics.capabilities
+    name: 读取统计能力与口径
+    description: 仅授权管理员，读取维度指标单位和指定模板可统计数值字段。
+    method: POST
+    url: "{{base}}/api/actions/analytics/capabilities"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:analytics:read
+    input:
+      templateId:
+        type: string
+    body:
+      templateId: "{{input.templateId}}"
+  - key: oa.analytics.export
+    name: 导出有界统计报告
+    description: 仅授权管理员导出聚合报告，最多64KiB；超出预算明确拒绝，不返回文件链接。
+    method: POST
+    url: "{{base}}/api/actions/analytics/export"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:analytics:read
+    input:
+      from:
+        type: string
+        required: true
+      to:
+        type: string
+        required: true
+      templateId:
+        type: string
+      metricField:
+        type: string
+      groupBy:
+        type: string
+        enum: [overview, day, week, month, template, user, stage]
+        default: overview
+      limit:
+        type: integer
+        default: 20
+      format:
+        type: string
+        enum: [json, csv]
+        default: json
+    body:
+      format: "{{input.format}}"
       from: "{{input.from}}"
       to: "{{input.to}}"
       templateId: "{{input.templateId}}"

@@ -23,6 +23,7 @@
 | oa.admin.organization.change | oa:org:admin:write | 委托管理员；部门/组创建更新删除、用户归属，计划确认；引用保护 | 不包含角色/状态；摘要冲突需重新确认 |
 | oa.approval.read | oa:read | 按分区有界查询，历史字段保守过滤，审计元信息，受限预测不开放 | 只读，明确省略大字段及预测状态 |
 | oa.preferences.update | oa:write | 本人通知、常用意见、默认工作台、收藏模板局部更新；绑定 context 返回的 preferencesDigest，新增收藏必须有发起权限 | 过期摘要409，无写入；未知结果重新读取；不接受用户ID |
+| oa.analytics.capabilities / oa.analytics.export | oa:analytics:read | 委托管理员；口径、字段、人员/节点维度，聚合JSON/CSV报告 | 64KiB及分组预算，超限拒绝；无平台文件链接 |
 | oa.context.get | oa:read | 无参数，仅本人平台身份、OA组织摘要及业务偏好，附加本人偏好摘要 preferencesDigest；不含模拟头像/资料URL，不授予管理权限 | 查询可重试，no-store/private；未知参数400 |
 | oa.workbench.summary | oa:read | 无参数，仅本人todo/done/initiated/cc与可见未读计数，与Web共用摘要服务 | 查询可重试；未知参数400；无权/停用拒绝 |
 | oa.template.list | oa:read | 仅当前成员可发起的已发布模板 | 查询可重试 |

@@ -220,13 +220,81 @@ export class AnalyticsService {
 
   }
 
-  query(filter: AnalyticsFilter & { from: string; to: string; groupBy: 'overview' | 'day' | 'week' | 'month' | 'template'; limit: number }) {
+  capabilities(templateId?: string) {
+    const fields: Array<{ key: string; title: string }> = [];
+    if (templateId) {
+      const latest = this.dbCtx.db.select({ schema: approvalTemplateVersions.formSchemaJson })
+        .from(approvalTemplateVersions).innerJoin(approvalTemplates, and(eq(approvalTemplates.id, approvalTemplateVersions.templateId), eq(approvalTemplates.latestVersionNo, approvalTemplateVersions.versionNo)))
+        .where(eq(approvalTemplates.id, templateId)).get();
+      if (!latest) throw new BadRequestException('模板不存在或尚未发布');
+      const properties = (JSON.parse(latest.schema) as { properties?: Record<string, { type?: string; title?: string }> }).properties ?? {};
+      for (const [key, property] of Object.entries(properties).sort(([a], [b]) => a.localeCompare(b))) {
+        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) || !['integer','number'].includes(property.type ?? '')) continue;
+        if (!this.isMetricRestricted(templateId, key)) fields.push({ key, title: property.title ?? key });
+      }
+    }
+    return {
+      timezone: 'UTC', cohort: 'instance_created_at', maxDays: 366, maxGroups: 100,
+      groupBy: ['overview', 'day', 'week', 'month', 'template', 'user', 'stage'],
+      metrics: [
+        { key: 'total', unit: 'count', definition: '期间发起审批数' },
+        { key: 'completed', unit: 'count', definition: '当前同意或驳回实例数，不含撤回' },
+        { key: 'completionRate', unit: 'percent', definition: 'completed / total × 100' },
+        { key: 'approvalRate', unit: 'percent', definition: 'approved / completed × 100' },
+        { key: 'avgDurationHours', unit: 'hour', definition: '已完成实例创建至最终更新时间均值' },
+        { key: 'medianDurationHours', unit: 'hour', definition: 'nearest-rank P50' },
+        { key: 'p95DurationHours', unit: 'hour', definition: 'nearest-rank P95' },
+        { key: 'overduePendingCount', unit: 'count', definition: '当前截止时间已过的待办任务数' },
+        { key: 'totalReminders', unit: 'count', definition: '期间发起审批对应任务累计催办次数' },
+        { key: 'businessMetric', unit: 'field-defined', definition: '授权数值字段 count/sum/avg/max，不推断货币单位' },
+        { key: 'handledCount', unit: 'count', definition: '同意、驳回任务数（user/stage）' },
+        { key: 'avgHandleHours', unit: 'hour', definition: '有效已处理任务创建至处理时间（user/stage）' },
+      ],
+      templateId: templateId ?? null, numericFields: fields.slice(0, 100), fieldsTruncated: fields.length > 100,
+      reportFormats: ['json', 'csv'], platformFileHandoff: 'not_available',
+    };
+  }
+
+  private taskBreakdown(filter: AnalyticsFilter, groupBy: 'user' | 'stage', limit: number) {
+    const handled = sql<number>`sum(case when ${approvalTasks.status} in ('approved','rejected') then 1 else 0 end)`;
+    const pending = sql<number>`sum(case when ${approvalTasks.status} = 'pending' then 1 else 0 end)`;
+    const validHandled = sql`${approvalTasks.status} in ('approved','rejected') AND julianday(${approvalTasks.handledAt}) >= julianday(${approvalTasks.createdAt})`;
+    const duration = sql<number>`coalesce(avg(case when ${validHandled} then (julianday(${approvalTasks.handledAt}) - julianday(${approvalTasks.createdAt}))*24.0 end),0)`;
+    const samples = sql<number>`sum(case when ${validHandled} then 1 else 0 end)`;
+    const where = this.buildInstanceFilters(filter);
+    if (groupBy === 'user') {
+      return this.dbCtx.db.select({
+        userId: approvalTasks.assigneeId, displayName: users.displayName, handledCount: handled,
+        pendingCount: pending, durationSampleCount: samples, avgHandleHours: duration,
+        initiatedCount: sql<number>`(SELECT count(*) FROM approval_instances i WHERE i.requester_id = ${approvalTasks.assigneeId}
+          AND (${filter.from ?? null} IS NULL OR i.created_at >= ${filter.from ?? null})
+          AND (${filter.to ?? null} IS NULL OR i.created_at <= ${filter.to ?? null})
+          AND (${filter.templateId ?? null} IS NULL OR i.template_id = ${filter.templateId ?? null}))`,
+      }).from(approvalTasks).innerJoin(approvalInstances, eq(approvalInstances.id, approvalTasks.instanceId))
+        .leftJoin(users, eq(users.id, approvalTasks.assigneeId)).where(where)
+        .groupBy(approvalTasks.assigneeId, users.displayName).orderBy(desc(handled), asc(approvalTasks.assigneeId)).limit(limit).all()
+        .map(row => ({ ...row, displayName: row.displayName ?? row.userId, avgHandleHours: Number(row.avgHandleHours.toFixed(2)) }));
+    }
+    // stage IDs are template-version local; never combine same IDs across unrelated templates.
+    return this.dbCtx.db.select({
+      templateId: approvalInstances.templateId, templateVersionId: approvalInstances.templateVersionId,
+      stageId: approvalTasks.stageId, handledCount: handled, pendingCount: pending,
+      durationSampleCount: samples, avgHandleHours: duration,
+    }).from(approvalTasks).innerJoin(approvalInstances, eq(approvalInstances.id, approvalTasks.instanceId)).where(where)
+      .groupBy(approvalInstances.templateId, approvalInstances.templateVersionId, approvalTasks.stageId)
+      .orderBy(desc(duration), asc(approvalInstances.templateId), asc(approvalInstances.templateVersionId), asc(approvalTasks.stageId)).limit(limit).all()
+      .map(row => ({ ...row, avgHandleHours: Number(row.avgHandleHours.toFixed(2)) }));
+  }
+
+  query(filter: AnalyticsFilter & { from: string; to: string; groupBy: 'overview' | 'day' | 'week' | 'month' | 'template' | 'user' | 'stage'; limit: number }) {
     const summary = this.getOverview(filter);
     const groups = filter.groupBy === 'overview'
       ? []
       : filter.groupBy === 'template'
         ? this.getTemplateBreakdown(filter, filter.limit + 1)
-        : this.getTrends({ ...filter, granularity: filter.groupBy }, filter.limit + 1);
+        : filter.groupBy === 'user' || filter.groupBy === 'stage'
+          ? this.taskBreakdown(filter, filter.groupBy, filter.limit + 1)
+          : this.getTrends({ ...filter, granularity: filter.groupBy }, filter.limit + 1);
     return {
       ...summary,
       period: { from: filter.from, to: filter.to, timezone: 'UTC', cohort: 'instance_created_at' },
@@ -337,10 +405,7 @@ export class AnalyticsService {
     };
   }
 
-  private computeBusinessMetric(templateId: string, fieldKey: string, filter: AnalyticsFilter) {
-    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(fieldKey)) {
-      throw new ForbiddenException('非法统计字段名');
-    }
+  private isMetricRestricted(templateId: string, fieldKey: string) {
     // Fail closed if any historical version hides the field or has malformed V2 permissions.
     // Even an old version not in the selected period remains conservatively protected.
     const rules = approvalTemplateVersions.flowRulesJson;
@@ -359,7 +424,18 @@ export class AnalyticsService {
           )
         )`,
       )).limit(1).get();
-    if (hidden) throw new ForbiddenException('敏感或权限不明确的字段不允许聚合统计');
+    return Boolean(hidden);
+  }
+
+  private computeBusinessMetric(templateId: string, fieldKey: string, filter: AnalyticsFilter) {
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(fieldKey) || this.isMetricRestricted(templateId, fieldKey)) {
+      throw new ForbiddenException('敏感或权限不明确的字段不允许聚合统计');
+    }
+    const latest = this.dbCtx.db.select({ schema: approvalTemplateVersions.formSchemaJson }).from(approvalTemplateVersions)
+      .innerJoin(approvalTemplates, and(eq(approvalTemplates.id, approvalTemplateVersions.templateId), eq(approvalTemplates.latestVersionNo, approvalTemplateVersions.versionNo)))
+      .where(eq(approvalTemplates.id, templateId)).get();
+    const property = latest ? (JSON.parse(latest.schema) as { properties?: Record<string, { type?: string }> }).properties?.[fieldKey] : undefined;
+    if (!property || !['integer', 'number'].includes(property.type ?? '')) throw new BadRequestException('仅支持已声明的数值业务字段');
 
     const jsonPath = `$.${fieldKey}`;
     const safeData = sql`CASE WHEN json_valid(${approvalInstances.formDataJson}) THEN ${approvalInstances.formDataJson} ELSE '{}' END`;
@@ -389,6 +465,23 @@ export class AnalyticsService {
       avg: Number(Number(row?.avg ?? 0).toFixed(2)),
       max: Number(Number(row?.max ?? 0).toFixed(2)),
     };
+  }
+
+  exportReport(filter: Parameters<AnalyticsService['query']>[0], format: 'json' | 'csv') {
+    const report = this.query(filter);
+    if (report.truncated) throw new BadRequestException('报告分组超过上限，请缩小时间或模板范围');
+    const records: Array<{ section: string; key: string; value: unknown }> = [
+      ...Object.entries(report.period).map(([key, value]) => ({ section: 'period', key, value })),
+      ...Object.entries(report.overview).map(([key, value]) => ({ section: 'overview', key, value })),
+      { section: 'coverage', key: 'durationSampleCount', value: report.durationSampleCount },
+      { section: 'coverage', key: 'durationExcludedCount', value: report.durationExcludedCount },
+      ...(report.businessMetric ? Object.entries(report.businessMetric).map(([key,value]) => ({ section: 'businessMetric', key, value })) : []),
+      ...report.groups.flatMap((group, i) => Object.entries(group).map(([key,value]) => ({ section: 'group.' + i, key, value }))),
+    ];
+    const content = format === 'json' ? JSON.stringify(report) :
+      '\uFEFF' + ['section,key,value', ...records.map(row => [row.section,row.key,row.value].map(escapeCsvCell).join(','))].join('\n');
+    if (Buffer.byteLength(content) > 65536) throw new BadRequestException('报告超过64KiB，请缩小统计范围');
+    return { filename: 'oa-analytics-report.' + format, mimeType: format === 'json' ? 'application/json' : 'text/csv', content, bytes: Buffer.byteLength(content), truncated: false as const, delivery: 'inline' as const };
   }
 
   exportInstances(filter: AnalyticsFilter & { format?: 'csv' | 'json' }) {

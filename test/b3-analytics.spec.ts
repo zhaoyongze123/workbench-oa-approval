@@ -147,6 +147,14 @@ describe('B3: Analytics Aggregation, Hidden Field Guard & Export', () => {
     expect(recent.durationSampleCount).toBe(0);
     expect(recent.groups).toHaveLength(1);
     expect(recent.truncated).toBe(false);
+    expect(analytics.capabilities(tpl.id).numericFields.map(field => field.key)).toEqual(['amount']);
+    const userGroups = analytics.query({ from: '2020-01-01T00:00:00.000Z', to: '2021-12-31T23:59:59.999Z', groupBy: 'user', templateId: tpl.id, limit: 10 });
+    expect(userGroups.groups).toContainEqual(expect.objectContaining({ userId: admin.id, handledCount: 1, pendingCount: 1 }));
+    const stageGroups = analytics.query({ from: '2020-01-01T00:00:00.000Z', to: '2021-12-31T23:59:59.999Z', groupBy: 'stage', templateId: tpl.id, limit: 10 });
+    expect(stageGroups.groups).toContainEqual(expect.objectContaining({ templateId: tpl.id, stageId: 'stage_1', handledCount: 1 }));
+    const report = analytics.exportReport({ from: '2021-01-01T00:00:00.000Z', to: '2021-12-31T23:59:59.999Z', groupBy: 'overview', templateId: tpl.id, limit: 10 }, 'json');
+    expect(JSON.parse(report.content).overview.total).toBe(1);
+    expect(report.delivery).toBe('inline'); expect(report.content).not.toContain('secretNote');
     const full = analytics.query({
       from: '2019-01-01T00:00:00.000Z', to: '2022-01-01T00:00:00.000Z',
       groupBy: 'day', limit: 1,
