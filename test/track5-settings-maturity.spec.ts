@@ -139,7 +139,7 @@ describe('Track-5: Admin Settings Maturity & Runtime Enforcement', () => {
           ],
         },
       });
-      await templates.publishTemplate(admin.role, tpl.id);
+      await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
       await approvals.createInstance(requester.id, {
         templateId: tpl.id,

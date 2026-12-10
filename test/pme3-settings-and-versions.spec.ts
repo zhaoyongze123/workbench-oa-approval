@@ -80,10 +80,10 @@ describe('PME-3: Template Version Restore & Settings Backend Enforcement', () =>
         ],
       },
     });
-    await templates.publishTemplate(admin.role, tpl.id);
+    await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
     // Save & publish v2 with extra field
-    templates.saveDraft(admin.role, {
+    const tplV2 = templates.saveDraft(admin.role, {
       templateId: tpl.id,
       expectedLockVersion: templates.getTemplateById(tpl.id).lockVersion,
       code: 'pme3_restore',
@@ -97,7 +97,7 @@ describe('PME-3: Template Version Restore & Settings Backend Enforcement', () =>
       },
       flowDefinition: tpl.flowConfig as never,
     });
-    await templates.publishTemplate(admin.role, tpl.id);
+    await templates.publishTemplate(admin.role, tpl.id, tplV2.lockVersion);
 
     const versions = templates.listTemplateVersions(admin.role, tpl.id);
     const v1 = versions.find((v) => v.versionNo === 1)!;

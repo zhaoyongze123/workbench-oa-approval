@@ -266,10 +266,13 @@ export class TemplateService {
   async publishTemplate(
     actorRole: string,
     templateId: string,
-    expectedLockVersion?: number,
+    expectedLockVersion: number,
     auditContext?: { actorId: string; channel: 'gateway' | 'web' },
   ) {
     this.policy.assertCanManageTemplate(actorRole);
+    // 发布必须绑定调用方读取到的版本，禁止服务端回填当前版本掩盖并发修改。
+    if (!Number.isInteger(expectedLockVersion) || expectedLockVersion < 0)
+      throw new BadRequestException('发布模板必须携带有效的读取版本');
 
     const tpl = this.dbCtx.db
       .select()
@@ -279,7 +282,7 @@ export class TemplateService {
     if (!tpl) {
       throw new NotFoundException('审批模板不存在');
     }
-    const targetLockVersion = expectedLockVersion ?? tpl.lockVersion;
+    const targetLockVersion = expectedLockVersion;
 
     const formSchema = JSON.parse(tpl.draftFormSchemaJson) as Record<string, unknown>;
     this.validateFormSchema(formSchema);
@@ -388,6 +391,15 @@ export class TemplateService {
     await assertSafeBpmnXml(bpmnXml);
 
     const runTx = this.dbCtx.sqlite.transaction(() => {
+      if (parsedV2) {
+        const validation = this.designValidation.validateCurrentResources(parsedV2);
+        if (!validation.canPublish)
+          throw new BadRequestException({
+            code: 'TEMPLATE_RESOURCE_CHANGED',
+            message: '审批资源已变化，请重新校验草稿',
+            ...validation,
+          });
+      }
       const latest = this.dbCtx.db
         .select()
         .from(approvalTemplates)

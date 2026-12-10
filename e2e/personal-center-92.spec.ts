@@ -347,6 +347,16 @@ test('个人偏好按身份隔离、持久化并被业务页面消费', async ({
               kind: 'cc',
               data: { title: '抄送', assigneeType: 'users', assigneeIds: ['u_req'] },
             },
+            {
+              id: 'approve',
+              kind: 'approval',
+              data: {
+                title: '主管审批',
+                assigneeType: 'users',
+                assigneeIds: ['u_mgr'],
+                mode: 'any',
+              },
+            },
             { id: 'end', kind: 'end', data: { title: '结束' } },
           ],
         },

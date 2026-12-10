@@ -94,7 +94,7 @@ export class TemplateValidationService {
       return this.result(errors, warnings);
     }
 
-    await this.validateResources(parsedFlow.data, errors, warnings);
+    this.validateResources(parsedFlow.data, errors, warnings);
     if (errors.length > 0) return this.result(errors, warnings, parsedFlow.data);
 
     try {
@@ -181,11 +181,24 @@ export class TemplateValidationService {
     }
   }
 
-  private async validateResources(
+  /** 发布写事务内复查目录事实，封闭异步编译期间停用/删除资源的窗口。 */
+  validateCurrentResources(flow: FlowDefinitionV2): TemplateValidationReport {
+    const errors: DesignValidationIssue[] = [];
+    const warnings: TemplateValidationWarning[] = [];
+    this.validateResources(flow, errors, warnings);
+    return {
+      valid: errors.length === 0,
+      canPublish: errors.length === 0,
+      errors,
+      warnings,
+    };
+  }
+
+  private validateResources(
     flow: FlowDefinitionV2,
     errors: DesignValidationIssue[],
     warnings: TemplateValidationWarning[],
-  ): Promise<void> {
+  ): void {
     const nodes = flattenNodes(flow.nodes);
     const userIds = new Set<string>();
     const groupIds = new Set<string>();
@@ -229,6 +242,24 @@ export class TemplateValidationService {
           .all()
       : [];
     const knownGroups = new Set(groups.map((group) => group.id));
+    const populatedGroups = new Set(
+      groupIds.size
+        ? this.dbCtx.db
+            .select({ groupId: userGroupMembers.groupId })
+            .from(userGroupMembers)
+            .innerJoin(users, eq(userGroupMembers.userId, users.id))
+            .where(
+              and(
+                inArray(userGroupMembers.groupId, [...groupIds]),
+                eq(users.isActive, 1),
+                eq(users.platformActive, 1),
+              ),
+            )
+            .groupBy(userGroupMembers.groupId)
+            .all()
+            .map((row) => row.groupId)
+        : [],
+    );
     for (const id of groupIds) {
       if (!knownGroups.has(id))
         errors.push({
@@ -236,26 +267,12 @@ export class TemplateValidationService {
           path: 'flowDefinition',
           message: `用户组「${id}」不存在。`,
         });
-      else {
-        const member = this.dbCtx.db
-          .select({ id: users.id })
-          .from(users)
-          .innerJoin(userGroupMembers, eq(userGroupMembers.userId, users.id))
-          .where(
-            and(
-              eq(userGroupMembers.groupId, id),
-              eq(users.isActive, 1),
-              eq(users.platformActive, 1),
-            ),
-          )
-          .get();
-        if (!member)
-          warnings.push({
-            code: 'USER_GROUP_EMPTY',
-            path: 'flowDefinition',
-            message: `用户组「${id}」当前没有有效成员，运行时将使用空审批人策略。`,
-          });
-      }
+      else if (!populatedGroups.has(id))
+        warnings.push({
+          code: 'USER_GROUP_EMPTY',
+          path: 'flowDefinition',
+          message: `用户组「${id}」当前没有有效成员，运行时将使用空审批人策略。`,
+        });
     }
 
     for (const role of roles) {

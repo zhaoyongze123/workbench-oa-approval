@@ -96,7 +96,9 @@ export function validateWorkflowDesign(
         nearest = current as typeof nearest;
     }
     return {
-      message: error.message,
+      message: nearest
+        ? `${nearest.data?.title ?? nearest.id}：${error.code === 'ASSIGNEE_REQUIRED' ? '未指定成员' : error.message}`
+        : error.message,
       ...(nearest ? { nodeId: nearest.id, nodeTitle: nearest.data?.title } : {}),
     };
   });

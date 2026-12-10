@@ -75,7 +75,7 @@ describe('Track-3: Employee Workbench & Collaboration', () => {
         ],
       },
     });
-    await templates.publishTemplate(admin.role, tpl.id);
+    await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
     const created = await approvals.createInstance(requester.id, {
       templateId: tpl.id,

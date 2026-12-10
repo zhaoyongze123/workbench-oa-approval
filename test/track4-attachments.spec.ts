@@ -183,7 +183,7 @@ describe('Track-4: Attachment & File Management', () => {
           ],
         },
       });
-      await templates.publishTemplate(admin.role, tpl.id);
+      await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
       const created = await approvals.createInstance(requester.id, {
         templateId: tpl.id,

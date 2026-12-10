@@ -258,7 +258,7 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
         ],
       },
     });
-    await templates.publishTemplate(admin.role, tpl.id);
+    await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
     // users.sync
     const syncToken = signActionToken(
@@ -625,7 +625,7 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
           ],
         },
       });
-      await templates.publishTemplate(admin.role, template.id);
+      await templates.publishTemplate(admin.role, template.id, template.lockVersion);
 
       const created = await request(server)
         .post('/api/actions/approvals')

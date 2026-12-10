@@ -146,7 +146,7 @@ describe('Org Alignment: Departments, Direct Manager & ApproverResolver', () => 
         ],
       },
     });
-    await templates.publishTemplate(admin.role, tpl.id);
+    await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
     const created = await approvals.createInstance(emp.id, {
       templateId: tpl.id,

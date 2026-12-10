@@ -157,7 +157,7 @@ describe('Workflow v2 Engine, Approver Strategies & Field Permissions', () => {
         ],
       },
     });
-    await templates.publishTemplate(admin.role, tpl.id);
+    await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
     const created = await approvals.createInstance(req.id, {
       templateId: tpl.id,
@@ -397,7 +397,7 @@ describe('Workflow v2 Engine, Approver Strategies & Field Permissions', () => {
         ],
       },
     });
-    await templates.publishTemplate(admin.role, seqTpl.id);
+    await templates.publishTemplate(admin.role, seqTpl.id, seqTpl.lockVersion);
 
     const inst = await approvals.createInstance(req.id, {
       templateId: seqTpl.id,

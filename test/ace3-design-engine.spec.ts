@@ -566,7 +566,7 @@ describe('ACE3 unified design validation and simulation', () => {
         cc: cc.id,
       }),
     });
-    await templates.publishTemplate(admin.role, template.id);
+    await templates.publishTemplate(admin.role, template.id, template.lockVersion);
     const validator = new TemplateValidationService(dbCtx);
     const simulation = new FlowSimulationService(
       dbCtx,

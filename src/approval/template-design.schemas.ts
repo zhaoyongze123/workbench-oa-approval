@@ -1,6 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
 import { z } from 'zod';
-import { FlowDefinitionSchema } from '../workflow/flow-compiler.js';
 import { FlowDefinitionV2Schema } from '../workflow/flow-model.js';
 
 export const templateDefinitionSchema = z
@@ -11,7 +10,7 @@ export const templateDefinitionSchema = z
     category: z.string().max(60).default('通用'),
     formSchema: z.record(z.unknown()),
     uiSchema: z.record(z.unknown()).default({}),
-    flowDefinition: z.union([FlowDefinitionV2Schema, FlowDefinitionSchema]),
+    flowDefinition: FlowDefinitionV2Schema,
   })
   .strict();
 export type TemplateDefinition = z.infer<typeof templateDefinitionSchema>;
@@ -190,6 +189,15 @@ function assertNoDroppedKeys(
 }
 
 export function parseTemplateDefinition(raw: unknown): TemplateDefinition {
+  if (
+    (raw as { flowDefinition?: { schemaVersion?: number } })?.flowDefinition
+      ?.schemaVersion !== 2
+  )
+    throw new BadRequestException({
+      code: 'LEGACY_DESIGN_READ_ONLY',
+      message:
+        '新设计入口只接受V2；历史V1可分区查询，请通过既有Web入口维护或显式新建V2，不自动转换。',
+    });
   const parsed = templateDefinitionSchema.parse(raw);
   const original = (raw as { flowDefinition?: unknown }).flowDefinition;
   assertNoDroppedKeys(original, parsed.flowDefinition);
