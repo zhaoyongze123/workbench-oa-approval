@@ -55,7 +55,7 @@ const SAFE_INLINE_EXTENSIONS = new Set([
 
 // Match the upload DTO, not every object with an id (e.g. personnel or detail rows).
 function attachmentReferences(form: Record<string, unknown>) {
-  const refs: Array<{ field: string; id: string; name: string; size: number; type: string }> = [];
+  const refs: Array<{ field: string; id: string; name: string; size: number; type?: string }> = [];
   const scan = (field: string, value: unknown) => {
     if (Array.isArray(value)) {
       for (const item of value) scan(field, item);
@@ -64,7 +64,7 @@ function attachmentReferences(form: Record<string, unknown>) {
     if (!value || typeof value !== 'object') return;
     const obj = value as Record<string, unknown>;
     if (typeof obj.id === 'string' && typeof obj.name === 'string' &&
-        typeof obj.size === 'number' && typeof obj.type === 'string') {
+        typeof obj.size === 'number' && (obj.type === undefined || typeof obj.type === 'string')) {
       refs.push({ field, id: obj.id, name: obj.name, size: obj.size, type: obj.type });
       return;
     }
@@ -175,7 +175,7 @@ export class AttachmentService {
       if (!row || row.uploaderId !== actorId || (row.instanceId && row.instanceId !== instanceId)) {
         throw new ForbiddenException('附件不存在、非本人上传或已关联其他审批单');
       }
-      if (row.originalName !== ref.name || row.sizeBytes !== ref.size || row.mimeType !== ref.type) {
+      if (row.originalName !== ref.name || row.sizeBytes !== ref.size || (ref.type !== undefined && row.mimeType !== ref.type)) {
         throw new BadRequestException('附件元数据不一致，请重新读取上传结果');
       }
     }
