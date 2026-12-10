@@ -390,7 +390,7 @@ export function NewApprovalPage() {
                       data-testid={`tpl-card-${tpl.code}`}
                       onClick={() => handleSelectTemplate(tpl)}
                       aria-pressed={isSelected}
-                      disabled={createMutation.isPending || Boolean(draftBanner) || templateUnavailable}
+                      disabled={createMutation.isPending}
                       className="w-full cursor-pointer p-3.5 pr-11 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed transition-[transform,scale] duration-150 ease-[var(--ease-out-expo)] active:scale-[0.99]"
                     >
                       <div className="flex items-center justify-between">

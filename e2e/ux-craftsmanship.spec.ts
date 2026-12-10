@@ -89,3 +89,36 @@ test.describe('UX craftsmanship: navigation and recovery', () => {
     await expect(page.getByText(/更新模板收藏失败/)).toBeVisible();
   });
 });
+
+ test('history and reload preserve unsaved preference edits until confirmed', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: '个人中心' }).click();
+  const input = page.getByLabel('常用审批意见');
+  await input.fill('未保存历史导航验收');
+  await page.evaluate(() => history.back());
+  const confirm = page.getByRole('dialog', { name: '离开当前页面？' });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button', { name: '取消' }).click();
+  await expect(input).toHaveValue('未保存历史导航验收');
+  const prompt = page.waitForEvent('dialog');
+  const reload = page.reload().catch(() => null);
+  const dialog = await prompt;
+  expect(dialog.type()).toBe('beforeunload');
+  await dialog.dismiss();
+  await reload;
+  await expect(input).toHaveValue('未保存历史导航验收');
+  await page.evaluate(() => history.back());
+  await confirm.getByRole('button', { name: '放弃修改并离开' }).click();
+  await expect(page.getByRole('heading', { name: '审批工作台' })).toBeVisible();
+});
+
+test('collapsed navigation tooltip opens on focus and closes on Escape', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '切换侧边栏' }).click();
+  const nav = page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '发起审批' });
+  await nav.focus();
+  await expect(page.getByRole('tooltip')).toHaveText('发起审批');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await expect(nav).toBeFocused();
+});
