@@ -11,6 +11,7 @@ import AjvModule from 'ajv';
 import addFormatsModule from 'ajv-formats';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
+import { DB_CONTEXT } from '../db/context.js';
 import {
   approvalTemplates,
   approvalTemplateVersions,
@@ -40,7 +41,7 @@ import {
   type TemplateLaunchPolicy,
 } from './dto.js';
 
-export const DB_CONTEXT = Symbol('DB_CONTEXT');
+export { DB_CONTEXT } from '../db/context.js';
 
 type StageRule = CompiledStageRule;
 
