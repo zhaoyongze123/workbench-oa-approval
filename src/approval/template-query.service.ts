@@ -377,10 +377,9 @@ export class TemplateQueryService {
       : { available: false, reason: 'invalid_policy' };
   }
 
-  private readDesignSnapshot(version: { id: string }) {
-    // 基线分支尚未包含版本快照字段；主干接入 schema 后读取其固定字段，不能从编译规则反推设计图。
-    const snapshot = (version as { designSnapshotJson?: string | null })
-      .designSnapshotJson;
+  private readDesignSnapshot(version: { id: string; designSnapshotJson: string | null }) {
+    // 固定读取迁移后的快照列；不得从编译规则推测原始设计。
+    const snapshot = version.designSnapshotJson;
     if (!snapshot) return { value: null, reason: 'legacy_snapshot_unavailable' };
     try {
       const raw: unknown = JSON.parse(snapshot);
