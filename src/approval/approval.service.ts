@@ -1497,7 +1497,7 @@ export class ApprovalService {
       }
     }
 
-    truncated ||= step.status === 'waiting' && toSignal.length > 0;
+    truncated ||= step.status === 'waiting';
     return {
       stages,
       status: truncated ? 'truncated' : 'complete',
@@ -3034,8 +3034,8 @@ export class ApprovalService {
     }
     if (query.category && query.category !== 'all') {
       const typeMap: Record<string, string[]> = {
-        task: ['task_assigned', 'task_transferred', 'task_returned'],
-        result: ['instance_approved', 'instance_rejected'],
+        task: ['task_assigned', 'task_transferred', 'task_returned', 'comment'],
+        result: ['instance_approved', 'instance_rejected', 'instance_withdrawn'],
         cc: ['cc'],
         reminder: ['reminder', 'task_overdue_reminder'],
       };
@@ -3065,7 +3065,7 @@ export class ApprovalService {
       .select()
       .from(notifications)
       .where(whereCond)
-      .orderBy(desc(notifications.createdAt))
+      .orderBy(desc(notifications.createdAt), desc(notifications.id))
       .limit(limit)
       .offset(offset)
       .all();
@@ -3079,21 +3079,30 @@ export class ApprovalService {
   }
 
   markNotificationRead(userId: string, notificationId: string) {
-    const res = this.dbCtx.db
-      .update(notifications)
-      .set({ isRead: 1 })
-      .where(
-        and(
-          eq(notifications.id, notificationId),
-          eq(notifications.userId, userId),
-          eq(notifications.deliveryVisible, 1),
-        ),
-      )
-      .run();
-    if (res.changes === 0) {
-      throw new NotFoundException('站内信不存在');
-    }
+    this.markNotificationsRead(userId, [notificationId]);
     return { ok: true };
+  }
+
+  // undefined 表示本人全部可见消息；指定 ID 时先完整校验，再原子更新。
+  markNotificationsRead(userId: string, ids?: string[]) {
+    if (ids && (ids.length < 1 || ids.length > 100 || new Set(ids).size !== ids.length)) {
+      throw new BadRequestException('消息ID必须为1至100个且不能重复');
+    }
+    return this.dbCtx.sqlite.transaction(() => {
+      const where = and(
+        eq(notifications.userId, userId),
+        eq(notifications.deliveryVisible, 1),
+        ids ? inArray(notifications.id, ids) : undefined,
+      );
+      if (ids) {
+        const count = this.dbCtx.db.select({ count: sql<number>`count(*)` })
+          .from(notifications).where(where).get()?.count ?? 0;
+        if (Number(count) !== ids.length) throw new NotFoundException('部分站内信不存在');
+      }
+      const updatedCount = this.dbCtx.db.update(notifications).set({ isRead: 1 })
+        .where(and(where, eq(notifications.isRead, 0))).run().changes;
+      return { ok: true, updatedCount };
+    }).immediate();
   }
 
   private insertNotification(values: typeof notifications.$inferInsert): void {
@@ -3115,7 +3124,7 @@ export class ApprovalService {
   ): 'task' | 'result' | 'cc' | 'reminder' | null {
     if (type === 'cc') return 'cc';
     if (type === 'reminder' || type === 'task_overdue_reminder') return 'reminder';
-    if (type === 'instance_approved' || type === 'instance_rejected') return 'result';
+    if (type === 'instance_approved' || type === 'instance_rejected' || type === 'instance_withdrawn') return 'result';
     return 'task';
   }
 
@@ -3138,11 +3147,7 @@ export class ApprovalService {
   }
 
   markAllNotificationsRead(userId: string) {
-    this.dbCtx.db
-      .update(notifications)
-      .set({ isRead: 1 })
-      .where(and(eq(notifications.userId, userId), eq(notifications.isRead, 0)))
-      .run();
+    this.markNotificationsRead(userId);
     return { ok: true };
   }
 }

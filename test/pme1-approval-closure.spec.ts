@@ -160,6 +160,7 @@ describe('PME-1: Approval Core Experience Closure', () => {
     });
     await templates.publishTemplate(admin.role, leaveTpl.id, leaveTpl.lockVersion);
 
+    const beforePreview = dbCtx.sqlite.prepare('SELECT count(*) AS count FROM approval_instances').get();
     // 1. previewFlow reflects conditional branch dynamically
     const smallPreview = await approvals.previewFlow(requester.id, {
       templateId: expenseTpl.id,
@@ -177,6 +178,9 @@ describe('PME-1: Approval Core Experience Closure', () => {
       'cc_1',
     ]);
     expect(largePreview.stages[1]?.assigneeIds).toEqual([finance.id]);
+
+    expect(largePreview.status).toBe('complete');
+    expect(dbCtx.sqlite.prepare('SELECT count(*) AS count FROM approval_instances').get()).toEqual(beforePreview);
 
     // 2. Create large expense -> getInstanceWithUpcoming shows stage_fin + cc_1
     const inst1 = await approvals.createInstance(requester.id, {

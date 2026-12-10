@@ -25,3 +25,9 @@
 
 - `oa.approval.search`（POST `/api/actions/approvals/search`，oa:read）：scope、status、templateId、requesterId、createdFrom/createdTo（UTC ISO 8601，包含边界）、order、limit、offset；只返回授权元信息，不附表单、引擎状态或全量待办。排序为创建时间及ID，方向一致；默认20，最大100。业务字段数值筛选与金额排序尚不支持。
 - `oa.task.search`（POST `/api/actions/approvals/tasks/search`，oa:read）：本人待办任务，支持instanceId、limit、offset。两者都返回total/nextOffset，详情按需使用旧get。旧list返回结构保留，其自由文本搜索收紧为仅匹配有权看到的字段；非发起人不能通过匹配数推断隐藏字段。
+
+## 站内信与路径预测
+
+- `oa.notification.search`（oa:read）：category、unreadOnly、limit、offset，仅本人可见消息，task包含评论，result包含撤回类型。返回 items、total、unreadCount、nextOffset；未读总数不随当前筛选变化。
+- `oa.notification.mark-read`（oa:write）：all=true 或 ids（1～100个不重复真实ID）；两者不能同时提交，任一指定ID不可见时404且整批无写入。返回实际新标记数 updatedCount，重复为0；不会修改其他成员或隐藏消息。
+- `oa.approval.preview`（oa:read）：templateId、formData、可选selectedApprovers；仅可发起模板，复用真实引擎，不产生实例。assumption=all_approved；status complete/truncated/not_simulated，hasUnresolvedApprovers 标识无法解析人员；不保证实际未来路径。进行中预测尚不开放。

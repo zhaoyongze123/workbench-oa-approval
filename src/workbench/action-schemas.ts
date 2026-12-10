@@ -80,3 +80,27 @@ export const searchTaskActionSchema = z.object({
   instanceId: z.string().min(1).max(100).optional(),
   ...pageInput,
 }).strict();
+
+export const notificationSearchSchema = z.object({
+  category: z.enum(['all', 'task', 'result', 'cc', 'reminder']).default('all'),
+  unreadOnly: z.boolean().default(false),
+  ...pageInput,
+}).strict();
+
+export const notificationMarkReadSchema = z.object({
+  all: z.boolean().optional(),
+  ids: z.array(z.string().min(1).max(100)).min(1).max(100).optional(),
+}).strict().superRefine((value, ctx) => {
+  if ((value.all === true) === Boolean(value.ids)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: '必须且只能选择全部或指定消息ID' });
+  }
+  if (value.ids && new Set(value.ids).size !== value.ids.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['ids'], message: '消息ID不能重复' });
+  }
+});
+
+export const approvalPreviewActionSchema = z.object({
+  templateId: z.string().min(1).max(100),
+  formData: z.record(z.unknown()),
+  selectedApprovers: z.record(z.array(z.string().min(1).max(100)).max(100)).optional(),
+}).strict();

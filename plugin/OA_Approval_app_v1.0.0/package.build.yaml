@@ -16,6 +16,9 @@ skills:
       - oa.context.get
       - oa.approval.search
       - oa.task.search
+      - oa.notification.search
+      - oa.notification.mark-read
+      - oa.approval.preview
       - oa.workbench.summary
   - key: oa-template-design
     entry: oa-template-design/SKILL.md

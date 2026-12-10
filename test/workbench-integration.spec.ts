@@ -515,6 +515,29 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     const instanceId = createRes.body.instance.id as string;
     expect('bpmnStateJson' in createRes.body.instance).toBe(false);
 
+    const notificationSearch = (wb: string, scope = 'oa:read') => request(server)
+      .post('/api/actions/approvals/notifications/search')
+      .set('x-workbench-gateway-actor', signActionToken(wb, 'oa.notification.search', 'POST', scope));
+    const notificationMark = (wb: string, scope = 'oa:write') => request(server)
+      .post('/api/actions/approvals/notifications/mark-read')
+      .set('x-workbench-gateway-actor', signActionToken(wb, 'oa.notification.mark-read', 'POST', scope));
+    const memberMessages = await notificationSearch('1002').send({ unreadOnly: true }).expect(200);
+    const messageId = memberMessages.body.items[0].id as string;
+    expect(memberMessages.body.items[0]).not.toHaveProperty('userId');
+    expect((await notificationSearch('1004').send({}).expect(200)).body.total).toBe(0);
+    await notificationSearch('1002', 'oa:write').send({}).expect(403);
+    await notificationMark('1002', 'oa:read').send({ ids: [messageId] }).expect(403);
+    await notificationMark('1004').send({ ids: [messageId] }).expect(404);
+    await notificationMark('1002').send({ all: true, ids: [messageId] }).expect(400);
+    expect((await notificationMark('1002').send({ ids: [messageId] }).expect(200)).body.updatedCount).toBe(1);
+    expect((await notificationMark('1002').send({ ids: [messageId] }).expect(200)).body.updatedCount).toBe(0);
+
+    const predicted = await request(server).post('/api/actions/approvals/preview')
+      .set('x-workbench-gateway-actor', signActionToken('1001', 'oa.approval.preview', 'POST', 'oa:read'))
+      .send({ templateId: tpl.id, formData: { title: '预测', amount: 1500 } }).expect(200);
+    expect(predicted.body.assumption).toBe('all_approved');
+    expect(predicted.body.stages).toBeDefined();
+
     const listRes = await request(server)
       .get('/api/actions/approvals?scope=todo')
       .set(

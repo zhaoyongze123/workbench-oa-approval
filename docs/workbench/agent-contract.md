@@ -11,6 +11,8 @@
 | Action | Scope | 参数与权限 | 重复与异常处理 |
 | --- | --- | --- | --- |
 | oa.approval.search / oa.task.search | oa:read | 本人范围内审批元信息及本人待办分页，UTC创建时间筛选（审批摘要），稳定排序，不附全部表单或待办 | 可重试；默认20最大100；业务字段筛选暂不支持 |
+| oa.notification.search / oa.notification.mark-read | oa:read / oa:write | 本人可见站内信分页、指定或全部已读；混合越权整批拒绝 | 已读操作幂等；返回新增已读数 |
+| oa.approval.preview | oa:read | 本人可发起模板无副作用预测；假定全部同意，显式状态及未解析人员标志 | 不产生审批；不代表实际未来路径 |
 | oa.context.get | oa:read | 无参数，仅本人平台身份、OA组织摘要及业务偏好；不含模拟头像/资料URL，不授予管理权限 | 查询可重试，no-store/private；未知参数400 |
 | oa.workbench.summary | oa:read | 无参数，仅本人todo/done/initiated/cc与可见未读计数，与Web共用摘要服务 | 查询可重试；未知参数400；无权/停用拒绝 |
 | oa.template.list | oa:read | 仅当前成员可发起的已发布模板 | 查询可重试 |

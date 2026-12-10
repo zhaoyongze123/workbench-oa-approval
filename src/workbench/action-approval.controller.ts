@@ -14,6 +14,9 @@ import {
 import type { Actor } from '@basilos-ai/workbench-sdk';
 import { ExposeApi, WorkbenchActor } from '@basilos-ai/workbench-sdk/nestjs';
 import {
+  approvalPreviewActionSchema,
+  notificationSearchSchema,
+  notificationMarkReadSchema,
   searchApprovalActionSchema,
   searchTaskActionSchema,
   summaryActionSchema,
@@ -108,6 +111,47 @@ export class ApprovalActionsController {
   searchTasks(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
     const user = this.resolveActorUser(actor);
     return this.approvals.searchMyTodoTasks(user.id, searchTaskActionSchema.parse(body));
+  }
+
+  @Post('notifications/search')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({ id: 'oa.notification.search', scope: 'oa:read', identities: ['user_delegated'] })
+  searchNotifications(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    const user = this.resolveActorUser(actor);
+    const input = notificationSearchSchema.parse(body);
+    const page = this.approvals.listNotificationsPaged(user.id, input);
+    const items = page.notifications.map(({ id, instanceId, type, title, content, isRead, createdAt }) =>
+      ({ id, instanceId, type, title, content, isRead: isRead === 1, createdAt }),
+    );
+    return {
+      items, total: page.total, unreadCount: page.unreadCount, limit: page.limit, offset: page.offset,
+      nextOffset: page.offset + items.length < page.total ? page.offset + items.length : null,
+    };
+  }
+
+  @Post('notifications/mark-read')
+  @HttpCode(200)
+  @ExposeApi({ id: 'oa.notification.mark-read', scope: 'oa:write', identities: ['user_delegated'] })
+  markNotificationsRead(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    const user = this.resolveActorUser(actor);
+    const input = notificationMarkReadSchema.parse(body);
+    return this.approvals.markNotificationsRead(user.id, input.all === true ? undefined : input.ids);
+  }
+
+  @Post('preview')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({ id: 'oa.approval.preview', scope: 'oa:read', identities: ['user_delegated'] })
+  async preview(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    const user = this.resolveActorUser(actor);
+    const input = approvalPreviewActionSchema.parse(body);
+    const result = await this.approvals.previewFlow(user.id, input);
+    return {
+      ...result,
+      hasUnresolvedApprovers: result.stages.some((stage) => stage.unresolved === true),
+      assumption: 'all_approved' as const,
+    };
   }
 
   @Get(':id')

@@ -79,6 +79,73 @@ actions:
       instanceId: "{{input.instanceId}}"
       limit: "{{input.limit}}"
       offset: "{{input.offset}}"
+  - key: oa.notification.search
+    name: 查询本人站内信
+    description: 按分类及未读状态分页查询本人可见站内信，unreadCount为本人全部可见未读数。
+    method: POST
+    url: "{{base}}/api/actions/approvals/notifications/search"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      category:
+        type: string
+        enum: [all, task, result, cc, reminder]
+        default: all
+      unreadOnly:
+        type: boolean
+        default: false
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    body:
+      category: "{{input.category}}"
+      unreadOnly: "{{input.unreadOnly}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
+  - key: oa.notification.mark-read
+    name: 标记本人站内信已读
+    description: 传入all=true或1至100个真实消息ID（互斥），重复请求安全，指定批次任一不可见则整体拒绝。
+    method: POST
+    url: "{{base}}/api/actions/approvals/notifications/mark-read"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:write
+    input:
+      all:
+        type: boolean
+      ids:
+        type: array
+    body:
+      all: "{{input.all}}"
+      ids: "{{input.ids}}"
+  - key: oa.approval.preview
+    name: 发起前预测审批路径
+    description: 对本人可发起模板使用实际引擎模拟，假定节点均同意；不创建审批，结果不保证未来实际发生。
+    method: POST
+    url: "{{base}}/api/actions/approvals/preview"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      templateId:
+        type: string
+        required: true
+      formData:
+        type: object
+        required: true
+      selectedApprovers:
+        type: object
+    body:
+      templateId: "{{input.templateId}}"
+      formData: "{{input.formData}}"
+      selectedApprovers: "{{input.selectedApprovers}}"
   - key: oa.template.list
     name: 查询审批模板列表
     description: 列出当前用户可用的审批模板及表单 JSON Schema，发起审批前应先读取模板与必填字段。

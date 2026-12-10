@@ -133,6 +133,25 @@ describe('PME-4: Notifications Filter/Pagination & Analytics Approver Leaderboar
     expect(unreadPaged.notifications).toHaveLength(1);
     expect(unreadPaged.unreadCount).toBeGreaterThanOrEqual(2);
 
+    const commentId = randomUUID();
+    const hiddenId = randomUUID();
+    const otherId = randomUUID();
+    dbCtx.db.insert(notifications).values([
+      { id: commentId, userId: requester.id, instanceId: inst.instance.id, type: 'comment', title: '评论', content: '正文', createdAt: now },
+      { id: hiddenId, userId: requester.id, instanceId: inst.instance.id, type: 'cc', title: '隐藏', content: '隐藏', deliveryVisible: 0, createdAt: now },
+      { id: otherId, userId: approver.id, instanceId: inst.instance.id, type: 'comment', title: '其他用户', content: '正文', createdAt: now },
+    ]).run();
+    expect(approvals.listNotificationsPaged(requester.id, { category: 'task' }).notifications.some((n) => n.id === commentId)).toBe(true);
+    expect(() => approvals.markNotificationsRead(requester.id, [commentId, otherId])).toThrow();
+    expect(() => approvals.markNotificationsRead(requester.id, [commentId, hiddenId])).toThrow();
+    expect(approvals.listNotificationsPaged(requester.id, { unreadOnly: true }).notifications.some((n) => n.id === commentId)).toBe(true);
+    expect(approvals.markNotificationsRead(requester.id, [commentId]).updatedCount).toBe(1);
+    expect(approvals.markNotificationsRead(requester.id, [commentId]).updatedCount).toBe(0);
+    approvals.markNotificationsRead(requester.id);
+    expect(approvals.listNotificationsPaged(requester.id).unreadCount).toBe(0);
+    expect(dbCtx.sqlite.prepare('SELECT is_read FROM notifications WHERE id = ?').get(hiddenId)).toEqual({ is_read: 0 });
+    expect(dbCtx.sqlite.prepare('SELECT is_read FROM notifications WHERE id = ?').get(otherId)).toEqual({ is_read: 0 });
+
     const dashboard = analytics.getDashboard();
     expect(dashboard.approverLeaderboard.length).toBeGreaterThanOrEqual(1);
     const top = dashboard.approverLeaderboard.find(
