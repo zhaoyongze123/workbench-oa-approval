@@ -186,7 +186,8 @@ export function NewApprovalPage() {
   }, [relaunchFromId, relaunchQuery.data, templates]);
 
   const activeTemplate =
-    selected ?? relaunchTemplate ?? filteredTemplates[0] ?? templates[0] ?? null;
+    selected ?? (relaunchFromId && !hasUserEdited ? relaunchTemplate : filteredTemplates[0] ?? templates[0] ?? null);
+  const templateUnavailable = Boolean(activeTemplate && templatesQuery.isSuccess && !templates.some(t => t.id === activeTemplate.id && t.versionId === activeTemplate.versionId));
 
   const defaultTodayData = useMemo(
     () => computeInitialFormData(activeTemplate?.formSchema),
@@ -242,6 +243,7 @@ export function NewApprovalPage() {
       };
       if (parsed.formData && hasFormContent(parsed.formData)) {
         return {
+          raw,
           savedAt: parsed.savedAt ?? new Date().toISOString(),
           formData: parsed.formData,
         };
@@ -313,7 +315,7 @@ export function NewApprovalPage() {
 
   const createMutation = useMutation({
     mutationFn: (payload: Record<string, unknown>) => {
-      if (!activeTemplate) throw new Error('请选择审批模板');
+      if (!activeTemplate || templateUnavailable) throw new Error('模板已变化，请保留草稿并重新进入发起页');
       const hasSelfSelect = Object.keys(selectedApprovers).length > 0;
       return api.createInstance({
         templateId: activeTemplate.id,
@@ -388,7 +390,7 @@ export function NewApprovalPage() {
                       data-testid={`tpl-card-${tpl.code}`}
                       onClick={() => handleSelectTemplate(tpl)}
                       aria-pressed={isSelected}
-                      disabled={createMutation.isPending}
+                      disabled={createMutation.isPending || Boolean(draftBanner) || templateUnavailable}
                       className="w-full cursor-pointer p-3.5 pr-11 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed transition-[transform,scale] duration-150 ease-[var(--ease-out-expo)] active:scale-[0.99]"
                     >
                       <div className="flex items-center justify-between">
@@ -484,6 +486,7 @@ export function NewApprovalPage() {
                         className="h-6 px-2 text-xs"
                         data-testid="restore-draft-btn"
                         onClick={() => {
+                          if (draftKey) draftWriter.adopt(draftKey, draftBanner.raw);
                           if (activeTemplate) setSelected(activeTemplate);
                           setFormData(draftBanner.formData);
                           setHasUserEdited(true);
@@ -505,7 +508,7 @@ export function NewApprovalPage() {
                         className="h-6 px-2 text-xs text-muted-foreground"
                         onClick={() => {
                           if (draftKey) {
-                            draftWriter.discard(draftKey);
+                            if (!draftWriter.discard(draftKey, draftBanner.raw)) return;
                             setDismissedDraftKeys((prev) => ({
                               ...prev,
                               [draftKey]: true,
@@ -520,6 +523,7 @@ export function NewApprovalPage() {
                   </div>
                 ) : null}
               </PresenceSlide>
+              {templateUnavailable && <p role="alert" className="text-sm text-destructive">模板版本或发起权限已变化。当前编辑仍保留，请核对后重新进入发起页。</p>}
               <PresenceSlide show={Boolean(submitError)}>
                 <div
                   key={submitError ?? 'no-error'}
@@ -550,11 +554,12 @@ export function NewApprovalPage() {
                       uiSchema={visibleUiSchema}
                       formData={effectiveFormData}
                       validator={validator}
-                      disabled={createMutation.isPending}
+                      disabled={createMutation.isPending || Boolean(draftBanner) || templateUnavailable}
                       widgets={OA_RJSF_WIDGETS}
                       fields={OA_RJSF_FIELDS}
                       templates={OA_RJSF_TEMPLATES}
                       onChange={(evt) => {
+                        if (draftBanner || templateUnavailable || createMutation.isPending) return;
                         const raw = (evt.formData ?? {}) as Record<string, unknown>;
                         const { nextData } = applyFormulasAndLinkage(
                           activeTemplate.formSchema,
@@ -573,7 +578,7 @@ export function NewApprovalPage() {
                         }
                       }}
                       onSubmit={({ formData: submitted }) => {
-                        if (!createMutation.isPending) createMutation.mutate((submitted ?? {}) as Record<string, unknown>);
+                        if (!createMutation.isPending && !draftBanner && !templateUnavailable) createMutation.mutate((submitted ?? {}) as Record<string, unknown>);
                       }}
                     >
                       {flowEntries
@@ -592,7 +597,7 @@ export function NewApprovalPage() {
                                 mode="users-only"
                                 users={usersQuery.data?.users ?? []}
                                 selectedUserIds={picked}
-                                disabled={createMutation.isPending}
+                                disabled={createMutation.isPending || Boolean(draftBanner) || templateUnavailable}
                                 onChangeUsers={(ids) => {
                                   setSelected(activeTemplate);
                                   setSelectedApprovers((prev) => ({ ...prev, [stageId]: ids }));
@@ -606,7 +611,7 @@ export function NewApprovalPage() {
                         <Button
                           type="submit"
                           data-testid="submit-approval-btn"
-                          disabled={createMutation.isPending}
+                          disabled={createMutation.isPending || Boolean(draftBanner) || templateUnavailable}
                           aria-busy={createMutation.isPending}
                         >
                           {createMutation.isPending ? '提交中…' : '提交审批'}

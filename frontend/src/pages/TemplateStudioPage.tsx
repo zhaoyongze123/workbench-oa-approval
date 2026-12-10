@@ -199,11 +199,11 @@ function TemplateStudioEditor({
   });
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (snapshot: string) => {
       if (!code.trim() || !name.trim()) {
         throw new Error('模板名称与编码不能为空');
       }
-      return api.saveTemplate({
+      const saved = await api.saveTemplate({
         templateId: template.id,
         expectedLockVersion: draftLockVersion,
         code: code.trim(),
@@ -214,11 +214,12 @@ function TemplateStudioEditor({
         uiSchema,
         flowDefinition: flowConfig,
       });
+      return { ...saved, submittedSnapshot: snapshot };
     },
     onSuccess: async (saved) => {
       setDraftLockVersion(saved.lockVersion);
       setVersionConflict(false);
-      setSavedSnapshot(currentSnapshot);
+      setSavedSnapshot(saved.submittedSnapshot);
       toast.success('草稿已保存');
       await queryClient.invalidateQueries({ queryKey: ['admin-templates'] });
     },
@@ -236,7 +237,7 @@ function TemplateStudioEditor({
 
   const publishMutation = useMutation({
     mutationFn: async () => {
-      const saved = await saveMutation.mutateAsync();
+      const saved = await saveMutation.mutateAsync(currentSnapshot);
       return api.publishTemplate(saved.id, saved.lockVersion);
     },
     onSuccess: async (res) => {
@@ -344,13 +345,13 @@ function TemplateStudioEditor({
       if (!e.defaultPrevented && !e.isComposing && !e.repeat && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (!saveMutation.isPending && !publishMutation.isPending) {
-          saveMutation.mutate();
+          saveMutation.mutate(currentSnapshot);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [saveMutation, publishMutation.isPending]);
+  }, [saveMutation, publishMutation.isPending, currentSnapshot]);
   const handleBack = () => { void navigate('/templates'); };
 
   return (
@@ -419,7 +420,7 @@ function TemplateStudioEditor({
             title="保存草稿（Ctrl / Cmd + S）"
             aria-keyshortcuts="Control+S Meta+S"
             disabled={saveMutation.isPending || publishMutation.isPending}
-            onClick={() => saveMutation.mutate()}
+            onClick={() => saveMutation.mutate(currentSnapshot)}
           >
             <Save className="h-3.5 w-3.5" />
             保存草稿
