@@ -233,30 +233,97 @@ function templateReferences(value, action, location) {
   }
 }
 
-function schemaProperties(operation) {
-  return operation.requestBody?.content?.['application/json']?.schema?.properties ?? {};
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function schemaType(schema) {
-  if (typeof schema?.type === 'string') return schema.type;
-  return schema?.anyOf?.find((item) => typeof item.type === 'string')?.type;
-}
-
-function schemaEnum(schema) {
-  if (Array.isArray(schema?.enum)) return schema.enum;
-  return schema?.anyOf?.find((item) => Array.isArray(item.enum))?.enum;
-}
-
-function assertInputSchemaMatch(input, schema, actionKey, field) {
-  const actualType = schemaType(schema);
-  const actualEnum = schemaEnum(schema);
-  if (actualType && input?.type && actualType !== input.type)
-    throw new Error(`manifest 参数类型不一致：${actionKey}.${field}`);
-  if (actualEnum || input?.enum) {
-    if (!Array.isArray(actualEnum) || !Array.isArray(input.enum) ||
-      JSON.stringify([...actualEnum].sort()) !== JSON.stringify([...input.enum].sort()))
-      throw new Error(`manifest 参数 enum 不一致：${actionKey}.${field}`);
+function resolveSchemaReference(schema, contract, chain = []) {
+  if (!isRecord(schema)) throw new Error('OpenAPI Schema 必须是对象');
+  if (schema.$ref === undefined) return schema;
+  if (typeof schema.$ref !== 'string' || !schema.$ref.startsWith('#/components/schemas/'))
+    throw new Error(`仅支持 components/schemas 下的本地 Schema 引用：${String(schema.$ref)}`);
+  const ref = schema.$ref;
+  if (chain.includes(ref)) throw new Error(`OpenAPI Schema 引用形成直接循环：${[...chain, ref].join(' -> ')}`);
+  const segments = ref.slice(2).split('/').map((part) => part.replace(/~1/g, '/').replace(/~0/g, '~'));
+  let target = contract;
+  for (const segment of segments) {
+    if (!isRecord(target) || !Object.hasOwn(target, segment))
+      throw new Error(`OpenAPI Schema 引用目标不存在：${ref}`);
+    target = target[segment];
   }
+  if (!isRecord(target)) throw new Error(`OpenAPI Schema 引用目标无效：${ref}`);
+  const siblings = Object.fromEntries(Object.entries(schema).filter(([key]) => key !== '$ref'));
+  return resolveSchemaReference({ ...target, ...siblings }, contract, [...chain, ref]);
+}
+
+function schemaAlternatives(schema, contract, referenceStack = []) {
+  if (!isRecord(schema)) throw new Error('OpenAPI Schema 必须是对象');
+  if (typeof schema.$ref === 'string') {
+    if (referenceStack.includes(schema.$ref)) return [];
+    return schemaAlternatives(resolveSchemaReference(schema, contract), contract, [
+      ...referenceStack,
+      schema.$ref,
+    ]);
+  }
+  const resolved = schema;
+  if (resolved.anyOf !== undefined && resolved.oneOf !== undefined)
+    throw new Error('OpenAPI Schema 不得同时声明 anyOf 与 oneOf');
+  if (resolved.allOf !== undefined) throw new Error('当前 Action 参数校验不支持 allOf Schema');
+  const composition = resolved.anyOf ?? resolved.oneOf;
+  if (composition === undefined) return [resolved];
+  if (!Array.isArray(composition) || composition.length === 0)
+    throw new Error('OpenAPI anyOf/oneOf 必须是非空 Schema 数组');
+  return composition.flatMap((item) => schemaAlternatives(item, contract, referenceStack));
+}
+
+function schemaProperties(operation, contract) {
+  const rawSchema = operation.requestBody?.content?.['application/json']?.schema;
+  if (rawSchema === undefined) return { properties: {}, required: new Set() };
+  const root = resolveSchemaReference(rawSchema, contract);
+  if (root.anyOf !== undefined && root.oneOf !== undefined)
+    throw new Error('OpenAPI 请求 Schema 不得同时声明 anyOf 与 oneOf');
+  if (root.allOf !== undefined) throw new Error('当前 Action 请求校验不支持 allOf Schema');
+  const composition = root.anyOf ?? root.oneOf;
+  const branches = composition === undefined ? [root] : composition;
+  if (!Array.isArray(branches) || branches.length === 0)
+    throw new Error('OpenAPI 请求 anyOf/oneOf 必须是非空 Schema 数组');
+  const resolvedBranches = branches.flatMap((branch) => schemaAlternatives(branch, contract));
+  const rootProperties = isRecord(root.properties) ? root.properties : {};
+  const branchProperties = resolvedBranches.map((branch) => isRecord(branch.properties) ? branch.properties : {});
+  const requiredByBranch = resolvedBranches.map((branch) => new Set([
+    ...(Array.isArray(root.required) ? root.required : []),
+    ...(Array.isArray(branch.required) ? branch.required : []),
+  ]));
+  const required = new Set([...(requiredByBranch[0] ?? [])].filter((name) =>
+    requiredByBranch.every((items) => items.has(name))));
+  const names = new Set([
+    ...Object.keys(rootProperties),
+    ...branchProperties.flatMap((properties) => Object.keys(properties)),
+  ]);
+  const properties = {};
+  for (const name of names) {
+    const schemas = [];
+    if (Object.hasOwn(rootProperties, name)) schemas.push(rootProperties[name]);
+    for (const branch of branchProperties) if (Object.hasOwn(branch, name)) schemas.push(branch[name]);
+    properties[name] = schemas;
+  }
+  return { properties, required };
+}
+
+function assertInputSchemaMatch(input, schemas, contract, actionKey, field) {
+  const constraints = (Array.isArray(schemas) ? schemas : [schemas]).flatMap((schema) => schemaAlternatives(schema, contract));
+  const actualTypes = constraints.flatMap((schema) => {
+    if (typeof schema.type === 'string') return [schema.type];
+    if (Array.isArray(schema.type)) return schema.type.filter((type) => typeof type === 'string');
+    return [];
+  });
+  if (input?.type && actualTypes.some((type) => type !== input.type))
+    throw new Error(`manifest 参数类型不一致：${actionKey}.${field}`);
+  const actualEnums = constraints.filter((schema) => Array.isArray(schema.enum)).map((schema) => schema.enum);
+  if ((actualEnums.length > 0 || input?.enum) &&
+    (!Array.isArray(input?.enum) || actualEnums.length === 0 || actualEnums.some((actual) =>
+      JSON.stringify([...actual].sort()) !== JSON.stringify([...input.enum].sort()))))
+    throw new Error(`manifest 参数 enum 不一致：${actionKey}.${field}`);
 }
 
 function addInputReferences(value, target) {
@@ -264,7 +331,7 @@ function addInputReferences(value, target) {
   for (const match of value.matchAll(/\{\{input\.([A-Za-z_][A-Za-z0-9_]*)\}\}/g)) target.add(match[1]);
 }
 
-function compareMappedFields(action, operation) {
+function compareMappedFields(action, operation, contract) {
   const expectedUrl = `{{base}}${operation.route.replace(/\{([^}]+)\}/g, '{{input.$1}}')}`;
   if (action.url !== expectedUrl) throw new Error(`契约与 manifest 路由不一致：${action.key}`);
   if (action.method !== operation.method) throw new Error(`契约与 manifest 方法不一致：${action.key}`);
@@ -300,25 +367,25 @@ function compareMappedFields(action, operation) {
       throw new Error(`manifest 查询参数必须映射到同名输入：${action.key}.${field}`);
     templateReferences(queryMappings[field], action, `query.${field}`);
     addInputReferences(queryMappings[field], usedInputs);
-    assertInputSchemaMatch(action.input[field], parameter.schema, action.key, field);
+    assertInputSchemaMatch(action.input[field], parameter.schema, contract, action.key, field);
   }
   for (const name of Object.keys(queryMappings)) {
     if (!queryNames.includes(name)) throw new Error(`manifest 声明了契约外查询参数：${action.key}.${name}`);
   }
 
-  const bodyProperties = schemaProperties(operation);
+  const { properties: bodyProperties, required: requiredBodyProperties } = schemaProperties(operation, contract);
   const bodyMappings = action.body ?? {};
-  for (const [name, property] of Object.entries(bodyProperties)) {
+  for (const [name, propertySchemas] of Object.entries(bodyProperties)) {
     if (!action.input?.[name] || !Object.hasOwn(bodyMappings, name))
       throw new Error(`manifest 缺少正文参数映射：${action.key}.${name}`);
-    const required = (operation.requestBody?.content?.['application/json']?.schema?.required ?? []).includes(name);
+    const required = requiredBodyProperties.has(name);
     if (required !== (action.input[name].required === true))
       throw new Error(`manifest 正文参数 required 不一致：${action.key}.${name}`);
     if (bodyMappings[name] !== `{{input.${name}}}`)
       throw new Error(`manifest 正文参数必须映射到同名输入：${action.key}.${name}`);
     templateReferences(bodyMappings[name], action, `body.${name}`);
     addInputReferences(bodyMappings[name], usedInputs);
-    assertInputSchemaMatch(action.input[name], property, action.key, name);
+    assertInputSchemaMatch(action.input[name], propertySchemas, contract, action.key, name);
   }
   for (const name of Object.keys(bodyMappings)) {
     if (!Object.hasOwn(bodyProperties, name)) throw new Error(`manifest 声明了契约外正文参数：${action.key}.${name}`);
@@ -342,7 +409,7 @@ export function validateContractManifest(contract, packageDir = PACKAGE_DIR, bas
   for (const action of manifest.actions) {
     const operation = byId.get(action.key);
     if (!operation) throw new Error(`manifest Action 未在 SDK/OpenAPI Registry 注册：${action.key}`);
-    compareMappedFields(action, operation);
+    compareMappedFields(action, operation, contract);
     byId.delete(action.key);
   }
   if (byId.size > 0) throw new Error(`SDK/OpenAPI Registry Action 未装入 manifest：${[...byId.keys()].join(', ')}`);
@@ -373,6 +440,25 @@ function skillFilesForEntry(packageConfig, skillKey, packageDir) {
   const skillDir = path.posix.dirname(skill.entry);
   const refsDir = path.resolve(packageDir, path.posix.join(skillDir, 'references'));
   return [skill.entry, ...collectReferenceFiles(packageDir, refsDir, path.posix.join(skillDir, 'references')).map((file) => file.rel)];
+}
+
+/** Builds a Skill publish payload from the selected package.build.yaml entry. */
+export function buildSkillPublishDocument(packageDir = PACKAGE_DIR, skillKey) {
+  const packageConfig = readPackageConfig(packageDir);
+  if (!skillKey && packageConfig.skills.length === 1) skillKey = packageConfig.skills[0].key;
+  if (!skillKey && packageConfig.skills.length > 1)
+    throw new Error('package.build.yaml 声明了多个 Skill，必须指定 --skill-key');
+  const skill = packageConfig.skills.find((item) => item.key === skillKey);
+  if (!skill) throw new Error(`package.build.yaml 未声明 Skill：${skillKey}`);
+  if (!Array.isArray(skill.actionIds) || skill.actionIds.some((id) => typeof id !== 'string'))
+    throw new Error(`Skill 必须声明 actionIds：${skill.key}`);
+  const { packageFiles } = collectSkillFiles(packageConfig, packageDir);
+  const skillDir = path.posix.dirname(skill.entry);
+  const files = skillFilesForEntry(packageConfig, skill.key, packageDir).map((rel) => {
+    const file = packageFiles.get(rel) ?? assertPackageFile(packageDir, rel);
+    return { path: path.posix.relative(skillDir, rel), content: fs.readFileSync(file.fullPath, 'utf8') };
+  });
+  return { key: skill.key, actionIds: [...skill.actionIds], files };
 }
 
 async function loadRegistryContract() {
