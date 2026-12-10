@@ -221,12 +221,20 @@ export function buildOaOpenApiContract(
                         reminder: { type: 'boolean' },
                       },
                     },
-                    commonComments: { type: 'array', items: text, maxItems: 8 },
+                    commonComments: {
+                      type: 'array',
+                      items: { type: 'string', minLength: 1, maxLength: 120 },
+                      maxItems: 8,
+                    },
                     defaultWorkbench: {
                       type: 'string',
                       enum: ['todo', 'all', 'initiated'],
                     },
-                    favoriteTemplateIds: { type: 'array', items: text, maxItems: 100 },
+                    favoriteTemplateIds: {
+                      type: 'array',
+                      items: { type: 'string', minLength: 1 },
+                      maxItems: 100,
+                    },
                   },
                 },
                 globalNotificationsEnabled: { type: 'boolean' },
