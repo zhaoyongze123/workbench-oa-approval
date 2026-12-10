@@ -42,6 +42,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
   api,
+  ApiError,
   type AdminTemplate,
   type TemplateVersionSummary,
 } from '@/lib/api';
@@ -64,6 +65,8 @@ const CATEGORY_OPTIONS = [
 export function TemplateStudioPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [reloadEpoch, setReloadEpoch] = useState(0);
 
   const templatesQuery = useQuery({
     queryKey: ['admin-templates'],
@@ -92,14 +95,41 @@ export function TemplateStudioPage() {
     );
   }
 
-  return <TemplateStudioEditor key={template.id} template={template} />;
+  const reloadLatestTemplate = async () => {
+    const latest = await queryClient.fetchQuery({
+      queryKey: ['admin-templates'],
+      queryFn: api.listAdminTemplates,
+      staleTime: 0,
+    });
+    if (!latest.templates.some((item) => item.id === template.id)) {
+      throw new Error('模板已不存在或无权查看');
+    }
+    setReloadEpoch((epoch) => epoch + 1);
+  };
+
+  return (
+    <TemplateStudioEditor
+      key={`${template.id}:${reloadEpoch}`}
+      template={template}
+      onReloadLatest={reloadLatestTemplate}
+    />
+  );
 }
 
-function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
+function TemplateStudioEditor({
+  template,
+  onReloadLatest,
+}: {
+  template: AdminTemplate;
+  onReloadLatest: () => Promise<void>;
+}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<'form' | 'flow' | 'settings' | 'versions'>('form');
+  const [draftLockVersion, setDraftLockVersion] = useState(
+    () => template.lockVersion,
+  );
   const [name, setName] = useState(() => template.name);
   const [code] = useState(() => template.code);
   const [category, setCategory] = useState(() => template.category || '通用审批');
@@ -129,6 +159,9 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
     useState<TemplateVersionSummary | null>(null);
   const [pendingRestoreVersion, setPendingRestoreVersion] =
     useState<TemplateVersionSummary | null>(null);
+  const [versionConflict, setVersionConflict] = useState(false);
+  const [confirmReloadConflict, setConfirmReloadConflict] = useState(false);
+  const [isReloadingLatest, setIsReloadingLatest] = useState(false);
 
   const currentSnapshot = useMemo(
     () =>
@@ -180,6 +213,8 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
         throw new Error('模板名称与编码不能为空');
       }
       return api.saveTemplate({
+        templateId: template.id,
+        expectedLockVersion: draftLockVersion,
         code: code.trim(),
         name: name.trim(),
         description: description.trim(),
@@ -189,12 +224,21 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
         flowDefinition: flowConfig,
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
+      setDraftLockVersion(saved.lockVersion);
+      setVersionConflict(false);
       setSavedSnapshot(currentSnapshot);
       toast.success('草稿已保存');
       await queryClient.invalidateQueries({ queryKey: ['admin-templates'] });
     },
     onError: (err) => {
+      if (err instanceof ApiError && err.status === 409) {
+        setVersionConflict(true);
+        toast.error(
+          '保存草稿失败：模板已被其他人更新，当前修改已保留；请加载最新版本后重做。',
+        );
+        return;
+      }
       toast.error(err instanceof Error ? err.message : '保存失败');
     },
   });
@@ -202,10 +246,11 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
   const publishMutation = useMutation({
     mutationFn: async () => {
       const saved = await saveMutation.mutateAsync();
-      return api.publishTemplate(saved.id);
+      return api.publishTemplate(saved.id, saved.lockVersion);
     },
     onSuccess: async (res) => {
       setConfirmPublish(false);
+      setDraftLockVersion(res.templateLockVersion);
       setSavedSnapshot(currentSnapshot);
       toast.success(`已发布新版本 v${res.versionNo}`);
       await queryClient.invalidateQueries({ queryKey: ['admin-templates'] });
@@ -216,14 +261,19 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
     },
     onError: (err) => {
       setConfirmPublish(false);
+      if (err instanceof ApiError && err.status === 409) {
+        setVersionConflict(true);
+      }
       toast.error(err instanceof Error ? err.message : '发布失败');
     },
   });
 
   const restoreMutation = useMutation({
     mutationFn: (version: TemplateVersionSummary) =>
-      api.restoreTemplateVersion(template.id, version.id),
+      api.restoreTemplateVersion(template.id, version.id, draftLockVersion),
     onSuccess: async (updated, version) => {
+      setDraftLockVersion(updated.lockVersion);
+      setVersionConflict(false);
       const nextForm = updated.formSchema ?? { type: 'object', properties: {} };
       const nextUi = updated.uiSchema ?? {};
       setFormSchema(nextForm);
@@ -244,6 +294,11 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
     },
     onError: (err) => {
       setPendingRestoreVersion(null);
+      if (err instanceof ApiError && err.status === 409) {
+        setVersionConflict(true);
+        toast.error('恢复版本失败：模板已被其他人更新；请加载最新版本后重试。');
+        return;
+      }
       toast.error(err instanceof Error ? err.message : '恢复版本失败');
     },
   });
@@ -380,6 +435,25 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
           </Button>
         </div>
       </header>
+
+      {versionConflict && (
+        <div
+          className="flex items-center justify-between gap-3 border-b border-destructive/30 bg-destructive/5 px-4 py-2 text-sm"
+          role="alert"
+        >
+          <span>
+            模板已被其他人更新。当前本地修改仍保留；加载最新版本会放弃这些未保存修改。
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setConfirmReloadConflict(true)}
+          >
+            加载最新版本
+          </Button>
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
         <Tabs
@@ -559,6 +633,31 @@ function TemplateStudioEditor({ template }: { template: AdminTemplate }) {
           </TabsContent>
         </Tabs>
       </div>
+
+      <ConfirmDialog
+        open={confirmReloadConflict}
+        onOpenChange={setConfirmReloadConflict}
+        title="加载最新模板版本？"
+        description="重新加载会丢弃当前未保存的修改，并以服务器上的最新草稿继续编辑。"
+        confirmLabel="加载最新版本"
+        cancelLabel="继续保留本地修改"
+        variant="destructive"
+        loading={isReloadingLatest}
+        onConfirm={async () => {
+          setIsReloadingLatest(true);
+          try {
+            await onReloadLatest();
+            setConfirmReloadConflict(false);
+            setVersionConflict(false);
+          } catch (error) {
+            toast.error(
+              `加载最新草稿失败：${error instanceof Error ? error.message : '请求失败'}；当前本地修改已保留。`,
+            );
+          } finally {
+            setIsReloadingLatest(false);
+          }
+        }}
+      />
 
       <ConfirmDialog
         open={confirmLeave}
