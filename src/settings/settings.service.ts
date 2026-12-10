@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { and, desc, eq, gte, like, lt, lte, or, sql } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
@@ -158,6 +158,8 @@ export class SettingsService {
 
   confirmCategoryChange(actorId: string, category: SettingsCategory, patch: unknown, expectedDigest: string, confirmedChangeDigest: string) {
     return this.dbCtx.sqlite.transaction(() => {
+      const actor = this.dbCtx.db.select().from(users).where(eq(users.id, actorId)).get();
+      if (!actor || actor.role !== 'admin' || actor.isActive !== 1 || actor.platformActive !== 1) throw new ForbiddenException('管理员权限已变化');
       const plan = this.planCategoryChange(actorId, category, patch);
       if (plan.expectedDigest !== expectedDigest || plan.changeDigest !== confirmedChangeDigest) {
         throw new ConflictException('设置已变化或确认摘要不匹配，请重新计划并确认');

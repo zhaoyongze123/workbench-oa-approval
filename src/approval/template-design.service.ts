@@ -56,6 +56,7 @@ export class TemplateDesignService {
 
   private assertAdmin(actor: DesignActor) {
     if (actor.role !== 'admin') throw new ForbiddenException('仅OA管理员可以设计模板');
+    this.templates.assertCurrentAdmin(actor.id);
   }
 
   private read(actor: DesignActor, templateId: string, expectedLockVersion: number) {
@@ -145,11 +146,14 @@ export class TemplateDesignService {
     templateId?: string,
     expectedLockVersion?: number,
     allowInvalidDraft = false,
+    source?: { id: string; lockVersion: number },
   ) {
     const validation = await this.validation.validate(definition);
     this.requireValid(validation, allowInvalidDraft);
     // 异步校验后仍由领域服务在写入处执行CAS，不能用先读后写替代原子版本保护。
     const saved = this.dbCtx.sqlite.transaction(() => {
+      this.assertAdmin(actor);
+      if (source) this.read(actor, source.id, source.lockVersion);
       const result = this.templates.saveDraft(actor.role, {
         ...definition,
         templateId,
@@ -163,7 +167,7 @@ export class TemplateDesignService {
         { lockVersion: result.lockVersion, definitionDigest: designDigest(definition) },
       );
       return result;
-    })();
+    }).immediate();
     return {
       templateId: saved.id,
       lockVersion: saved.lockVersion,
@@ -366,6 +370,7 @@ export class TemplateDesignService {
     const validation = await this.validation.validate(after);
     this.requireValid(validation, input.allowInvalidDraft);
     const saved = this.dbCtx.sqlite.transaction(() => {
+      this.assertAdmin(actor);
       const result = this.templates.restoreVersionToDraft(
         actor.role,
         input.templateId,
@@ -386,7 +391,7 @@ export class TemplateDesignService {
         },
       );
       return result;
-    })();
+    }).immediate();
     return {
       templateId: saved.id,
       lockVersion: saved.lockVersion,
@@ -409,7 +414,7 @@ export class TemplateDesignService {
       ...definition,
       code: input.code,
       name: input.name,
-    });
+    }, undefined, undefined, false, { id: input.sourceTemplateId, lockVersion: input.expectedSourceLockVersion });
   }
 
   configure(actor: DesignActor, raw: unknown) {

@@ -489,6 +489,10 @@ export class ApprovalService {
           return dup.id;
         }
       }
+      this.templates.assertCanLaunchTemplate(requesterId, version.templateId);
+      if (this.templates.getLatestPublishedVersion(version.templateId).id !== version.id) {
+        throw new ConflictException('审批模板版本已变化，请重新读取后发起');
+      }
 
       this.dbCtx.db
         .insert(approvalInstances)
@@ -510,6 +514,7 @@ export class ApprovalService {
         .run();
 
       for (const assigneeId of nextAssignees) {
+        this.assertActiveWriter(assigneeId);
         this.dbCtx.db
           .insert(approvalTasks)
           .values({
@@ -809,6 +814,7 @@ export class ApprovalService {
       }
 
       for (const assigneeId of nextStageAssignees) {
+        this.assertActiveWriter(assigneeId);
         this.dbCtx.db
           .insert(approvalTasks)
           .values({
@@ -872,7 +878,7 @@ export class ApprovalService {
         .run();
     });
 
-    commitTx();
+    commitTx.immediate();
     return this.getInstance(actorUserId, instance.id);
   }
 
@@ -884,6 +890,7 @@ export class ApprovalService {
     const channel: ActionChannel = input.channel ?? 'web';
 
     const commitTx = this.dbCtx.sqlite.transaction(() => {
+      this.assertActiveWriter(actorUserId);
       const instance = this.dbCtx.db
         .select()
         .from(approvalInstances)
@@ -1021,7 +1028,7 @@ export class ApprovalService {
       return newTaskId;
     });
 
-    const newTaskId = commitTx();
+    const newTaskId = commitTx.immediate();
     return {
       ...this.getInstance(actorUserId, input.instanceId),
       newTaskId,
@@ -1105,7 +1112,7 @@ export class ApprovalService {
         .run();
     });
 
-    commitTx();
+    commitTx.immediate();
     return this.getInstance(actorUserId, instanceId);
   }
 
@@ -2104,6 +2111,7 @@ export class ApprovalService {
           ? new Date(Date.now() + stage.rule.timeoutHours * 3600_000).toISOString()
           : null;
         stage.assigneeIds.forEach((assigneeId, idx) => {
+          this.assertActiveWriter(assigneeId);
           this.dbCtx.db
             .insert(approvalTasks)
             .values({
@@ -2194,7 +2202,7 @@ export class ApprovalService {
         .run();
     });
 
-    commitTx();
+    commitTx.immediate();
     return {
       ...(await this.getInstanceWithUpcoming(actorUserId, instance.id)),
       returnImpact: {
@@ -2352,6 +2360,10 @@ export class ApprovalService {
           return dup.id;
         }
       }
+      this.templates.assertCanLaunchTemplate(requesterId, version.templateId);
+      if (this.templates.getLatestPublishedVersion(version.templateId).id !== version.id) {
+        throw new ConflictException('审批模板版本已变化，请重新读取后发起');
+      }
 
       this.dbCtx.db
         .insert(approvalInstances)
@@ -2390,6 +2402,7 @@ export class ApprovalService {
           ? new Date(Date.now() + st.rule.timeoutHours * 3600_000).toISOString()
           : null;
         st.assigneeIds.forEach((assigneeId, idx) => {
+          this.assertActiveWriter(assigneeId);
           this.dbCtx.db
             .insert(approvalTasks)
             .values({
@@ -2778,6 +2791,7 @@ export class ApprovalService {
           ? new Date(Date.now() + st.rule.timeoutHours * 3600_000).toISOString()
           : null;
         st.assigneeIds.forEach((assigneeId, idx) => {
+          this.assertActiveWriter(assigneeId);
           this.dbCtx.db
             .insert(approvalTasks)
             .values({
@@ -3297,6 +3311,7 @@ export class ApprovalService {
       throw new BadRequestException('消息ID必须为1至100个且不能重复');
     }
     return this.dbCtx.sqlite.transaction(() => {
+      this.assertActiveWriter(userId);
       const where = and(
         eq(notifications.userId, userId),
         eq(notifications.deliveryVisible, 1),

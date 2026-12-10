@@ -225,6 +225,7 @@ export class WebApprovalController {
       req.member.role,
       id,
       parsed.expectedLockVersion,
+      { actorId: req.member.localUserId, channel: 'web' },
     );
   }
 
@@ -253,7 +254,7 @@ export class WebApprovalController {
     @Body() body: unknown,
   ) {
     const parsed = toggleTemplateStatusSchema.parse(body);
-    return this.templates.setTemplateEnabled(req.member.role, id, parsed.enabled);
+    return this.templates.setTemplateEnabled(req.member.role, id, parsed.enabled, { actorId: req.member.localUserId, channel: 'web' });
   }
 
   @Patch('admin/templates/:id/launch-policy')
@@ -263,7 +264,7 @@ export class WebApprovalController {
     @Body() body: unknown,
   ) {
     const parsed = launchPolicySchema.parse(body);
-    return this.templates.setLaunchPolicy(req.member.role, id, parsed);
+    return this.templates.setLaunchPolicy(req.member.role, id, parsed, { actorId: req.member.localUserId, channel: 'web' });
   }
 
   @Get('approvals/summary')

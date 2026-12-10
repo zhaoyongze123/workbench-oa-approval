@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -339,8 +340,14 @@ export class UserAdminService {
     return { targetUserId, before, after, organizationImpact, pendingTaskCount: pending.length, affectedInstanceCount: new Set(pending.map(t => t.instanceId)).size, successorId: successor?.id ?? null, expectedDigest, changeDigest };
   }
 
+  private assertCurrentAdmin(actorId: string) {
+    const actor = this.dbCtx.db.select().from(users).where(eq(users.id, actorId)).get();
+    if (!actor || actor.role !== 'admin' || actor.isActive !== 1 || actor.platformActive !== 1) throw new ForbiddenException('管理员权限已变化');
+  }
+
   confirmAccountChange(actorId: string, targetUserId: string, change: AccountChange, expectedDigest: string, confirmedChangeDigest: string) {
     return this.dbCtx.sqlite.transaction(() => {
+      this.assertCurrentAdmin(actorId);
       const plan = this.planAccountChange(actorId, targetUserId, change);
       if (plan.expectedDigest !== expectedDigest || plan.changeDigest !== confirmedChangeDigest) {
         throw new ConflictException('账号或待办状态已变化，请重新计划并确认');
@@ -742,6 +749,7 @@ export class UserAdminService {
 
   confirmOrganizationChange(actorId: string, change: OrganizationChange, expectedDigest: string, confirmedChangeDigest: string) {
     return this.dbCtx.sqlite.transaction(() => {
+      this.assertCurrentAdmin(actorId);
       const plan = this.planOrganizationChange(actorId, change);
       if (plan.expectedDigest !== expectedDigest || plan.changeDigest !== confirmedChangeDigest) throw new ConflictException('组织状态已变化，请重新计划并确认');
       switch (change.kind) {

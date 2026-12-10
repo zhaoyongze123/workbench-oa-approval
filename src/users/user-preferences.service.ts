@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
-import { userPreferences } from '../db/schema.js';
+import { userPreferences, users } from '../db/schema.js';
 import { DB_CONTEXT, TemplateService } from '../approval/template.service.js';
 
 export interface PersonalPreferences {
@@ -70,6 +70,8 @@ export class UserPreferencesService {
   patch(userId: string, input: z.infer<typeof personalPreferencesPatchSchema>) {
     const parsed = personalPreferencesPatchSchema.parse(input);
     return this.dbCtx.sqlite.transaction(() => {
+      const actor = this.dbCtx.db.select().from(users).where(eq(users.id, userId)).get();
+      if (!actor || actor.isActive !== 1 || actor.platformActive !== 1) throw new ForbiddenException('账号不可用');
       const current = this.snapshot(userId);
       if (current.preferencesDigest !== parsed.expectedDigest) {
         throw new ConflictException({
