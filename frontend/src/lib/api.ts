@@ -676,12 +676,21 @@ export const api = {
     request<{ versions: TemplateVersionSummary[] }>(
       `/api/admin/templates/${templateId}/versions`,
     ),
-  restoreTemplateVersion: (templateId: string, versionId: string) =>
+  restoreTemplateVersion: (
+    templateId: string,
+    versionId: string,
+    expectedLockVersion: number,
+  ) =>
     request<AdminTemplate>(
       `/api/admin/templates/${templateId}/versions/${versionId}/restore`,
-      { method: 'POST' },
+      {
+        method: 'POST',
+        body: JSON.stringify({ expectedLockVersion }),
+      },
     ),
   saveTemplate: (payload: {
+    templateId?: string;
+    expectedLockVersion?: number;
     code: string;
     name: string;
     description?: string;
@@ -885,10 +894,13 @@ export const api = {
     }>(`/api/admin/audit-logs?${qs.toString()}`);
   },
   getSystemStatus: () => request<SystemStatusResponse>('/api/admin/system/status'),
-  publishTemplate: (templateId: string) =>
-    request<{ id: string; versionNo: number }>(
+  publishTemplate: (templateId: string, expectedLockVersion: number) =>
+    request<{ id: string; versionNo: number; templateLockVersion: number }>(
       `/api/templates/${templateId}/publish`,
-      { method: 'POST' },
+      {
+        method: 'POST',
+        body: JSON.stringify({ expectedLockVersion }),
+      },
     ),
   getWorkbenchSummary: () =>
     request<{ todo: number; done: number; initiated: number; cc: number }>(

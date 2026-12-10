@@ -356,6 +356,8 @@ describe('Approval Domain Hardening & Disk SQLite Persistence', () => {
 
     // 2) Draft isolation: edit draft without publishing -> requesters still see v1
     templates.saveDraft(admin.role, {
+      templateId: tpl.id,
+      expectedLockVersion: templates.getTemplateById(tpl.id).lockVersion,
       code: 'cas_pub',
       name: '未发布草稿名称',
       formSchema: {

@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Get,
   Headers,
+  Header,
   Param,
   Post,
   Query,
@@ -12,6 +13,7 @@ import {
 import type { Actor } from '@basilos-ai/workbench-sdk';
 import { ExposeApi, WorkbenchActor } from '@basilos-ai/workbench-sdk/nestjs';
 import {
+  summaryActionSchema,
   listActionSchema,
   createActionSchema,
   decideActionSchema,
@@ -50,6 +52,19 @@ export class ApprovalActionsController {
   listTemplates(@WorkbenchActor() actor: Actor) {
     const user = this.resolveActorUser(actor);
     return { templates: this.templates.listPublishedTemplates(user.id, user.role) };
+  }
+
+  @Get('summary')
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({
+    id: 'oa.workbench.summary',
+    scope: 'oa:read',
+    identities: ['user_delegated'],
+  })
+  summary(@WorkbenchActor() actor: Actor, @Query() query: unknown) {
+    summaryActionSchema.parse(query);
+    const user = this.resolveActorUser(actor);
+    return this.approvals.getWorkbenchSummary(user.id);
   }
 
   @Get()

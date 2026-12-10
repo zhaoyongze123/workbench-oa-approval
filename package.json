@@ -15,7 +15,7 @@
     "lint:all": "npm run lint && npm run lint:arch && npm run lint:deadcode && npm --prefix frontend run lint",
     "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\"",
     "db:generate": "drizzle-kit generate",
-    "app:zip": "node scripts/build-app-zip.mjs --output /tmp/OA_Approval_app_v1.0.0.zip",
+    "app:zip": "npm run build && node scripts/build-app-zip.mjs --output /tmp/OA_Approval_app_v1.0.0.zip",
     "test": "vitest run",
     "test:watch": "vitest"
   },

@@ -69,9 +69,10 @@ test.describe('Track-4: Attachment & File Management E2E', () => {
       },
     });
     expect(tplRes.ok()).toBeTruthy();
-    const tpl = (await tplRes.json()) as { id: string };
+    const tpl = (await tplRes.json()) as { id: string; lockVersion: number };
     const pubRes = await page.request.post(`/api/templates/${tpl.id}/publish`, {
       headers: { 'x-dev-user-id': 'u_admin' },
+      data: { expectedLockVersion: tpl.lockVersion },
     });
     if (!pubRes.ok()) {
       throw new Error(`Publish failed (${pubRes.status()}): ${await pubRes.text()}`);

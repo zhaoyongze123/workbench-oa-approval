@@ -25,6 +25,8 @@ import {
 import { UserService } from './user.service.js';
 
 const saveTemplateSchema = z.object({
+  templateId: z.string().min(1).optional(),
+  expectedLockVersion: z.number().int().nonnegative().optional(),
   code: z.string().min(1).max(60),
   name: z.string().min(1).max(100),
   description: z.string().max(300).optional(),
@@ -32,6 +34,21 @@ const saveTemplateSchema = z.object({
   formSchema: z.record(z.unknown()),
   uiSchema: z.record(z.unknown()).optional(),
   flowDefinition: z.union([FlowDefinitionV2Schema, FlowDefinitionSchema]),
+}).superRefine((input, ctx) => {
+  if ((input.templateId === undefined) !== (input.expectedLockVersion === undefined)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: '更新草稿时必须同时提供模板 ID 与读取版本',
+    });
+  }
+});
+
+const restoreTemplateSchema = z.object({
+  expectedLockVersion: z.number().int().nonnegative(),
+});
+
+const publishTemplateSchema = z.object({
+  expectedLockVersion: z.number().int().nonnegative(),
 });
 
 const toggleTemplateStatusSchema = z.object({
@@ -175,8 +192,15 @@ export class WebApprovalController {
     @Req() req: MemberRequest,
     @Param('id') id: string,
     @Param('versionId') versionId: string,
+    @Body() body: unknown,
   ) {
-    return this.templates.restoreVersionToDraft(req.member.role, id, versionId);
+    const parsed = restoreTemplateSchema.parse(body);
+    return this.templates.restoreVersionToDraft(
+      req.member.role,
+      id,
+      versionId,
+      parsed.expectedLockVersion,
+    );
   }
 
   @Post('templates')
@@ -186,8 +210,17 @@ export class WebApprovalController {
   }
 
   @Post('templates/:id/publish')
-  publishTemplate(@Req() req: MemberRequest, @Param('id') id: string) {
-    return this.templates.publishTemplate(req.member.role, id);
+  publishTemplate(
+    @Req() req: MemberRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = publishTemplateSchema.parse(body);
+    return this.templates.publishTemplate(
+      req.member.role,
+      id,
+      parsed.expectedLockVersion,
+    );
   }
 
   @Post('templates/:id/preview-flow')
