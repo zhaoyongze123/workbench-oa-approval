@@ -7,6 +7,7 @@ import {
   Injectable,
   InternalServerErrorException,
   NotFoundException,
+  PayloadTooLargeException,
   Optional,
 } from '@nestjs/common';
 import AjvModule from 'ajv';
@@ -1309,7 +1310,23 @@ export class ApprovalService {
     const { id, requesterId, templateId, templateVersionId, status, currentStageId, lockVersion, createdAt, updatedAt } = instance;
     const { section, limit, offset } = input;
     const summary = { id, requesterId, templateId, templateVersionId, status, currentStageId, lockVersion, createdAt, updatedAt };
-    const page = (items: unknown[], total: number) => ({ summary, section, items, total, limit, offset, nextOffset: offset + items.length < total ? offset + items.length : null });
+    const page = (items: unknown[], total: number) => {
+      // Reserve envelope space; only emit complete items and advance by emitted count.
+      const kept: unknown[] = [];
+      let bytes = Buffer.byteLength(JSON.stringify(summary)) + 1024;
+      for (const item of items) {
+        const size = Buffer.byteLength(JSON.stringify(item)) + 1;
+        if (bytes + size > 32 * 1024) {
+          if (!kept.length) throw new PayloadTooLargeException('单项超过分区读取预算');
+          break;
+        }
+        kept.push(item);
+        bytes += size;
+      }
+      return { summary, section, items: kept, total, limit, offset,
+        byteTruncated: kept.length < items.length,
+        nextOffset: offset + kept.length < total ? offset + kept.length : null };
+    };
     if (section === 'summary') return page(offset === 0 ? [summary] : [], 1);
     if (section === 'attachments') {
       const result = this.attachments.searchMetadata(actorId, { instanceId: id, limit, offset });
@@ -1349,7 +1366,7 @@ export class ApprovalService {
     const hidden = actorId === requesterId ? new Set<string>() : historicalHiddenFields(version.flowSchemaVersion, version.flowRulesJson);
     if (section === 'upcoming') {
       // Engine snapshots may contain original hidden inputs. Do not simulate for a restricted viewer.
-      if (!hidden || hidden.size > 0) return { ...page([], 0), prediction: { status: 'unavailable', reason: 'restricted_historical_fields', assumption: 'all_approved' } };
+      if (!hidden || hidden.size > 0) return { ...page([], 0), prediction: { status: 'unavailable', truncated: false, reason: 'restricted_historical_fields', assumption: 'all_approved' } };
       const pendingStages = this.dbCtx.db.selectDistinct({ stageId: approvalTasks.stageId }).from(approvalTasks)
         .where(and(eq(approvalTasks.instanceId, id), eq(approvalTasks.status, 'pending'))).all().map(row => row.stageId);
       const result = await this.predictUpcoming({ ...summary, formData: raw }, pendingStages);
@@ -3171,7 +3188,7 @@ export class ApprovalService {
     return { items, total, limit, offset, nextOffset: offset + items.length < total ? offset + items.length : null };
   }
 
-  listMyTodoTasks(actorUserId: string) {
+  listMyTodoTasks(actorUserId: string, limit = 100, offset = 0) {
     return this.dbCtx.db
       .select()
       .from(approvalTasks)
@@ -3181,7 +3198,8 @@ export class ApprovalService {
           eq(approvalTasks.status, 'pending'),
         ),
       )
-      .all();
+      .orderBy(desc(approvalTasks.createdAt), desc(approvalTasks.id))
+      .limit(Math.min(100, limit)).offset(offset).all();
   }
 
   listNotifications(userId: string, unreadOnly = false) {

@@ -359,6 +359,7 @@ export function buildOaOpenApiContract(
     '/api/actions/approvals/batch-approve': {
       post: operation('oa.approval.batch-approve', '批量同意待办审批', 'post', {
         requestBody: body(batchApproveActionSchema),
+        responses: { '201': json({ type: 'object', required: ['results', 'succeededCount', 'failedCount'], properties: { results: { type: 'array', items: { type: 'object', required: ['instanceId', 'taskId', 'ok'], properties: { instanceId: text, taskId: text, ok: { type: 'boolean' }, error: text } } }, succeededCount: { type: 'integer' }, failedCount: { type: 'integer' } } }), '400': errorResponse, '401': errorResponse, '403': errorResponse, '409': errorResponse, '503': errorResponse },
       }),
     },
     '/api/actions/approvals/{id}/return': {

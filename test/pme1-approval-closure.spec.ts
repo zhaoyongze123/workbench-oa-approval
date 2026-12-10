@@ -197,7 +197,10 @@ describe('PME-1: Approval Core Experience Closure', () => {
     ]);
 
     // 3. remindInstance + 5-min cooldown
-    const remindRes = approvals.remindInstance(requester.id, inst1.instance.id);
+    const remindRes = approvals.remindInstance(requester.id, inst1.instance.id, 'gateway', 'remind-1');
+    expect(approvals.remindInstance(requester.id, inst1.instance.id, 'gateway', 'remind-1')).toEqual(remindRes);
+    expect(approvals.recoverOperation(requester.id, { kind: 'remind', instanceId: inst1.instance.id, idempotencyKey: 'remind-1' })).toMatchObject({ found: true, action: 'instance_reminded' });
+    expect(approvals.recoverOperation(finance.id, { kind: 'remind', instanceId: inst1.instance.id, idempotencyKey: 'remind-1' })).toEqual({ found: false });
     expect(remindRes.remindedUserIds).toEqual([manager.id]);
     const mgrNotifs = approvals.listNotifications(manager.id);
     expect(mgrNotifs.some((n) => n.type === 'reminder')).toBe(true);
@@ -230,6 +233,15 @@ describe('PME-1: Approval Core Experience Closure', () => {
     );
     expect(batchRes.succeededCount).toBe(2);
     expect(batchRes.failedCount).toBe(0);
+    const originalItems = todoAll.items.map(item => ({ instanceId: item.id, taskId: item.myPendingTaskId! }));
+    const replayBatch = await approvals.batchApprove(manager.id, originalItems, '批量同意');
+    expect(replayBatch.succeededCount).toBe(2);
+    expect((await approvals.batchApprove(manager.id, originalItems, '不同意见')).failedCount).toBe(2);
+    for (const item of originalItems) {
+      expect(approvals.recoverOperation(manager.id, { kind: 'task', ...item }))
+        .toMatchObject({ found: true, action: 'task_approved', taskStatus: 'approved' });
+      expect(approvals.recoverOperation(finance.id, { kind: 'task', ...item })).toEqual({ found: false });
+    }
 
     // 5. Finance approves inst1 -> CC notification sent -> ccUser can list scope=cc & view detail
     const finTask = approvals

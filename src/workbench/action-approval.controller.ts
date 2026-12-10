@@ -92,7 +92,7 @@ export class ApprovalActionsController {
     const parsed = listActionSchema.parse(query);
     return {
       ...this.approvals.listInstances(user.id, parsed),
-      todoTasks: this.approvals.listMyTodoTasks(user.id),
+      todoTasks: this.approvals.listMyTodoTasks(user.id, parsed.limit ?? 20, parsed.offset ?? 0),
     };
   }
 
