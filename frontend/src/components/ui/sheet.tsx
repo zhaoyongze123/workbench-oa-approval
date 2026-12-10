@@ -10,8 +10,9 @@ export const SheetClose = DialogPrimitive.Close;
 export function SheetContent({
   className,
   children,
+  showCloseButton = true,
   ...props
-}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>) {
+}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { showCloseButton?: boolean }) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="oa-motion-overlay fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px]" />
@@ -23,10 +24,10 @@ export function SheetContent({
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 transition-[opacity,background-color,transform,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] hover:bg-accent hover:opacity-100 active:scale-90 motion-reduce:active:scale-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer">
+        {showCloseButton && <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 transition-[opacity,background-color,transform,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] hover:bg-accent hover:opacity-100 active:scale-90 motion-reduce:active:scale-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer">
           <X data-oa-icon-motion="close" className="h-4 w-4" />
           <span className="sr-only">关闭</span>
-        </DialogPrimitive.Close>
+        </DialogPrimitive.Close>}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );

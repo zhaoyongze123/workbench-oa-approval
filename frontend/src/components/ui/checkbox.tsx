@@ -1,7 +1,8 @@
+import type { ButtonHTMLAttributes } from 'react';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-interface CheckboxProps {
+interface CheckboxProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onChange' | 'onClick' | 'type' | 'role' | 'aria-checked' | 'children'> {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   id?: string;
@@ -15,9 +16,11 @@ export function Checkbox({
   id,
   className,
   disabled = false,
+  ...props
 }: CheckboxProps) {
   return (
     <button
+      {...props}
       id={id}
       disabled={disabled}
       type="button"

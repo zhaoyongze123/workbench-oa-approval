@@ -42,7 +42,7 @@ export function FormDrawer({
 }: FormDrawerProps) {
   return (
     <Sheet open={open} onOpenChange={(next) => { if (!submitting || next) onOpenChange(next); }}>
-      <SheetContent aria-busy={submitting} className={cn('flex flex-col overflow-hidden p-0', className)}>
+      <SheetContent showCloseButton={!submitting} aria-busy={submitting} className={cn('flex flex-col overflow-hidden p-0', className)}>
         <SheetHeader className="shrink-0 pr-10">
           <SheetTitle>{title}</SheetTitle>
           {subtitle && (

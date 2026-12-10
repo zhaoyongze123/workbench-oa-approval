@@ -333,6 +333,7 @@ export function WorkbenchPage() {
     tplMap,
     userMap,
     stageTitleMap,
+    nowMs,
   ]);
 
   const table = useReactTable({

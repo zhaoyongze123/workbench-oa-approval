@@ -85,24 +85,23 @@ export function InlineNodeAdder({ from }: { from: FlowNodeEntity }) {
     <div className="relative flex items-center justify-center">
       <Popover open={isOpen} onOpenChange={setIsOpen}>
         <PopoverTrigger asChild>
-      <button
-        type="button"
-        data-testid={`adder-${from.id}`}
-        aria-label="添加流程节点"
-        onClick={(e) => e.stopPropagation()}
-        className={cn(
-          'flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border bg-background text-muted-foreground shadow-xs transition-[color,border-color,background-color,transform,scale] duration-150 ease-[var(--ease-out-expo)] hover:scale-105 hover:border-primary hover:text-foreground active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          isOpen && 'border-primary bg-primary text-primary-foreground hover:text-primary-foreground',
-        )}
-      >
-        <Plus
-          className={cn(
-            'h-3.5 w-3.5 transition-[transform,rotate] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)]',
-            isOpen && 'rotate-45',
-          )}
-        />
-      </button>
-
+          <button
+            type="button"
+            data-testid={`adder-${from.id}`}
+            aria-label="添加流程节点"
+            onClick={(e) => e.stopPropagation()}
+            className={cn(
+              'flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border bg-background text-muted-foreground shadow-xs transition-[color,border-color,background-color,transform,scale] duration-150 ease-[var(--ease-out-expo)] hover:scale-105 hover:border-primary hover:text-foreground active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              isOpen && 'border-primary bg-primary text-primary-foreground hover:text-primary-foreground',
+            )}
+          >
+            <Plus
+              className={cn(
+                'h-3.5 w-3.5 transition-[transform,rotate] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)]',
+                isOpen && 'rotate-45',
+              )}
+            />
+          </button>
         </PopoverTrigger>
         <PopoverContent
           align="center"
@@ -111,46 +110,46 @@ export function InlineNodeAdder({ from }: { from: FlowNodeEntity }) {
           onClick={(e) => e.stopPropagation()}
           className="flex w-36 flex-col gap-0.5 rounded-md p-1.5 text-xs ring-1 ring-border/60 shadow-lg"
         >
-            <button
-              type="button"
-              className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-[color,background-color,scale] duration-[var(--motion-fast)] hover:bg-accent active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => insert('approval')}
-            >
-              <UserCheck className="h-3.5 w-3.5 text-primary" />
-              审批人
-            </button>
-            <button
-              type="button"
-              className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-[color,background-color,scale] duration-[var(--motion-fast)] hover:bg-accent active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => insert('handling')}
-            >
-              <Wrench className="h-3.5 w-3.5 text-primary" />
-              办理人
-            </button>
-            <button
-              type="button"
-              className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-[color,background-color,scale] duration-[var(--motion-fast)] hover:bg-accent active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => insert('cc')}
-            >
-              <Mail className="h-3.5 w-3.5 text-primary" />
-              抄送人
-            </button>
-            <button
-              type="button"
-              className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-[color,background-color,scale] duration-[var(--motion-fast)] hover:bg-accent active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => insert('condition_split')}
-            >
-              <GitBranch className="h-3.5 w-3.5 text-primary" />
-              条件分支
-            </button>
-            <button
-              type="button"
-              className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-[color,background-color,scale] duration-[var(--motion-fast)] hover:bg-accent active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => insert('parallel_split')}
-            >
-              <GitFork className="h-3.5 w-3.5 text-primary" />
-              并行分支
-            </button>
+          <button
+            type="button"
+            className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-[color,background-color,scale] duration-[var(--motion-fast)] hover:bg-accent active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => insert('approval')}
+          >
+            <UserCheck className="h-3.5 w-3.5 text-primary" />
+            审批人
+          </button>
+          <button
+            type="button"
+            className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-[color,background-color,scale] duration-[var(--motion-fast)] hover:bg-accent active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => insert('handling')}
+          >
+            <Wrench className="h-3.5 w-3.5 text-primary" />
+            办理人
+          </button>
+          <button
+            type="button"
+            className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-[color,background-color,scale] duration-[var(--motion-fast)] hover:bg-accent active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => insert('cc')}
+          >
+            <Mail className="h-3.5 w-3.5 text-primary" />
+            抄送人
+          </button>
+          <button
+            type="button"
+            className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-[color,background-color,scale] duration-[var(--motion-fast)] hover:bg-accent active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => insert('condition_split')}
+          >
+            <GitBranch className="h-3.5 w-3.5 text-primary" />
+            条件分支
+          </button>
+          <button
+            type="button"
+            className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-[color,background-color,scale] duration-[var(--motion-fast)] hover:bg-accent active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => insert('parallel_split')}
+          >
+            <GitFork className="h-3.5 w-3.5 text-primary" />
+            并行分支
+          </button>
         </PopoverContent>
       </Popover>
     </div>
