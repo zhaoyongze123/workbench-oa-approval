@@ -56,3 +56,4 @@ skills:
       - oa.admin.user.get
       - oa.admin.user.role
       - oa.admin.user.status
+      - oa.admin.organization.change

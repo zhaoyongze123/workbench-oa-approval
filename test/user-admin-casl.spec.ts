@@ -243,6 +243,10 @@ describe('B1: User Management, User Groups, Bootstrap Protection & CASL', () => 
         description: '合同复核人员',
         memberIds: [superAdmin.id, backupApprover.id],
       });
+      const groupChange = { kind: 'group.update' as const, id: group.id, patch: { description: '新描述' } };
+      const groupPlan = userAdmin.planOrganizationChange(bootAdmin.id, groupChange);
+      userAdmin.updateUserGroup(bootAdmin.id, group.id, { description: '并发修改' });
+      expect(() => userAdmin.confirmOrganizationChange(bootAdmin.id, groupChange, groupPlan.expectedDigest, groupPlan.changeDigest)).toThrow(ConflictException);
       await users.applyWorkbenchUpdate('wb_backup', {
         active: false,
         version: '3',

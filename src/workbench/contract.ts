@@ -4,6 +4,7 @@ import { analyticsActionDefinitions } from './analytics-action-definitions.js';
 import { systemActionDefinitions } from './system-action-definitions.js';
 import { attachmentActionDefinitions } from './attachment-action-definitions.js';
 import { accountAdminActionDefinitions } from './account-admin-action-definitions.js';
+import { organizationActionDefinitions } from './organization-action-definitions.js';
 import { buildActionPaths } from './action-definition.js';
 import { discoveryActionDefinitions } from './discovery-action-definitions.js';
 import { templateDesignActionDefinitions } from './template-design-action-definitions.js';
@@ -420,6 +421,7 @@ export function buildOaOpenApiContract(
     },
   };
   const extended = buildActionPaths(registry, {
+    ...organizationActionDefinitions,
     ...accountAdminActionDefinitions,
     ...attachmentActionDefinitions,
     ...systemActionDefinitions,

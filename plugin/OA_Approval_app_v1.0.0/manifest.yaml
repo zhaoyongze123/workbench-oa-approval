@@ -397,6 +397,32 @@ actions:
       reassignToUserId: "{{input.reassignToUserId}}"
       expectedDigest: "{{input.expectedDigest}}"
       confirmedChangeDigest: "{{input.confirmedChangeDigest}}"
+  - key: oa.admin.organization.change
+    name: 计划并确认组织变更
+    description: 独立授权管理员；部门、组创建更新删除、用户归属与成员修改；先计划并确认原参数及摘要。
+    method: POST
+    url: "{{base}}/api/actions/account-admin/organization/change"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:org:admin:write
+    input:
+      mode:
+        type: string
+        enum: [plan, confirm]
+        required: true
+      change:
+        type: object
+        required: true
+      expectedDigest:
+        type: string
+      confirmedChangeDigest:
+        type: string
+    body:
+      mode: "{{input.mode}}"
+      change: "{{input.change}}"
+      expectedDigest: "{{input.expectedDigest}}"
+      confirmedChangeDigest: "{{input.confirmedChangeDigest}}"
   - key: oa.template.list
     name: 查询审批模板列表
     description: 列出当前用户可用的审批模板及表单 JSON Schema，发起审批前应先读取模板与必填字段。

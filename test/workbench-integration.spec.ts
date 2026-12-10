@@ -216,6 +216,7 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
       'oa:org:admin:read',
       'oa:org:admin:role',
       'oa:org:admin:status',
+      'oa:org:admin:write',
       'oa:org:read',
       'oa:read',
       'oa:settings:read',

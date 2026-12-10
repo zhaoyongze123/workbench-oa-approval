@@ -4,6 +4,7 @@ import { ExposeApi, WorkbenchActor } from '@basilos-ai/workbench-sdk/nestjs';
 import { AbilityFactory } from '../authz/ability.factory.js';
 import { UserAdminService } from '../users/user-admin.service.js';
 import { adminUserSearchSchema, adminUserGetSchema, adminRoleSchema, adminStatusSchema } from './account-admin-action-definitions.js';
+import { organizationAdminSchema } from './organization-action-definitions.js';
 import { UserService } from './user.service.js';
 
 type UserSummary = ReturnType<UserAdminService['getUserDetail']>['user'];
@@ -54,6 +55,21 @@ export class AccountAdminActionsController {
     }
     if (!input.expectedDigest || !input.confirmedChangeDigest) throw new BadRequestException('必须提供已确认的计划摘要');
     return { mode: 'confirm' as const, user: project(this.admin.confirmAccountChange(actorId, input.userId, change, input.expectedDigest, input.confirmedChangeDigest)) };
+  }
+
+  @Post('organization/change')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({ id: 'oa.admin.organization.change', scope: 'oa:org:admin:write', identities: ['user_delegated'] })
+  organization(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    const actorId = this.authorize(actor);
+    const input = organizationAdminSchema.parse(body);
+    if (input.mode === 'plan') {
+      if (input.expectedDigest || input.confirmedChangeDigest) throw new BadRequestException('计划阶段不接受确认摘要');
+      return { mode: 'plan' as const, ...this.admin.planOrganizationChange(actorId, input.change) };
+    }
+    if (!input.expectedDigest || !input.confirmedChangeDigest) throw new BadRequestException('必须提供确认摘要');
+    return { mode: 'confirm' as const, ...this.admin.confirmOrganizationChange(actorId, input.change, input.expectedDigest, input.confirmedChangeDigest) };
   }
 
   @Post('role')

@@ -5,6 +5,7 @@ export const OA_SCOPE_NAMES = {
             'users.sync': '同步成员资料',
             'oa:org:admin:read': '查询授权账号管理摘要',
             'oa:org:admin:role': '确认后变更OA管理员角色',
+            'oa:org:admin:write': '确认后修改OA组织、用户组及成员归属',
             'oa:org:admin:status': '确认后变更OA账号状态及承接待办',
             'oa:org:read': '搜索审批所需人员、部门与用户组',
             'oa:template:read': '查询模板摘要、配置与版本',

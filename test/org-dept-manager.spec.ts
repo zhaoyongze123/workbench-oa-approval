@@ -60,6 +60,13 @@ describe('Org Alignment: Departments, Direct Manager & ApproverResolver', () => 
       name: '技术中心',
       headUserId: director.id,
     });
+    const planned = { kind: 'department.create' as const, patch: { name: '计划测试部门' } };
+    const plan = userAdmin.planOrganizationChange(admin.id, planned);
+    expect(userAdmin.listDepartments().some(d => d.name === '计划测试部门')).toBe(false);
+    expect(() => userAdmin.confirmOrganizationChange(admin.id, planned, plan.expectedDigest, '0'.repeat(64))).toThrow(ConflictException);
+    const confirmed = userAdmin.confirmOrganizationChange(admin.id, planned, plan.expectedDigest, plan.changeDigest);
+    expect(userAdmin.listDepartments().some(d => d.id === confirmed.id)).toBe(true);
+    expect(() => userAdmin.confirmOrganizationChange(admin.id, planned, plan.expectedDigest, plan.changeDigest)).toThrow(ConflictException);
     const childDept = userAdmin.createDepartment(admin.id, {
       name: '平台研发部',
       parentId: rootDept.id,
