@@ -9,9 +9,10 @@ Agent 全业务扩展的能力范围、拟议 Action/Scope、共享设计模型�
   ```
 - Workbench App package manifest (`schemaVersion: 2`) is assembled by `scripts/build-app-zip.mjs` from `plugin/OA_Approval_app_v1.0.0/`.
 
-## 2. Workbench Agent Actions (`/api/actions/approvals/*`)
+## 2. Workbench Agent Actions (`/api/actions/*`)
 | Operation ID | Method & Path | Purpose |
 |---|---|---|
+| `oa.context.get` | `GET /api/actions/personal/context` | Current delegated member identity, OA organization and personal business preferences; no user ID input |
 | `oa.workbench.summary` | `GET /api/actions/approvals/summary` | Current member tab counts and visible unread notification count |
 | `oa.template.list` | `GET /api/actions/approvals/templates` | List published approval templates |
 | `oa.approval.list` | `GET /api/actions/approvals` | Query approval instances (`scope`, `status`, `search`, pagination) |

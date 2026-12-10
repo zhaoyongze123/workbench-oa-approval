@@ -336,6 +336,62 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     expect(session.body.devMode).toBe(false);
     expect(session.body.logoutUrl).toBe('/_wb/logout');
 
+    // 本人上下文只消费真实会话/偏好服务；不接受可替换执行者的参数。
+    const contextRequest = (userId: string, scope = 'oa:read') =>
+      request(server)
+        .get('/api/actions/personal/context')
+        .set(
+          'x-workbench-gateway-actor',
+          signActionToken(userId, 'oa.context.get', 'GET', scope),
+        );
+    await request(server).get('/api/actions/personal/context').expect(401);
+    await contextRequest('1001', 'oa:write').expect(403);
+    await request(server)
+      .get('/api/actions/personal/context')
+      .set(
+        'x-workbench-gateway-actor',
+        signActionToken(applicationId, 'oa.context.get', 'GET', 'oa:read', 'application'),
+      )
+      .expect(403);
+    await contextRequest('1001').query({ userId: '1002' }).expect(400);
+    const myContext = await contextRequest('1001').expect(200);
+    expect(myContext.headers['cache-control']).toBe('no-store, private');
+    expect(myContext.body.user).toEqual(session.body.user);
+    expect(myContext.body.user).not.toHaveProperty('avatarUrl');
+    const contextResponseSchema =
+      contract.paths['/api/actions/personal/context'].get.responses['200'].content[
+        'application/json'
+      ].schema;
+    const validateContext = new Ajv({ strict: false }).compile(contextResponseSchema);
+    expect(validateContext(myContext.body), JSON.stringify(validateContext.errors)).toBe(
+      true,
+    );
+    const customPreferences = {
+      notifications: { task: false, result: true, cc: false, reminder: true },
+      commonComments: ['本人意见'],
+      defaultWorkbench: 'initiated',
+      favoriteTemplateIds: [tpl.id],
+    };
+    await request(server)
+      .put('/api/me/preferences')
+      .set('x-workbench-user-assertion', empJwt)
+      .set('x-workbench-user-id', '1001')
+      .set('x-workbench-identity-mode', 'user')
+      .send(customPreferences)
+      .expect(200);
+    expect((await contextRequest('1001').expect(200)).body.preferences).toEqual(
+      customPreferences,
+    );
+    const otherContext = await contextRequest('1002').expect(200);
+    expect(otherContext.body.user.workbenchUserId).toBe('1002');
+    expect(otherContext.body.preferences.commonComments).not.toContain('本人意见');
+    dbCtx.sqlite.prepare('UPDATE users SET is_active = 0 WHERE id = ?').run(mgr.id);
+    try {
+      await contextRequest('1002').expect(403);
+    } finally {
+      dbCtx.sqlite.prepare('UPDATE users SET is_active = 1 WHERE id = ?').run(mgr.id);
+    }
+
     const contextToken = (userId: string) =>
       signJwt('wb-user-context+jwt', {
         aud: audience,
@@ -488,6 +544,8 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
       .set('x-workbench-user-id', '1001')
       .set('x-workbench-identity-mode', 'user')
       .expect(403);
+
+    await contextRequest('1001').expect(403);
 
     await app.close();
     dbCtx.sqlite.close();
