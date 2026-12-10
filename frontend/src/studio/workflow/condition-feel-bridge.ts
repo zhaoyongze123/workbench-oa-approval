@@ -5,7 +5,10 @@ import type {
 import type { DirectoryUser } from '@/lib/api';
 import type { OaConditionOperator } from '../../../../src/shared/form-rules/index.js';
 import { conditionGroupToFeel } from '../../../../src/shared/workflow-validation/index.js';
-import type { OaConditionGroup } from '../../../../src/shared/form-rules/index.js';
+import type {
+  OaConditionGroup,
+  OaConditionItem,
+} from '../../../../src/shared/form-rules/index.js';
 
 export function buildWorkflowConditionFields(
   formSchema: Record<string, unknown>,

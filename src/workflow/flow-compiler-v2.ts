@@ -180,13 +180,10 @@ function compileSequence(
       const splitGw = `xgw_split_${sanitizeBpmnId(node.id)}`;
       const joinGw = `xgw_join_${sanitizeBpmnId(node.id)}`;
 
-      // Determine default branch: last branch without conditionFeel, or last branch overall
-      const defaultIdx = (() => {
-        for (let i = branches.length - 1; i >= 0; i--) {
-          if (!branches[i].data.conditionFeel?.trim()) return i;
-        }
-        return branches.length - 1;
-      })();
+      // 编译前已验证唯一空条件分支；禁止将任意有条件分支降级为默认分支。
+      const defaultIdx = branches.findIndex(
+        (branch) => !branch.data.conditionFeel?.trim(),
+      );
 
       const branchAnchors: string[] = [];
       let defaultFlowId = '';

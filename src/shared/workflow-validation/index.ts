@@ -1116,7 +1116,19 @@ export function validateFlowDesign(input: WorkflowDesignInput): DesignValidation
 
     if (node.kind === 'approval' || node.kind === 'handling' || node.kind === 'cc') {
       const type = node.data.assigneeType ?? 'users';
-      if (type === 'users' && !node.data.assigneeIds?.length)
+      if (node.data.emptyApproverPolicy === 'fallback_user' && !node.data.fallbackUserId)
+        add(
+          issues,
+          'FALLBACK_USER_REQUIRED',
+          `${path}.data.fallbackUserId`,
+          '指定人员兜底必须配置有效的兜底人员。',
+        );
+
+      if (
+        type === 'users' &&
+        !node.data.assigneeIds?.length &&
+        !node.data.emptyApproverPolicy
+      )
         add(
           issues,
           'ASSIGNEE_REQUIRED',

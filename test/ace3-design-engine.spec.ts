@@ -360,6 +360,8 @@ describe('ACE3 unified design validation and simulation', () => {
       maxSteps: 3,
     });
     expect(truncated.cases[0]?.status).toBe('truncated');
+    expect(truncated.valid).toBe(false);
+    expect(truncated.canPublish).toBe(false);
     expect(truncated.cases[0]?.budget.remainingStageIds).toEqual(['stage_4']);
 
     const parallel = {

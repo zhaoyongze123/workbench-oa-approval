@@ -66,7 +66,27 @@ export function validateWorkflowDesign(
     formSchema: formSchema ?? { type: 'object', properties: {} },
     flowDefinition: flow,
   });
-  return errors.map((error) => ({
-    message: error.message,
-  }));
+  return errors.map((error) => {
+    // 共享校验返回模型路径；保留设计器一键定位到最近节点的交互契约。
+    let current: unknown = flow;
+    let nearest: { id: string; data?: { title?: string } } | undefined;
+    const tokens =
+      error.path.replace(/^flowDefinition\.?/, '').match(/[a-zA-Z_][a-zA-Z0-9_]*|\d+/g) ??
+      [];
+    for (const token of tokens) {
+      if (!current || typeof current !== 'object') break;
+      current = (current as Record<string, unknown>)[token];
+      if (
+        current &&
+        typeof current === 'object' &&
+        'id' in current &&
+        typeof current.id === 'string'
+      )
+        nearest = current as typeof nearest;
+    }
+    return {
+      message: error.message,
+      ...(nearest ? { nodeId: nearest.id, nodeTitle: nearest.data?.title } : {}),
+    };
+  });
 }

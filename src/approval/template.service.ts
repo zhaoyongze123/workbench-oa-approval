@@ -1,3 +1,4 @@
+import { TemplateValidationService } from './template-validation.service.js';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -15,7 +16,9 @@ import { DB_CONTEXT } from '../db/context.js';
 import {
   approvalTemplates,
   approvalTemplateVersions,
+  permissionAuditLogs,
   userGroupMembers,
+  userGroups,
   users,
 } from '../db/schema.js';
 import { analyzeFormRules } from '../shared/form-rules/index.js';
@@ -102,6 +105,7 @@ export class TemplateService {
   constructor(
     @Inject(DB_CONTEXT) private readonly dbCtx: DatabaseContext,
     private readonly policy: ApprovalAccessPolicy,
+    private readonly designValidation: TemplateValidationService,
   ) {
     const AjvCtor =
       (AjvModule as unknown as { default: typeof AjvModule.default }).default ??
@@ -263,6 +267,7 @@ export class TemplateService {
     actorRole: string,
     templateId: string,
     expectedLockVersion?: number,
+    auditContext?: { actorId: string; channel: 'gateway' | 'web' },
   ) {
     this.policy.assertCanManageTemplate(actorRole);
 
@@ -303,6 +308,25 @@ export class TemplateService {
     const isV2 = isFlowDefinitionV2(rawDraftFlow);
     const parsedV2 = isV2 ? FlowDefinitionV2Schema.parse(rawDraftFlow) : null;
     const parsedV1 = !isV2 ? FlowDefinitionSchema.parse(rawDraftFlow) : null;
+    if (parsedV2) {
+      const {
+        draftName: _name,
+        draftDescription: _description,
+        draftCategory: _category,
+        ...flowDefinition
+      } = rawDraftFlow;
+      const validation = await this.designValidation.validate({
+        formSchema,
+        uiSchema: JSON.parse(tpl.draftUiSchemaJson || '{}'),
+        flowDefinition,
+      });
+      if (!validation.canPublish)
+        throw new BadRequestException({
+          code: 'TEMPLATE_DESIGN_INVALID',
+          message: '模板设计未通过统一领域校验',
+          ...validation,
+        });
+    }
 
     const refs = parsedV2
       ? collectV2UserAndRoleRefs(parsedV2.nodes)
@@ -437,6 +461,25 @@ export class TemplateService {
         .from(approvalTemplates)
         .where(eq(approvalTemplates.id, latest.id))
         .get()!;
+      if (auditContext)
+        this.dbCtx.db
+          .insert(permissionAuditLogs)
+          .values({
+            id: randomUUID(),
+            actorId: auditContext.actorId,
+            targetType: 'template',
+            targetId: latest.id,
+            action: 'template_published',
+            beforeJson: JSON.stringify({ lockVersion: targetLockVersion }),
+            afterJson: JSON.stringify({
+              versionId,
+              versionNo: nextVersionNo,
+              lockVersion: publishedTemplate.lockVersion,
+              channel: auditContext.channel,
+            }),
+            createdAt: now,
+          })
+          .run();
       return {
         ...publishedVersion,
         templateLockVersion: publishedTemplate.lockVersion,
@@ -573,18 +616,99 @@ export class TemplateService {
     }
   }
 
-  setLaunchPolicy(actorRole: string, templateId: string, policy: TemplateLaunchPolicy) {
+  /** 正式生效设置与草稿内容分离；CAS涵盖启停及发起范围，避免发布确认后策略被无声替换。 */
+  configureTemplate(
+    actorRole: string,
+    templateId: string,
+    expectedLockVersion: number,
+    patch: { enabled?: boolean; launchPolicy?: TemplateLaunchPolicy },
+    auditContext?: { actorId: string; channel: 'gateway' | 'web' },
+  ) {
     this.policy.assertCanManageTemplate(actorRole);
-    this.getTemplateById(templateId);
-    this.dbCtx.db
-      .update(approvalTemplates)
-      .set({
-        launchPolicyJson: JSON.stringify(TemplateLaunchPolicySchema.parse(policy)),
-        updatedAt: new Date().toISOString(),
-      })
-      .where(eq(approvalTemplates.id, templateId))
-      .run();
-    return this.getTemplateById(templateId);
+    const policy = patch.launchPolicy
+      ? TemplateLaunchPolicySchema.parse(patch.launchPolicy)
+      : undefined;
+    return this.dbCtx.sqlite.transaction(() => {
+      const before = this.getTemplateById(templateId);
+      if (before.lockVersion !== expectedLockVersion)
+        throw new ConflictException('模板已变化，请重新读取并确认生效设置');
+      if (policy) {
+        const userIds = [...new Set(policy.allowedUserIds)];
+        const groupIds = [...new Set(policy.allowedGroupIds)];
+        if (
+          userIds.length &&
+          this.dbCtx.db
+            .select({ id: users.id })
+            .from(users)
+            .where(
+              and(
+                inArray(users.id, userIds),
+                eq(users.isActive, 1),
+                eq(users.platformActive, 1),
+              ),
+            )
+            .all().length !== userIds.length
+        )
+          throw new BadRequestException('发起范围包含不存在或停用的人员');
+        if (
+          groupIds.length &&
+          this.dbCtx.db
+            .select({ id: userGroups.id })
+            .from(userGroups)
+            .where(inArray(userGroups.id, groupIds))
+            .all().length !== groupIds.length
+        )
+          throw new BadRequestException('发起范围包含不存在的用户组');
+      }
+      const result = this.dbCtx.db
+        .update(approvalTemplates)
+        .set({
+          ...(patch.enabled !== undefined ? { enabled: patch.enabled ? 1 : 0 } : {}),
+          ...(policy ? { launchPolicyJson: JSON.stringify(policy) } : {}),
+          lockVersion: expectedLockVersion + 1,
+          updatedAt: new Date().toISOString(),
+        })
+        .where(
+          and(
+            eq(approvalTemplates.id, templateId),
+            eq(approvalTemplates.lockVersion, expectedLockVersion),
+          ),
+        )
+        .run();
+      if (result.changes !== 1) throw new ConflictException('模板生效设置版本冲突');
+      const after = this.getTemplateById(templateId);
+      if (auditContext)
+        this.dbCtx.db
+          .insert(permissionAuditLogs)
+          .values({
+            id: randomUUID(),
+            actorId: auditContext.actorId,
+            targetType: 'template',
+            targetId: templateId,
+            action: 'template_configured',
+            beforeJson: JSON.stringify({
+              enabled: before.enabled,
+              launchPolicy: before.launchPolicy,
+              lockVersion: before.lockVersion,
+            }),
+            afterJson: JSON.stringify({
+              enabled: after.enabled,
+              launchPolicy: after.launchPolicy,
+              lockVersion: after.lockVersion,
+              channel: auditContext.channel,
+            }),
+            createdAt: new Date().toISOString(),
+          })
+          .run();
+      return after;
+    })();
+  }
+
+  setLaunchPolicy(actorRole: string, templateId: string, policy: TemplateLaunchPolicy) {
+    const current = this.getTemplateById(templateId);
+    return this.configureTemplate(actorRole, templateId, current.lockVersion, {
+      launchPolicy: policy,
+    });
   }
 
   listAllTemplatesForAdmin(actorRole: string) {
@@ -623,14 +747,10 @@ export class TemplateService {
   }
 
   setTemplateEnabled(actorRole: string, templateId: string, enabled: boolean) {
-    this.policy.assertCanManageTemplate(actorRole);
-    this.getTemplateById(templateId);
-    this.dbCtx.db
-      .update(approvalTemplates)
-      .set({ enabled: enabled ? 1 : 0, updatedAt: new Date().toISOString() })
-      .where(eq(approvalTemplates.id, templateId))
-      .run();
-    return this.getTemplateById(templateId);
+    const current = this.getTemplateById(templateId);
+    return this.configureTemplate(actorRole, templateId, current.lockVersion, {
+      enabled,
+    });
   }
 
   duplicateTemplate(actorRole: string, templateId: string) {

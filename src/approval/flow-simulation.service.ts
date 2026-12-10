@@ -90,6 +90,7 @@ export class FlowSimulationService {
   ) {}
 
   async simulate(input: FlowSimulationInput): Promise<FlowSimulationReport> {
+    const deadline = Date.now() + 10_000;
     const maxSteps = input.maxSteps ?? 100;
     const errors: Array<{ code: string; path: string; message: string }> = [];
     if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 100) {
@@ -102,12 +103,12 @@ export class FlowSimulationService {
     if (
       !Array.isArray(input.scenarios) ||
       input.scenarios.length < 1 ||
-      input.scenarios.length > 50
+      input.scenarios.length > 20
     ) {
       errors.push({
         code: 'SIMULATION_SCENARIOS_INVALID',
         path: 'scenarios',
-        message: '模拟样例数量必须是 1 到 50。',
+        message: '模拟样例数量必须是 1 到 20。',
       });
     }
     const design = await this.validation.validateAndCompile(input);
@@ -137,6 +138,7 @@ export class FlowSimulationService {
         await this.simulateCase({
           scenario,
           maxSteps,
+          deadline,
           formSchema: input.formSchema as Record<string, unknown>,
           compiledRules: design.compiled.flowRules,
           ccRules: design.compiled.ccRules,
@@ -146,8 +148,12 @@ export class FlowSimulationService {
       );
     }
     return {
-      valid: design.report.valid && reportErrors.length === 0,
-      canPublish: design.report.canPublish,
+      valid:
+        design.report.valid &&
+        reportErrors.length === 0 &&
+        cases.every((item) => item.status === 'completed'),
+      canPublish:
+        design.report.canPublish && cases.every((item) => item.status === 'completed'),
       validation: design.report,
       cases,
     };
@@ -156,14 +162,36 @@ export class FlowSimulationService {
   private async simulateCase(params: {
     scenario: FlowSimulationScenarioInput;
     maxSteps: number;
+    deadline: number;
     formSchema: Record<string, unknown>;
     compiledRules: Record<string, CompiledStageRuleV2>;
     ccRules: Record<string, CompiledCcRuleV2>;
     bpmnXml: string;
     nodes: FlowNodeV2[];
   }): Promise<FlowSimulationCase> {
-    const { scenario, maxSteps, formSchema, compiledRules, ccRules, bpmnXml, nodes } =
-      params;
+    const {
+      scenario,
+      maxSteps,
+      deadline,
+      formSchema,
+      compiledRules,
+      ccRules,
+      bpmnXml,
+      nodes,
+    } = params;
+    if (Date.now() >= deadline)
+      return this.emptyCase(
+        scenario.key,
+        maxSteps,
+        [
+          {
+            code: 'SIMULATION_TIME_BUDGET',
+            path: `scenarios.${scenario.key}`,
+            message: '整批模拟超过10秒预算，请减少样例或流程复杂度。',
+          },
+        ],
+        'truncated',
+      );
     const result: FlowSimulationCase = {
       key: scenario.key,
       status: 'completed',
@@ -251,7 +279,7 @@ export class FlowSimulationService {
           form: prepared.formData,
           requesterId: scenario.requesterId,
         },
-        15000,
+        Math.max(1, deadline - Date.now()),
         trace,
       );
     } catch (error) {
@@ -312,6 +340,16 @@ export class FlowSimulationService {
           message: `引擎等待节点「${stageId}」缺少审批规则。`,
         });
         result.status = 'failed';
+        break;
+      }
+      if (Date.now() >= deadline) {
+        result.status = 'truncated';
+        result.errors.push({
+          code: 'SIMULATION_TIME_BUDGET',
+          path: `scenarios.${scenario.key}`,
+          message: '整批模拟超过10秒预算。',
+        });
+        result.budget.remainingStageIds = [stageId, ...queue.map((entry) => entry.id)];
         break;
       }
       if (result.budget.usedSteps >= maxSteps) {
@@ -396,7 +434,7 @@ export class FlowSimulationService {
             outcome: 'approved',
             form: prepared.formData,
           },
-          15000,
+          Math.max(1, deadline - Date.now()),
           trace,
         );
       } catch (error) {

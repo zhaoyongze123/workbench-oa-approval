@@ -113,6 +113,7 @@ export const diffDraftSchema = draftSelectorSchema
     operations: z.array(designPatchOperationSchema).min(1).max(100).optional(),
     definition: templateDefinitionSchema.optional(),
     versionId: id.optional(),
+    restoreMode: z.enum(['full', 'form-only']).default('full'),
   })
   .strict()
   .superRefine((input, ctx) => {
@@ -194,3 +195,25 @@ export function parseTemplateDefinition(raw: unknown): TemplateDefinition {
   assertNoDroppedKeys(original, parsed.flowDefinition);
   return parsed;
 }
+
+export const configureTemplateSchema = draftSelectorSchema
+  .extend({
+    enabled: z.boolean().optional(),
+    launchPolicy: z
+      .object({
+        mode: z.enum(['all', 'restricted']),
+        allowedUserIds: z.array(id).max(200).default([]),
+        allowedGroupIds: z.array(id).max(200).default([]),
+      })
+      .strict()
+      .optional(),
+    confirmedChangeDigest: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (value) => value.enabled !== undefined || value.launchPolicy !== undefined,
+    '必须选择启停或发起范围变更',
+  );
