@@ -152,9 +152,49 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     // Contract & manifest consistency
     const contract = buildOaOpenApiContract(registry);
     const manifest = validateManifest();
-    expect(validateContractManifest(contract).actions).toHaveLength(8);
-    expect(Object.keys(contract.paths)).toHaveLength(8);
-    expect(manifest.actions).toHaveLength(8);
+    const validatedManifest = validateContractManifest(contract);
+    const registeredBusinessActions = registry
+      .getManifest()
+      .apis.filter((api) => api.id !== 'users.sync')
+      .map((api) => api.id)
+      .sort();
+    const contractActions = Object.values(contract.paths)
+      .flatMap((methods) => Object.values(methods))
+      .filter((operation) => operation['x-workbench-action'] !== 'users.sync')
+      .map((operation) => operation['x-workbench-action'])
+      .sort();
+    expect(validatedManifest.actions.map((action) => action.key).sort()).toEqual(registeredBusinessActions);
+    expect(manifest.actions.map((action) => action.key).sort()).toEqual(contractActions);
+    const totalContractOperations = Object.values(contract.paths)
+      .flatMap((methods) => Object.keys(methods))
+      .filter((method) => ['get', 'post', 'put', 'patch', 'delete'].includes(method)).length;
+    expect(totalContractOperations).toBe(registeredBusinessActions.length + 1);
+
+    const legacyActions = [
+      ['oa.template.list', 'GET', '/api/actions/approvals/templates', 'oa:read'],
+      ['oa.approval.list', 'GET', '/api/actions/approvals', 'oa:read'],
+      ['oa.approval.get', 'GET', '/api/actions/approvals/{id}', 'oa:read'],
+      ['oa.approval.create', 'POST', '/api/actions/approvals', 'oa:write'],
+      ['oa.approval.decide', 'POST', '/api/actions/approvals/{id}/decide', 'oa:write'],
+      ['oa.approval.transfer', 'POST', '/api/actions/approvals/{id}/transfer', 'oa:write'],
+      ['oa.approval.withdraw', 'POST', '/api/actions/approvals/{id}/withdraw', 'oa:write'],
+      ['oa.approval.comment', 'POST', '/api/actions/approvals/{id}/comments', 'oa:write'],
+    ] as const;
+    for (const [id, method, route, scope] of legacyActions) {
+      const action = manifest.actions.find((item) => item.key === id);
+      const operation = contract.paths[route]?.[method.toLowerCase()];
+      expect(action).toMatchObject({
+        key: id,
+        method,
+        identityMode: 'user_delegated',
+        requiredScopes: [scope],
+      });
+      expect(operation).toMatchObject({
+        'x-workbench-action': id,
+        'x-workbench-required-scopes': [scope],
+        'x-workbench-identity-modes': ['user_delegated'],
+      });
+    }
     expect(contract['x-workbench-scopes'].map((s) => s.code).sort()).toEqual([
       'oa:read',
       'oa:write',
