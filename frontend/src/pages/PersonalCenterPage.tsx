@@ -1,4 +1,4 @@
-import { diffPreferences, applyPreferencesPatch } from '@/lib/preferences-patch';
+import { diffPreferences, rebasePreferencesPatch } from '@/lib/preferences-patch';
 import { useDirtyNavigation, useExternalNavigation } from '@/lib/view-state';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -83,8 +83,8 @@ export function PersonalCenterPage() {
   const normalizedComments = commentsValue
     .split('\n')
     .map((item) => item.trim())
-    .filter(Boolean)
-    .slice(0, 8);
+    .filter(Boolean);
+  const commentsInvalid = normalizedComments.length > 8 || normalizedComments.some(item => item.length > 120);
   const original = baseline?.preferences ?? preferences;
   const editPatch = original && draft ? diffPreferences(original, { ...draft, commonComments: normalizedComments }) : {};
   const hasUnsavedChanges = Object.keys(editPatch).length > 0;
@@ -92,8 +92,8 @@ export function PersonalCenterPage() {
   const remoteChanged = Boolean(baseline && preferencesQuery.data && baseline.preferencesDigest !== preferencesQuery.data.preferencesDigest);
   const rebase = () => {
     const latest = preferencesQuery.data;
-    if (!latest) return;
-    setDraftState(applyPreferencesPatch(latest.preferences, editPatch));
+    if (!latest || !original) return;
+    setDraftState(rebasePreferencesPatch(original, latest.preferences, editPatch));
     setBaseline(latest);
     setConflict(false);
     if (!editPatch.commonComments) setCommentsDraft(null);
@@ -133,7 +133,7 @@ export function PersonalCenterPage() {
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-48 w-full" />
         </div>
-      ) : sessionQuery.isError || preferencesQuery.isError ? (
+      ) : sessionQuery.isError || (preferencesQuery.isError && !preferences) ? (
         <div className="flex items-center justify-between rounded-md border p-4 text-sm">
           <span className="text-destructive">个人中心加载失败，请检查连接后重试。</span>
           <Button
@@ -331,7 +331,10 @@ export function PersonalCenterPage() {
                         disabled={saveMutation.isPending}
                         onChange={(event) => { beginEdit(); setCommentsDraft(event.target.value); }}
                         placeholder="每行一条，最多 8 条"
+                        aria-invalid={commentsInvalid}
+                        aria-describedby="comments-limit"
                       />
+                      <p id="comments-limit" className={commentsInvalid ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>最多 8 条，每条最多 120 字；超出时不会截断，需修改后保存。</p>
                     </div>
                   </section>
 
@@ -353,11 +356,11 @@ export function PersonalCenterPage() {
               </Card>
               <div className="sticky bottom-0 z-10 flex justify-end border-t bg-background/95 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
                 <Button
-                  disabled={!hasUnsavedChanges || saveMutation.isPending || conflict || remoteChanged}
+                  disabled={!hasUnsavedChanges || commentsInvalid || saveMutation.isPending || conflict || remoteChanged}
                   aria-busy={saveMutation.isPending}
                   onClick={() => {
                     const expectedDigest = baseline?.preferencesDigest ?? preferencesQuery.data?.preferencesDigest;
-                    if (expectedDigest && hasUnsavedChanges && !conflict && !remoteChanged) saveMutation.mutate({ expectedDigest, patch: editPatch });
+                    if (expectedDigest && hasUnsavedChanges && !commentsInvalid && !conflict && !remoteChanged) saveMutation.mutate({ expectedDigest, patch: editPatch });
                   }}
                 >
                   {saveMutation.isPending ? '保存中…' : '保存偏好'}

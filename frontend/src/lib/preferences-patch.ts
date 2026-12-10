@@ -16,3 +16,11 @@ export function diffPreferences(base: PersonalPreferences, next: PersonalPrefere
 export function applyPreferencesPatch(base: PersonalPreferences, patch: PersonalPreferencesPatch): PersonalPreferences {
   return { ...base, ...patch, notifications: { ...base.notifications, ...patch.notifications } };
 }
+
+/** Reapply favorite additions/removals instead of replacing another session's list. */
+export function rebasePreferencesPatch(original: PersonalPreferences, latest: PersonalPreferences, patch: PersonalPreferencesPatch): PersonalPreferences {
+  if (!patch.favoriteTemplateIds) return applyPreferencesPatch(latest, patch);
+  const removed = new Set(original.favoriteTemplateIds.filter(id => !patch.favoriteTemplateIds!.includes(id)));
+  const added = patch.favoriteTemplateIds.filter(id => !original.favoriteTemplateIds.includes(id));
+  return applyPreferencesPatch(latest, { ...patch, favoriteTemplateIds: [...new Set([...latest.favoriteTemplateIds.filter(id => !removed.has(id)), ...added])] });
+}

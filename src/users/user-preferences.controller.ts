@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Patch, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpException, Patch, Put, Req, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { BrowserIdentityGuard, type MemberRequest } from '../workbench/browser-identity.guard.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -37,10 +37,13 @@ export class UserPreferencesController {
     return this.preferences.patchWeb(userId, webPreferencesPatchSchema.parse(body), (id) => this.templates.assertCanLaunchTemplate(userId, id));
   }
 
-  // Compatibility for existing clients. New Web clients must use PATCH + digest.
+  // Full replacement is conditional as well; never allow legacy blind writes.
   @Put()
   @Header('Cache-Control', 'no-store, private')
-  update(@Req() req: MemberRequest, @Body() body: unknown) {
-    return { preferences: this.preferences.update(req.member.localUserId, preferencesSchema.parse(body)) };
+  update(@Req() req: MemberRequest, @Body() body: unknown, @Headers('if-match') ifMatch?: string) {
+    const expectedDigest = ifMatch?.match(/^"([a-f0-9]{64})"$/)?.[1];
+    if (!expectedDigest) throw new HttpException('A valid If-Match preference digest is required', 428);
+    const userId = req.member.localUserId;
+    return this.preferences.patchWeb(userId, { expectedDigest, patch: preferencesSchema.parse(body) }, (id) => this.templates.assertCanLaunchTemplate(userId, id));
   }
 }

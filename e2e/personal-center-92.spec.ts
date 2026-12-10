@@ -17,6 +17,12 @@ test('个人偏好按身份隔离、持久化并被业务页面消费', async ({
       fullPage: true,
       animations: 'disabled',
     });
+  const replacePreferences = async (options: NonNullable<Parameters<typeof page.request.put>[1]>) => {
+    const response = await page.request.get('/api/me/preferences', { headers: options.headers });
+    expect(response.ok()).toBeTruthy();
+    const { preferencesDigest } = await response.json();
+    return page.request.put('/api/me/preferences', { ...options, headers: { ...options.headers, 'If-Match': '"' + preferencesDigest + '"' } });
+  };
   const preferences = {
     notifications: { task: true, result: true, cc: true, reminder: false },
     commonComments: ['个人中心意见测试'],
@@ -37,7 +43,7 @@ test('个人偏好按身份隔离、持久化并被业务页面消费', async ({
   const originalNotificationSettings = (await settingsResponse.json()).notification;
 
   try {
-    const saveResponse = await page.request.put('/api/me/preferences', {
+    const saveResponse = await replacePreferences({
       headers: { 'x-dev-user-id': 'u_req' },
       data: preferences,
     });
@@ -253,7 +259,7 @@ test('个人偏好按身份隔离、持久化并被业务页面消费', async ({
       defaultWorkbench: 'todo',
       favoriteTemplateIds: [],
     };
-    await page.request.put('/api/me/preferences', {
+    await replacePreferences({
       headers: { 'x-dev-user-id': 'u_mgr' },
       data: managerPreferences,
     });
@@ -281,7 +287,7 @@ test('个人偏好按身份隔离、持久化并被业务页面消费', async ({
       ),
     ).toBe(false);
 
-    await page.request.put('/api/me/preferences', {
+    await replacePreferences({
       headers: { 'x-dev-user-id': 'u_mgr' },
       data: {
         ...managerPreferences,
@@ -391,7 +397,7 @@ test('个人偏好按身份隔离、持久化并被业务页面消费', async ({
       name: string;
       size: number;
     };
-    const ccPreferenceResponse = await page.request.put('/api/me/preferences', {
+    const ccPreferenceResponse = await replacePreferences({
       headers: { 'x-dev-user-id': 'u_req' },
       data: {
         ...preferences,
@@ -466,7 +472,7 @@ test('个人偏好按身份隔离、持久化并被业务页面消费', async ({
     ).toBe(false);
     expect(ccInboxData.unreadCount).toBe(unreadBeforeCcData.unreadCount);
 
-    await page.request.put('/api/me/preferences', {
+    await replacePreferences({
       headers: { 'x-dev-user-id': 'u_req' },
       data: preferences,
     });
@@ -567,11 +573,11 @@ test('个人偏好按身份隔离、持久化并被业务页面消费', async ({
     await expect.poll(() => logoutMethod).toBe('POST');
   } finally {
     const cleanupResponses = await Promise.all([
-      page.request.put('/api/me/preferences', {
+      replacePreferences({
         headers: { 'x-dev-user-id': 'u_req' },
         data: originalReqPreferences,
       }),
-      page.request.put('/api/me/preferences', {
+      replacePreferences({
         headers: { 'x-dev-user-id': 'u_mgr' },
         data: originalMgrPreferences,
       }),

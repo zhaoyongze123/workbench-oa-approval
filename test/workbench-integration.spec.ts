@@ -392,6 +392,7 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     };
     await request(server)
       .put('/api/me/preferences')
+      .set('If-Match', '"' + myContext.body.preferencesDigest + '"')
       .set('x-workbench-user-assertion', empJwt)
       .set('x-workbench-user-id', '1001')
       .set('x-workbench-identity-mode', 'user')
