@@ -356,6 +356,9 @@ describe('Agent resource query services', () => {
     );
     expect(adminHistory.sections).toMatchObject({
       flow: { available: false, reason: 'legacy_snapshot_unavailable' },
+      metadata: { metadataSource: 'current-template' },
+      form: { available: true, source: 'legacy-version' },
+      ui: { available: true, source: 'legacy-version' },
     });
     expect(JSON.stringify(adminHistory)).not.toContain('bpmnXml');
     expect(() =>

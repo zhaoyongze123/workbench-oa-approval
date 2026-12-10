@@ -1,13 +1,15 @@
 import { z } from 'zod';
 
-export const TemplateSearchSchema = z.object({
-  mode: z.enum(['available', 'admin']).default('available'),
-  query: z.string().trim().min(1).max(100).optional(),
-  status: z.enum(['draft', 'published']).optional(),
-  category: z.string().trim().min(1).max(40).optional(),
-  limit: z.number().int().min(1).max(100).default(20),
-  offset: z.number().int().min(0).max(1_000_000).default(0),
-});
+export const TemplateSearchSchema = z
+  .object({
+    mode: z.enum(['available', 'admin']).default('available'),
+    query: z.string().trim().min(1).max(100).optional(),
+    status: z.enum(['draft', 'published']).optional(),
+    category: z.string().trim().min(1).max(40).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  })
+  .strict();
 
 export const TemplateGetSchema = z
   .object({
@@ -20,6 +22,7 @@ export const TemplateGetSchema = z
       .max(5)
       .default(['metadata']),
   })
+  .strict()
   .superRefine((input, ctx) => {
     if ((input.view === 'version') !== (input.versionId !== undefined)) {
       ctx.addIssue({

@@ -8,7 +8,7 @@ import {
 import { and, asc, eq, isNotNull, or, sql } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
 import { approvalTemplates, approvalTemplateVersions, users } from '../db/schema.js';
-import { parseLaunchPolicyStrict } from './launch-policy.js';
+import { parseLaunchPolicyStrict, TemplateLaunchPolicySchema } from './launch-policy.js';
 import { DB_CONTEXT } from './template.service.js';
 import {
   TemplateGetSchema,
@@ -234,30 +234,69 @@ export class TemplateQueryService {
     }
 
     const sections: Record<string, unknown> = {};
+    const snapshotResult = this.readDesignSnapshot(version);
     for (const section of parsed.sections) {
       if (section === 'metadata') {
-        sections.metadata = {
-          id: template.id,
-          code: template.code,
-          name: template.name,
-          description: template.description,
-          category: template.category,
-          status: template.status,
-          enabled: template.enabled === 1,
-          versionId: version.id,
-          versionNo: version.versionNo,
-          publishedAt: version.publishedAt,
-        };
+        sections.metadata = snapshotResult.value
+          ? {
+              id: template.id,
+              code: snapshotResult.value.code,
+              name: snapshotResult.value.name,
+              description: snapshotResult.value.description,
+              category: snapshotResult.value.category,
+              metadataSource: 'design_snapshot',
+              status: template.status,
+              enabled: template.enabled === 1,
+              versionId: version.id,
+              versionNo: version.versionNo,
+              publishedAt: version.publishedAt,
+            }
+          : {
+              id: template.id,
+              code: template.code,
+              name: template.name,
+              description: template.description,
+              category: template.category,
+              metadataSource: 'current-template',
+              status: template.status,
+              enabled: template.enabled === 1,
+              versionId: version.id,
+              versionNo: version.versionNo,
+              publishedAt: version.publishedAt,
+            };
       } else if (section === 'form') {
-        sections.form = parseObject(version.formSchemaJson);
+        sections.form = snapshotResult.value
+          ? snapshotResult.value.formSchema
+          : parsed.view === 'version'
+            ? {
+                available: true,
+                source: 'legacy-version',
+                value: parseObject(version.formSchemaJson),
+              }
+            : parseObject(version.formSchemaJson);
       } else if (section === 'ui') {
-        sections.ui = parseObject(version.uiSchemaJson);
+        sections.ui = snapshotResult.value
+          ? snapshotResult.value.uiSchema
+          : parsed.view === 'version'
+            ? {
+                available: true,
+                source: 'legacy-version',
+                value: parseObject(version.uiSchemaJson),
+              }
+            : parseObject(version.uiSchemaJson);
       } else if (section === 'flow') {
-        sections.flow = this.designSnapshot(version);
+        sections.flow = snapshotResult.value
+          ? snapshotResult.value.flowDefinition
+          : { available: false, reason: snapshotResult.reason };
       } else if (section === 'launchPolicy') {
-        sections.launchPolicy =
-          parsed.view === 'version'
-            ? { available: false, reason: 'version_policy_not_snapshotted' }
+        sections.launchPolicy = snapshotResult.value
+          ? {
+              available: true,
+              value: snapshotResult.value.launchPolicy,
+              source: 'design_snapshot',
+            }
+          : parsed.view === 'version'
+            ? { available: false, reason: snapshotResult.reason }
             : this.policySection(template.launchPolicyJson);
       }
     }
@@ -338,13 +377,46 @@ export class TemplateQueryService {
       : { available: false, reason: 'invalid_policy' };
   }
 
-  private designSnapshot(version: { id: string }) {
+  private readDesignSnapshot(version: { id: string }) {
     // 基线分支尚未包含版本快照字段；主干接入 schema 后读取其固定字段，不能从编译规则反推设计图。
     const snapshot = (version as { designSnapshotJson?: string | null })
       .designSnapshotJson;
-    if (!snapshot) return { available: false, reason: 'legacy_snapshot_unavailable' };
+    if (!snapshot) return { value: null, reason: 'legacy_snapshot_unavailable' };
     try {
-      return { available: true, value: JSON.parse(snapshot) as unknown };
+      const raw: unknown = JSON.parse(snapshot);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return { value: null, reason: 'invalid_snapshot' };
+      }
+      const value = raw as Record<string, unknown>;
+      const stringFields = ['code', 'name', 'description', 'category'];
+      const objectFields = ['formSchema', 'uiSchema', 'flowDefinition', 'launchPolicy'];
+      if (
+        value.snapshotVersion !== 1 ||
+        stringFields.some((field) => typeof value[field] !== 'string') ||
+        objectFields.some(
+          (field) =>
+            !value[field] ||
+            typeof value[field] !== 'object' ||
+            Array.isArray(value[field]),
+        )
+      ) {
+        return { value: null, reason: 'invalid_snapshot' };
+      }
+      const launchPolicy = TemplateLaunchPolicySchema.parse(value.launchPolicy);
+      return {
+        value: { ...value, launchPolicy } as {
+          snapshotVersion: 1;
+          code: string;
+          name: string;
+          description: string;
+          category: string;
+          formSchema: Record<string, unknown>;
+          uiSchema: Record<string, unknown>;
+          flowDefinition: Record<string, unknown>;
+          launchPolicy: ReturnType<typeof TemplateLaunchPolicySchema.parse>;
+        },
+        reason: 'invalid_snapshot',
+      };
     } catch {
       return { available: false, reason: 'invalid_snapshot' };
     }
