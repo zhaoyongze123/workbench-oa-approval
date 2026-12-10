@@ -10,10 +10,10 @@
 
 | Action | Scope | 参数与权限 | 重复与异常处理 |
 | --- | --- | --- | --- |
-| oa.approval.search / oa.task.search | oa:read | 本人范围内审批元信息及本人待办分页，UTC创建时间筛选（审批摘要），稳定排序，不附全部表单或待办 | 可重试；默认20最大100；业务字段筛选暂不支持 |
+| oa.approval.search / oa.task.search | oa:read | 本人范围内审批元信息及本人待办分页，UTC创建时间筛选（审批摘要），稳定排序，不附全部表单或待办 | 可重试；默认20最大100；指定模板时支持授权标量过滤及数值排序 |
 | oa.notification.search / oa.notification.mark-read | oa:read / oa:write | 本人可见站内信分页、指定或全部已读；混合越权整批拒绝 | 已读操作幂等；返回新增已读数 |
 | oa.approval.preview | oa:read | 本人可发起模板无副作用预测；假定全部同意，显式状态及未解析人员标志 | 不产生审批；不代表实际未来路径 |
-| oa.analytics.query | oa:analytics:read | CASL管理员 + 委托身份；UTC创建时间队列，最长366天；完整概览、时间或模板有界分组、可选数值字段统计 | 历史隐藏字段拒绝；分组截断及耗时样本数显式返回；人员分析及导出待开放 |
+| oa.analytics.query | oa:analytics:read | CASL管理员 + 委托身份；UTC创建时间队列，最长366天；完整概览、时间或模板有界分组、可选数值字段统计 | 历史隐藏字段拒绝；分组截断及耗时样本数显式返回；支持人员/节点维度及有界聚合导出 |
 | oa.settings.get / oa.settings.update | oa:settings:read / oa:settings:write | 委托管理员；白名单读取，plan/confirm，摘要绑定执行者、原状态及变更 | 过期或篡改摘要409；data/security仅Agent只读 |
 | oa.audit.search | oa:audit:read | 委托管理员，精确过滤分页审计元信息，不含 before/after 快照 | 只读；稳定排序 |
 | oa.system.status | oa:system:read | 委托管理员，脱敏本地状态，不测试平台连通性 | 已配置Scope不等于用户已授权Scope |
@@ -74,7 +74,7 @@ node scripts/export-contract.mjs --publish --skill --skill-key oa-template-desig
 
 旧版本带自选审批人的幂等记录未包含该选人载荷哈希；新版本对此采用更完整的载荷哈希。这类旧请求重试可能返回409，需核对原单据后使用新的幂等键，不能直接重复提交。
 
-ACE-4首批仅开放本人上下文读取，复用UserService.getSessionProfile与UserPreferencesService。组织写入、偏好写入、分析和受控设置仍未在Agent开放；真实Workbench发现和授权待联调。
+ACE-4集成候选已开放本人上下文与偏好局部写入、组织管理、分析与受控设置；真实Workbench发现和授权待联调。
 ACE-2后续已开放有界目录与模板发现；退回、催办、批量、附件等按Issue逐项验收。模板完整设计链与SDK/多Skill应用包仅完成本地验证，不能据此将六专项或真实Workbench联调判定完成。
 
 ### 统计口径补充

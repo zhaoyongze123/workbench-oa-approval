@@ -115,7 +115,8 @@ export async function runAgentEvaluation({ dataset: input, environment, repetiti
   if (environment.mode === 'protocol-fixture' && adapter?.mode === 'live-workbench') throw new Error('Mode mismatch');
   const root = fs.realpathSync(os.tmpdir());
   const output = path.resolve(outputDir);
-  if (!fs.realpathSync(path.dirname(output)).startsWith(root + path.sep) && fs.realpathSync(path.dirname(output)) !== root || !output.startsWith(root + path.sep)) throw new Error('Evidence directory must be under the system temporary directory');
+  const parent = fs.realpathSync(path.dirname(output));
+  if ((parent !== root && !parent.startsWith(root + path.sep)) || !output.startsWith(root + path.sep)) throw new Error('Evidence directory must be under the system temporary directory');
   fs.mkdirSync(output, { mode: 0o700 });
   const runs = { datasetVersion: dataset.version, datasetSha256: sha(dataset), repetitions, environment, trials: [] };
   for (const task of dataset.cases) {
