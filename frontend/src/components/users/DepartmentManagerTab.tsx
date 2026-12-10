@@ -102,7 +102,7 @@ export function DepartmentManagerTab({ users }: { users: DirectoryUser[] }) {
           共 {departments.length} 个部门，用于驱动「部门负责人」审批解析与表单部门选择。
         </div>
         <Button size="sm" className="gap-1.5" onClick={openCreate}>
-          <Plus className="h-3.5 w-3.5" />
+          <Plus data-oa-icon-motion="add" className="h-3.5 w-3.5" />
           新建部门
         </Button>
       </div>
@@ -170,7 +170,7 @@ export function DepartmentManagerTab({ users }: { users: DirectoryUser[] }) {
                         className="h-7 px-2 text-xs"
                         onClick={() => openEdit(dept)}
                       >
-                        <Pencil className="mr-1 h-3 w-3" />
+                        <Pencil data-oa-icon-motion="edit" className="mr-1 h-3 w-3" />
                         编辑
                       </Button>
                       <Button

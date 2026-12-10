@@ -53,9 +53,9 @@ export function Calendar({
       components={{
         Chevron: ({ orientation }) =>
           orientation === 'left' ? (
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft data-oa-icon-motion="back" className="h-4 w-4" />
           ) : (
-            <ChevronRight className="h-4 w-4" />
+            <ChevronRight data-oa-icon-motion="forward" className="h-4 w-4" />
           ),
       }}
       {...props}

@@ -637,7 +637,7 @@ export function UsersAdminPage() {
               className="gap-1.5"
               onClick={() => openGroupEditor()}
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus data-oa-icon-motion="add" className="h-3.5 w-3.5" />
               新建用户组
             </Button>
           </div>

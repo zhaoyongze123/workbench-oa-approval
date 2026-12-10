@@ -519,7 +519,7 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
                       disabled={busy}
                       onClick={() => setConfirmAction('withdraw')}
                     >
-                      <RotateCcw className="size-4" />
+                      <RotateCcw data-oa-icon-motion="undo" className="size-4" />
                       撤回申请
                     </Button>
                   )}

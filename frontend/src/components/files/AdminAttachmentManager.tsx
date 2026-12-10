@@ -268,7 +268,7 @@ export function AdminAttachmentManager() {
                           title="下载"
                           aria-label={`下载 ${item.name}`}
                         >
-                          <Download className="h-3.5 w-3.5" />
+                          <Download data-oa-icon-motion="down" className="h-3.5 w-3.5" />
                         </a>
                         <Button
                           type="button"

@@ -126,7 +126,7 @@
   textarea,
   select,
   [tabindex] {
-    transition-property: color, background-color, border-color, box-shadow, outline-color, opacity, transform;
+    transition-property: color, background-color, border-color, box-shadow, outline-color, opacity, transform, scale, translate, rotate;
     transition-duration: var(--motion-fast);
     transition-timing-function: var(--ease-out-expo);
   }
@@ -358,5 +358,62 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Semantic icon micro-interactions. Only explicitly marked direct children of
+   enabled controls participate; decorative SVGs and drag handles stay still. */
+[data-oa-icon-motion] {
+  transition-property: translate, rotate, scale, color, fill;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--ease-out-expo);
+  transform-origin: center;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="forward"] { translate: 2px 0; }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="back"] { translate: -2px 0; }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="up"] { translate: 0 -2px; }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="down"] { translate: 0 2px; }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="external"] { translate: 1px -1px; }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="refresh"] { rotate: 24deg; }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="undo"] { rotate: -18deg; }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="close"] { rotate: 12deg; }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="copy"] { translate: 1px -1px; }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="edit"] { rotate: -8deg; }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > :is([data-oa-icon-motion="add"], [data-oa-icon-motion="remove"], [data-oa-icon-motion="favorite"]) { scale: 1.08; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):active > [data-oa-icon-motion] {
+    translate: none;
+    rotate: none;
+    scale: 0.94;
+  }
+  .oa-motion-check :is(path, polyline) {
+    stroke-dasharray: 24;
+    animation: oa-check-draw var(--motion-fast) var(--ease-out-quint) both;
+  }
+}
+
+@keyframes oa-check-draw {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* Tailwind v4 scale/translate/rotate are independent transform properties.
+   Token overrides alone do not cover legacy fixed-duration utilities. */
+@media (prefers-reduced-motion: reduce) {
+  :is([class*="transition"], [data-oa-icon-motion]) {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+  :is([class*="animate-"], .oa-motion-check) {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  :where(button, a, [role="button"]):active {
+    scale: none !important;
   }
 }

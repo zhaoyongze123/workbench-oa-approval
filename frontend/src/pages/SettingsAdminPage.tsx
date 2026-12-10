@@ -252,7 +252,7 @@ function SettingsEditor({
                   className="gap-1.5"
                   onClick={() => setResetTarget('general')}
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
                   恢复默认
                 </Button>
                 {isDirty('general') && (
@@ -351,7 +351,7 @@ function SettingsEditor({
                   className="gap-1.5"
                   onClick={() => setResetTarget('approval')}
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
                   恢复默认
                 </Button>
               </div>
@@ -440,7 +440,7 @@ function SettingsEditor({
                   className="gap-1.5"
                   onClick={() => setResetTarget('notification')}
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
                   恢复默认
                 </Button>
               </div>
@@ -518,7 +518,7 @@ function SettingsEditor({
                   className="gap-1.5"
                   onClick={() => setResetTarget('file')}
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
                   恢复默认
                 </Button>
               </div>
@@ -627,7 +627,7 @@ function SettingsEditor({
                                 target="_blank"
                                 rel="noreferrer"
                               >
-                                <Download className="h-3.5 w-3.5" />
+                                <Download data-oa-icon-motion="down" className="h-3.5 w-3.5" />
                                 下载
                               </a>
                             </Button>
@@ -751,7 +751,7 @@ function SettingsEditor({
                   className="gap-1.5"
                   onClick={() => setResetTarget('security')}
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
                   恢复默认
                 </Button>
               </div>

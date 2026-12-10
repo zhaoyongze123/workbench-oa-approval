@@ -379,7 +379,7 @@ function TemplateStudioEditor({
             className="gap-1.5"
             onClick={handleBack}
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft data-oa-icon-motion="back" className="h-4 w-4" />
             返回
           </Button>
           <div className="flex items-center gap-2">
@@ -622,7 +622,7 @@ function TemplateStudioEditor({
                                 data-testid={`restore-version-${v.versionNo}`}
                                 onClick={() => setPendingRestoreVersion(v)}
                               >
-                                <RotateCcw className="h-3.5 w-3.5" />
+                                <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
                                 {v.canRestoreFullDesign ? '恢复完整设计' : '仅恢复表单'}
                               </Button>
                             </div>

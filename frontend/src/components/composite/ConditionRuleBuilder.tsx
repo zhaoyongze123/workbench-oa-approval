@@ -206,7 +206,7 @@ function ShadcnAddRuleAction({ handleOnClick, disabled }: ActionProps) {
       className="h-7 gap-1 px-2 text-xs"
       onClick={(e) => handleOnClick(e)}
     >
-      <Plus className="h-3 w-3" />
+      <Plus data-oa-icon-motion="add" className="h-3 w-3" />
       添加条件
     </Button>
   );

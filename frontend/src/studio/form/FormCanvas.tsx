@@ -190,7 +190,7 @@ function SortableFieldCard({
             aria-label="上移"
             onClick={() => onMove(index, index - 1)}
           >
-            <ArrowUp className="h-3 w-3" />
+            <ArrowUp data-oa-icon-motion="up" className="h-3 w-3" />
           </Button>
           <Button
             type="button"
@@ -201,7 +201,7 @@ function SortableFieldCard({
             aria-label="下移"
             onClick={() => onMove(index, index + 1)}
           >
-            <ArrowDown className="h-3 w-3" />
+            <ArrowDown data-oa-icon-motion="down" className="h-3 w-3" />
           </Button>
           <Button
             type="button"
@@ -211,7 +211,7 @@ function SortableFieldCard({
             aria-label="复制字段"
             onClick={() => onDuplicate(index)}
           >
-            <Copy className="h-3 w-3" />
+            <Copy data-oa-icon-motion="copy" className="h-3 w-3" />
           </Button>
           <Button
             type="button"

@@ -415,6 +415,7 @@ export function NewApprovalPage() {
                       variant="ghost"
                       size="icon"
                       aria-label={isFavorite ? `取消收藏 ${tpl.name}` : `收藏 ${tpl.name}`}
+                      aria-pressed={isFavorite}
                       data-testid={`favorite-template-${tpl.code}`}
                       className="absolute right-2 top-2 h-8 w-8"
                       disabled={favoriteMutation.isPending || !preferencesQuery.data}
@@ -423,20 +424,23 @@ export function NewApprovalPage() {
                         favoriteMutation.mutate(isFavorite ? current.filter((id) => id !== tpl.id) : [...current, tpl.id]);
                       }}
                     >
-                      <m.span
-                        key={isFavorite ? 'fav' : 'unfav'}
-                        initial={{ scale: 0.85 }}
-                        animate={{ scale: 1 }}
-                        transition={MOTION_SPRING.snappy}
-                        className="inline-flex"
-                      >
-                        <Heart
-                          className={cn(
-                            'h-4 w-4 transition-colors duration-150',
-                            isFavorite && 'fill-current text-primary',
-                          )}
-                        />
-                      </m.span>
+                      <AnimatePresence initial={false}>
+                        <m.span
+                          data-oa-icon-motion="favorite"
+                          key={isFavorite ? 'fav' : 'unfav'}
+                          initial={{ scale: 0.85 }}
+                          animate={{ scale: 1 }}
+                          transition={MOTION_SPRING.snappy}
+                          className="inline-flex"
+                        >
+                          <Heart
+                            className={cn(
+                              'h-4 w-4 transition-[color,fill] duration-[var(--motion-fast)]',
+                              isFavorite && 'fill-current text-primary',
+                            )}
+                          />
+                        </m.span>
+                      </AnimatePresence>
                     </Button>
                   </m.div>
                 );

@@ -196,7 +196,7 @@ export function AnalyticsPage() {
             disabled={exporting}
             onClick={() => void handleExportCsv()}
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download data-oa-icon-motion="down" className="h-3.5 w-3.5" />
             {exporting ? '导出中…' : '导出 CSV'}
           </Button>
         </div>

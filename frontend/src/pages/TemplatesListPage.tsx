@@ -184,7 +184,7 @@ export function TemplatesListPage() {
             setCreateOpen(true);
           }}
         >
-          <Plus className="h-4 w-4" />
+          <Plus data-oa-icon-motion="add" className="h-4 w-4" />
           新建模板
         </Button>
       </div>
@@ -298,7 +298,7 @@ export function TemplatesListPage() {
                         disabled={duplicateMutation.isPending}
                         onClick={() => duplicateMutation.mutate(tpl.id)}
                       >
-                        <Copy className="h-3.5 w-3.5" />
+                        <Copy data-oa-icon-motion="copy" className="h-3.5 w-3.5" />
                         复制
                       </Button>
                       <Button

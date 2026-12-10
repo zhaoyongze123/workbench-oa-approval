@@ -119,7 +119,7 @@ export function DataTablePagination({
           onClick={() => onPageChange(safePage - 1)}
           aria-label="上一页"
         >
-          <ChevronLeft className="h-3.5 w-3.5" />
+          <ChevronLeft data-oa-icon-motion="back" className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">上一页</span>
         </Button>
 
@@ -159,7 +159,7 @@ export function DataTablePagination({
           aria-label="下一页"
         >
           <span className="hidden sm:inline">下一页</span>
-          <ChevronRight className="h-3.5 w-3.5" />
+          <ChevronRight data-oa-icon-motion="forward" className="h-3.5 w-3.5" />
         </Button>
 
         {totalPages > 1 && (
