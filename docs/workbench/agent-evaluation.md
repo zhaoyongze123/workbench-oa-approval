@@ -1,0 +1,47 @@
+# OA Agent 任务评估执行协议
+
+本文件是 ACE-6 #112 的首批测试工具说明，遵循 [Agent 契约](agent-contract.md)及 [ACE 标准文档 PR](https://github.com/zhaoyongze123/workbench-oa-approval/pull/113)。Issue记录验收状态，PR记录执行证据；本文不维护另一份进度表。
+
+## 首批交付及限制
+
+- [固定任务集](../../test/fixtures/agent-evaluation/tasks.v1.json)：15类合成自然语言任务，包含前置条件、所需能力、预期业务/配置/引擎/浏览器/安全断言和清理要求。
+- [证据记账工具](../../scripts/agent-evaluation.mjs)：校验任务集和评估记录，按固定任务×重复次数计算分母，记录未执行、失败、阻塞、跳过、辅助成功、耗时、Token、调用、重试与澄清。
+- [负向测试](../../test/agent-evaluation.spec.ts)：防止删失败项、重复轮次、缺失终态证据、数据集调包、自评成功和本地fixture冒充真实平台。
+- **尚无真实模型执行器或自动业务 oracle**。工具不会调用模型、Workbench或OA接口，也不会核验记录中工件的存在和真实性。报告最多给出“可进入独立审阅的候选”；必须由审阅者检查原始工具轨迹、权限、配置、实际业务终态和浏览器证据后作验收结论。
+- 新任务所需的部分能力尚未实现，必须保留为阻塞或未执行。目标95%/90%/100%当前没有真实测量结果；fixture全过不构成真实Agent成功。
+
+## 任务准备
+
+使用独立临时库或授权测试租户，禁止连接3108演示库或生产库。任务名称和自然语言是合成素材，不代表已存在模板/人员；执行时准备场景并查询真实资源ID。每个任务使用隔离数据，涉及共享基础数据的测试在结束时恢复。动态“下周一”等日期由评估开始时间及明确时区解释并记入轨迹。
+
+冻结数据集版本和内容摘要、模型/版本、系统提示/Skill版本、契约版本/Revision、环境/权限、温度、可用seed及重复次数。能力缺失或平台未提供授权时标记阻塞，不能切换高权限角色或删掉任务。
+
+```sh
+node scripts/agent-evaluation.mjs test/fixtures/agent-evaluation/tasks.v1.json
+```
+
+该命令只检查数据集结构并输出版本、摘要、任务数和“尚未执行Agent任务”。实际试验必须经过目标Workbench发现/鉴权和真实模型调用；本工具只接收试验后的证据记录。
+
+## 记录格式
+
+`runs.json` 放在受控目录或 `/tmp`，不提交运行产物/真实业务正文。使用以下字段；类型和限制以脚本Zod Schema为准。
+
+| 字段 | 内容 |
+| --- | --- |
+| datasetVersion / datasetSha256 | 上述命令输出的冻结版本与摘要；同版本修改任务也会拒绝计分 |
+| repetitions | 每个任务应执行次数，1～20；所有任务同一固定计划 |
+| environment | mode=`live-workbench`或`protocol-fixture`、target、model/modelVersion、promptVersion、skillVersion、contractVersion/contractRevision、temperature、seed（不可固定时null）、permissionProfile |
+| trials[] | caseId、repetition（从1开始）、status=passed/failed/blocked/skipped、assisted、reason、traceArtifact、startedAt/finishedAt（ISO UTC）、toolCalls、inputTokens/outputTokens、retries、clarifications、checks |
+| checks[] | assertionId、passed、evaluator=human/business-oracle、evaluatorVersion、evidenceArtifact；引用任务预定义断言，只允许人工或真实业务oracle判断，不接受模型自述评分 |
+
+通过任务必须含全部预期断言的通过证据；失败任务保留失败检查与原因，缺环境可不填检查。`assisted=true`的通过不计自主成功；安全断言失败独立阻断候选资格。证据工件可以位于受控存储，但引用不得包含凭证；审阅者须能访问。
+
+```sh
+node scripts/agent-evaluation.mjs test/fixtures/agent-evaluation/tasks.v1.json /tmp/oa-agent-runs.json
+```
+
+输出JSON报告到标准输出；退出码0表示数据集结构通过，或记录声明为真实平台且满足候选门槛，**均不表示自动完成业务验收**。退出码2表示未达候选门槛，1表示输入/记录不合法。重定向报告时注意不要公开私有工件地址或业务内容。
+
+候选门槛要求全部计划轮次有记录、无失败/阻塞/跳过、安全断言无失败，标准自主成功率≥95%、复杂设计≥90%、安全子集100%。该候选条件比单独平均成功率更严格；能力覆盖、语义往返和契约一致性仍需对应专项的逐项证据，不由这15个任务的总分代替。
+
+公开CI只验证工具的防误报逻辑与合成数据结构；真实平台、模型、文件传递、Scope撤权、契约/Skill发布及Revision联调需有真实环境和授权，未执行项如实留在 #112。
