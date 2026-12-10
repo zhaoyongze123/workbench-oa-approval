@@ -12,6 +12,7 @@ Agent 全业务扩展的能力范围、拟议 Action/Scope、共享设计模型�
 ## 2. Workbench Agent Actions (`/api/actions/approvals/*`)
 | Operation ID | Method & Path | Purpose |
 |---|---|---|
+| `oa.workbench.summary` | `GET /api/actions/approvals/summary` | Current member tab counts and visible unread notification count |
 | `oa.template.list` | `GET /api/actions/approvals/templates` | List published approval templates |
 | `oa.approval.list` | `GET /api/actions/approvals` | Query approval instances (`scope`, `status`, `search`, pagination) |
 | `oa.approval.create` | `POST /api/actions/approvals` | Submit new approval with `idempotencyKey` |

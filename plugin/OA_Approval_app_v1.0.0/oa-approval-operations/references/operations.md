@@ -4,6 +4,7 @@
 | --- | --- | --- | --- | --- |
 | `oa.template.list` | `GET` | `/api/actions/approvals/templates` | `oa:read` | `read` |
 | `oa.approval.list` | `GET` | `/api/actions/approvals` | `oa:read` | `read` |
+| `oa.workbench.summary` | `GET` | `/api/actions/approvals/summary` | `oa:read` | `read` |
 | `oa.approval.get` | `GET` | `/api/actions/approvals/{id}` | `oa:read` | `read` |
 | `oa.approval.create` | `POST` | `/api/actions/approvals` | `oa:write` | `write` |
 | `oa.approval.decide` | `POST` | `/api/actions/approvals/{id}/decide` | `oa:write` | `write` |

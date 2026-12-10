@@ -88,12 +88,14 @@ describe('Track-3: Employee Workbench & Collaboration', () => {
       done: 0,
       initiated: 0,
       cc: 0,
+      unreadNotifications: 1,
     });
     expect(approvals.getWorkbenchSummary(requester.id)).toEqual({
       todo: 0,
       done: 0,
       initiated: 1,
       cc: 0,
+      unreadNotifications: 0,
     });
 
     // 2. listInstances(todo) exposes myPendingDueAt
@@ -114,6 +116,10 @@ describe('Track-3: Employee Workbench & Collaboration', () => {
       .all();
     expect(commentNotifs).toHaveLength(1);
     expect(commentNotifs[0].content).toContain('请帮忙加急看一下');
+    expect(approvals.getWorkbenchSummary(approver.id).unreadNotifications).toBe(2);
+    approvals.markNotificationRead(approver.id, commentNotifs[0].id);
+    expect(approvals.getWorkbenchSummary(approver.id).unreadNotifications).toBe(1);
+
 
     await moduleRef.close();
   });

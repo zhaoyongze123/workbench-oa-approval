@@ -5,13 +5,14 @@ description: Manage approval templates, submit approval requests, inspect todo t
 
 # OA Approval Operations
 
-Use the OA Approval actions returned by Workbench action discovery. All 8 actions require `user_delegated` identity (`oa:read` for queries, `oa:write` for mutations).
+Use the OA Approval actions returned by Workbench action discovery. All discovered actions require `user_delegated` identity (`oa:read` for queries, `oa:write` for mutations).
 
 ## Recommended Flow
 
 1. **Before creating an approval**: Call `oa.template.list` to obtain the real `templateId` and `formSchema`, collect any missing required fields from the user, and pass a stable `idempotencyKey` on `oa.approval.create` so retries never create duplicate approvals.
-2. **Handling pending approvals**: Call `oa.approval.list` with `scope=todo` to locate the real `instanceId` and `taskId` assigned to the current user. Confirm destructive or final decisions (`approved` / `rejected` / `withdraw`) with the user when intent is ambiguous.
-3. **Reading details**: Use `oa.approval.get` to inspect form values, task history, comments, and audit logs. Never fabricate instance IDs or task IDs.
+2. **Checking the workbench**: Call `oa.workbench.summary` for the current member's tab counts and unread notification count. It returns counts only; use `oa.approval.list` with `scope=todo` to locate real `instanceId` and `taskId` values.
+3. **Handling pending approvals**: Confirm destructive or final decisions (`approved` / `rejected` / `withdraw`) with the user when intent is ambiguous.
+4. **Reading details**: Use `oa.approval.get` to inspect form values, task history, comments, and audit logs. Never fabricate instance IDs or task IDs.
 
 ## Identity and retry boundaries
 
