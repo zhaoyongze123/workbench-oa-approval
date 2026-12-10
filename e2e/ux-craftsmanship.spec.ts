@@ -101,11 +101,12 @@ test.describe('UX craftsmanship: navigation and recovery', () => {
   await confirm.getByRole('button', { name: '取消' }).click();
   await expect(input).toHaveValue('未保存历史导航验收');
   const prompt = page.waitForEvent('dialog');
-  const reload = page.reload().catch(() => null);
+  // Request a browser-side reload, not Playwright's CDP Page.reload which can force a reload after dismissal.
+  await page.evaluate(() => { window.setTimeout(() => window.location.reload(), 50); });
   const dialog = await prompt;
   expect(dialog.type()).toBe('beforeunload');
   await dialog.dismiss();
-  await reload;
+  await expect(confirm).not.toBeVisible();
   await expect(input).toHaveValue('未保存历史导航验收');
   await page.evaluate(() => history.back());
   await confirm.getByRole('button', { name: '放弃修改并离开' }).click();
@@ -144,4 +145,18 @@ test('collapsed navigation tooltip opens on focus and closes on Escape', async (
   await expect(page.getByTestId('dev-user-switch')).toContainText('张伟');
   await page.getByRole('link', { name: '个人中心' }).click();
   await expect(input).not.toHaveValue('身份切换前尚未保存的意见');
+});
+
+test('Escape dismisses the focused tooltip before its parent dialog', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '快速跳转' }).click();
+  const dialog = page.getByRole('dialog', { name: '快速跳转' });
+  const close = dialog.getByRole('button', { name: '关闭', exact: true });
+  await close.focus();
+  await expect(page.getByRole('tooltip')).toHaveText('关闭');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
 });

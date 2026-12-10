@@ -81,7 +81,7 @@ jobs:
           fc-cache -f
           fc-list --format='%{family[0]}:lang=%{lang}\n' | awk -F ':lang=' '$1 == "Noto Sans CJK SC" { n=split($2, langs, /[,| ]/); for (i=1; i<=n; i++) if (langs[i] == "zh-cn") { print "Verified font: " $1 ":lang=zh-cn"; found=1 } } END { if (!found) exit 1 }'
           npx playwright install chromium
-          npx playwright test
+          OA_E2E_PERF=1 npx playwright test
       - name: Upload synthetic Playwright evidence
         if: always()
         uses: actions/upload-artifact@v4

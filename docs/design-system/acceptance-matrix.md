@@ -57,3 +57,7 @@ npx playwright show-report
 默认只绑定 127.0.0.1:3109，拒绝 3108，数据库/上传/备份均为独立临时目录；已占用端口直接失败，不复用已有服务。用 `OA_E2E_PORT=3110` 改用其他空闲端口。截图、录屏、Playwright trace 和 Chromium Performance trace 保存在 test-results；报告在 playwright-report。只提交合成/脱敏证据，实际 Workbench 会话或客户数据不得录入公开产物。浏览器本地草稿冲突检测是 best effort，localStorage 无原子跨标签 CAS；服务器偏好摘要是事务内严格校验。非自愿身份失效优先清理会话，不允许用未保存提示阻拦安全退出。
 
 安全扫描说明：历史提交 `f7c09aa` 的统计指标名称 `overduePendingCount` 被 generic-api-key 误判；仅对该固定 fingerprint 做排除，不禁用规则、不扩大路径排除。CI 使用脱敏详细日志，其他发现继续阻断。
+
+### RC 统一采集补充
+
+#136 为唯一候选；不单独合并或验收 #133。专项脚本覆盖普通成员及管理员页面、连续 Tab 切换、弹窗/抽屉快速开关、设计器实际拖拽与流程节点菜单、深色与窄屏减弱动效。每场景输出 rAF FPS、帧间隔 P95/最大值、超过 32ms 的间隔数、Event Timing 合成交互 INP 候选、场景 CLS、长任务与 CDP 原始 Trace；无样本输出 null，非真实用户 INP 或 compositor FPS，不以 CI 数字宣称性能达标。真实触摸/读屏、生产规模、完整业务视觉与 Workbench 联调仍需本地验收。

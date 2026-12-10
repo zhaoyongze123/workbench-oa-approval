@@ -122,7 +122,8 @@ test.describe('Track-4: Attachment & File Management E2E', () => {
       path: path.join(SCREENSHOT_DIR, '02-form-image-preview.png'),
       fullPage: true,
     });
-    await page.keyboard.press('Escape');
+    await page.getByTestId('file-preview-workspace').getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(page.getByTestId('file-preview-workspace')).not.toBeVisible();
 
     // 4. Submit approval & preview from InstanceDetailSheet
     await page.getByRole('button', { name: '提交审批' }).click();
@@ -137,8 +138,10 @@ test.describe('Track-4: Attachment & File Management E2E', () => {
       path: path.join(SCREENSHOT_DIR, '03-detail-sheet-preview.png'),
       fullPage: true,
     });
-    await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: '关闭' }).click();
+    await page.getByTestId('file-preview-workspace').getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(page.getByTestId('file-preview-workspace')).not.toBeVisible();
+    await page.getByTestId('approval-detail').getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(page.getByTestId('approval-detail')).not.toBeVisible();
 
     // 5. Switch to Admin -> Settings -> 文件与存储 -> verify Attachment Manager
     await switchDevUser(page, /系统管理员/);
