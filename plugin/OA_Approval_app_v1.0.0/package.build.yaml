@@ -8,6 +8,9 @@ skills:
       - oa.approval.create
       - oa.approval.decide
       - oa.approval.transfer
+      - oa.approval.batch-approve
+      - oa.approval.return
+      - oa.approval.remind
       - oa.approval.withdraw
       - oa.approval.comment
       - oa.context.get

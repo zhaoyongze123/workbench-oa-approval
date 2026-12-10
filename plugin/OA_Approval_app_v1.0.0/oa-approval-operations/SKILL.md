@@ -1,6 +1,6 @@
 ---
 name: oa-approval-operations
-description: Manage approval templates, submit approval requests, inspect todo tasks, and approve, reject, transfer, withdraw, or comment on OA approvals via Workbench actions.
+description: Manage approval templates, submit approval requests, inspect todo tasks, and approve, batch-approve, return, remind, transfer, withdraw, or comment on OA approvals via Workbench actions.
 ---
 
 # OA Approval Operations
@@ -11,8 +11,9 @@ Use the OA Approval actions returned by Workbench action discovery. All discover
 
 1. **Before creating an approval**: Call `oa.template.list` to obtain the real `templateId` and `formSchema`, collect any missing required fields from the user, and pass a stable `idempotencyKey` on `oa.approval.create` so retries never create duplicate approvals.
 2. **Checking the workbench**: Call `oa.workbench.summary` for the current member's tab counts and unread notification count. It returns counts only; use `oa.approval.list` with `scope=todo` to locate real `instanceId` and `taskId` values.
-3. **Handling pending approvals**: Confirm destructive or final decisions (`approved` / `rejected` / `withdraw`) with the user when intent is ambiguous.
-4. **Reading details**: Use `oa.approval.get` to inspect form values, task history, comments, and audit logs. Never fabricate instance IDs or task IDs.
+3. **Handling pending approvals**: Confirm destructive or final decisions (`approved` / `rejected` / `withdraw`) with the user when intent is ambiguous. Use `oa.approval.batch-approve` only for simple approval tasks; handling tasks must open the detail and are returned as per-item failures.
+4. **Returning or reminding**: Read `oa.approval.get` first to obtain `instance.lockVersion` and `returnCandidates`. Pass both `expectedLockVersion` and the confirmed `expectedReopenedStageIds` to `oa.approval.return`; never guess a version or reopened scope. Use `oa.approval.remind` only as the requester, and respect the 5-minute cooldown reported by 400 responses.
+5. **Reading details**: Use `oa.approval.get` to inspect form values, task history, comments, and audit logs. Never fabricate instance IDs or task IDs.
 
 ## Identity and retry boundaries
 

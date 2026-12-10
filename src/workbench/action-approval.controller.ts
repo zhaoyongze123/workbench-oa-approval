@@ -19,6 +19,8 @@ import {
   decideActionSchema,
   transferActionSchema,
   commentActionSchema,
+  returnActionSchema,
+  batchApproveActionSchema,
 } from './action-schemas.js';
 import { ApprovalService } from '../approval/approval.service.js';
 import { TemplateService } from '../approval/template.service.js';
@@ -120,6 +122,23 @@ export class ApprovalActionsController {
     });
   }
 
+  @Post('batch-approve')
+  @ExposeApi({
+    id: 'oa.approval.batch-approve',
+    scope: 'oa:write',
+    identities: ['user_delegated'],
+  })
+  batchApprove(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    const user = this.resolveActorUser(actor);
+    const parsed = batchApproveActionSchema.parse(body);
+    return this.approvals.batchApprove(
+      user.id,
+      parsed.items,
+      parsed.comment,
+      'gateway',
+    );
+  }
+
   @Post(':id/decide')
   @ExposeApi({
     id: 'oa.approval.decide',
@@ -165,6 +184,37 @@ export class ApprovalActionsController {
   withdraw(@WorkbenchActor() actor: Actor, @Param('id') id: string) {
     const user = this.resolveActorUser(actor);
     return this.approvals.withdrawInstance(user.id, id, 'gateway');
+  }
+
+  @Post(':id/return')
+  @ExposeApi({
+    id: 'oa.approval.return',
+    scope: 'oa:write',
+    identities: ['user_delegated'],
+  })
+  returnTask(
+    @WorkbenchActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const user = this.resolveActorUser(actor);
+    const parsed = returnActionSchema.parse(body);
+    return this.approvals.returnTask(user.id, {
+      instanceId: id,
+      ...parsed,
+      channel: 'gateway',
+    });
+  }
+
+  @Post(':id/remind')
+  @ExposeApi({
+    id: 'oa.approval.remind',
+    scope: 'oa:write',
+    identities: ['user_delegated'],
+  })
+  remind(@WorkbenchActor() actor: Actor, @Param('id') id: string) {
+    const user = this.resolveActorUser(actor);
+    return this.approvals.remindInstance(user.id, id, 'gateway');
   }
 
   @Post(':id/comments')

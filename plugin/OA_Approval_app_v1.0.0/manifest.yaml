@@ -178,6 +178,70 @@ actions:
       id:
         type: string
         required: true
+  - key: oa.approval.batch-approve
+    name: 批量同意审批
+    description: 批量同意当前用户有权限处理的待办审批，返回逐项结果。
+    method: POST
+    url: "{{base}}/api/actions/approvals/batch-approve"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:write
+    input:
+      items:
+        type: array
+        required: true
+      comment:
+        type: string
+    body:
+      items: "{{input.items}}"
+      comment: "{{input.comment}}"
+  - key: oa.approval.return
+    name: 退回审批单
+    description: 将审批单退回到本轮实际经过的节点；必须携带读取版本与已确认的重开节点范围。
+    method: POST
+    url: "{{base}}/api/actions/approvals/{{input.id}}/return"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:write
+    input:
+      id:
+        type: string
+        required: true
+      taskId:
+        type: string
+        required: true
+      comment:
+        type: string
+        required: true
+      targetStageId:
+        type: string
+      expectedLockVersion:
+        type: integer
+        required: true
+      expectedReopenedStageIds:
+        type: array
+        required: true
+    body:
+      taskId: "{{input.taskId}}"
+      comment: "{{input.comment}}"
+      targetStageId: "{{input.targetStageId}}"
+      expectedLockVersion: "{{input.expectedLockVersion}}"
+      expectedReopenedStageIds: "{{input.expectedReopenedStageIds}}"
+  - key: oa.approval.remind
+    name: 催办审批单
+    description: 发起人催办仍在审批中的单据，通知当前待办处理人。
+    method: POST
+    url: "{{base}}/api/actions/approvals/{{input.id}}/remind"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:write
+    input:
+      id:
+        type: string
+        required: true
   - key: oa.approval.comment
     name: 添加审批评论
     description: 在有权限查看的审批单下发表评论。
