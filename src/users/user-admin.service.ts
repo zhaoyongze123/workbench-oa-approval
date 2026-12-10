@@ -608,11 +608,11 @@ export class UserAdminService {
 
   planOrganizationChange(actorId: string, change: OrganizationChange) {
     const kind = change.kind;
-    let before: Record<string, unknown> = {};
-    let after: Record<string, unknown> = {};
-    let dependencies: unknown = null;
+    let before: Record<string, unknown>;
+    let after: Record<string, unknown>;
+    let dependencies: unknown;
     let referencedTemplateCount = 0;
-    let affectedMemberCount = 0;
+    let affectedMemberCount: number;
     if (change.kind === 'group.create' || change.kind === 'group.update' || change.kind === 'group.delete') {
       const existing = 'id' in change ? this.dbCtx.db.select().from(userGroups).where(eq(userGroups.id, change.id)).get() : undefined;
       if ('id' in change && !existing) throw new NotFoundException('用户组不存在');
