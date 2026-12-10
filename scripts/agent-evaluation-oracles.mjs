@@ -42,7 +42,6 @@ export function formRoles(schema) {
     total: matching(schema,/总额|合计|总金额|total/i),
   };
 }
-const namesOnly = (arr) => arr.map(row => row.id).sort();
 const sameIds = (left, right) => same([...left].sort(), [...right].sort());
 function expectedParallel(beforeRow, afterRow) {
   const old = definition(beforeRow), next = definition(afterRow);

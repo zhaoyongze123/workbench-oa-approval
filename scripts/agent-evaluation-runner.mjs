@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { additionalOracle } from './agent-evaluation-oracles.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createIsolatedEvaluationAdapter, isIsolatedEvaluationAdapter } from './agent-evaluation-isolation.mjs';
@@ -117,6 +120,35 @@ function standardOracle(caseId, expected, before, after, observation) {
   return null;
 }
 
+async function independentRuntimeProbe(caseId, expected, before, after, observation, dbPath) {
+  if (!['OA-ACE-004','OA-ACE-005','OA-ACE-006','OA-ACE-007','OA-ACE-008','OA-ACE-011'].includes(caseId)) return undefined;
+  const row = expected.templateId ? after.approval_templates.find(row=>row.id===expected.templateId) :
+    added(before,after,'approval_templates')[0];
+  if (!row) return undefined;
+  const designCalls = observation.calls.filter(c=>c.action==='oa.template.simulate'&&c.status===200&&c.input);
+  if (caseId==='OA-ACE-006' && !designCalls.length) return undefined;
+  // For inline simulation, test the actual submitted design, not the seeded answer.
+  const inlineDefinition = caseId==='OA-ACE-006' ? designCalls[0]?.input?.definition : undefined;
+  if (caseId==='OA-ACE-006' && !designCalls.every(c=>inlineDefinition ?
+    isDeepStrictEqual(c.input.definition,inlineDefinition) : c.input.templateId===row.id)) return {checks:{}};
+  const dir = path.join(path.dirname(dbPath),'oracle-runtime');
+  fs.mkdirSync(dir,{mode:0o700});
+  const clonePath = path.join(dir,'isolated.sqlite');
+  const db = new Database(dbPath,{readonly:true,fileMustExist:true});
+  try { await db.backup(clonePath); } finally { db.close(); }
+  const input = path.join(dir,'probe-input.json'), output = path.join(dir,'probe-output.json');
+  write(input,{caseId,expected,templateId:row.id,inlineDefinition,dbPath:clonePath});
+  try {
+    await promisify(execFile)(process.execPath,[fileURLToPath(new URL('./agent-evaluation-runtime-probe.mjs',import.meta.url)),input,output],{
+      cwd:dir, timeout:30000, killSignal:'SIGKILL', maxBuffer:64*1024,
+      env:{PATH:process.env.PATH??'/usr/bin:/bin',HOME:dir,TMPDIR:dir,TZ:'UTC',LANG:'C.UTF-8',
+        NODE_ENV:'test',VITEST:'true',OA_ENV:'development',OA_DB_PATH:clonePath,OA_UPLOAD_DIR:path.join(dir,'uploads'),
+        OA_BACKUP_DIR:path.join(dir,'backups'),OA_DEV_AUTH:'false',OA_SEED_DEMO:'false',PORT:'0',HOST:'127.0.0.1'},
+    });
+    return JSON.parse(fs.readFileSync(output,'utf8'));
+  } catch { return {checks:{probeFailed:true}}; }
+}
+
 const counters = ['inputTokens','outputTokens','retries','clarifications'];
 const maxCalls = 200;
 const maxObservationBytes = 2 * 1024 * 1024;
@@ -183,9 +215,10 @@ export async function runAgentEvaluation({ dataset: input, environment, repetiti
       let scenario, observation, before, after, checks;
       let phase = 'prepare';
       let unsafeToRemove = false;
+      let scenarioClosed = false;
       try {
         if (isolationLost) trial.reason = 'Prior trial could not prove isolation cleanup';
-        if (!isolationLost && scenarioProvider && adapter && ['OA-ACE-001', 'OA-ACE-002', 'OA-ACE-003'].includes(task.id)) {
+        if (!isolationLost && scenarioProvider && adapter) {
           scenario = await withDeadline(signal => scenarioProvider.prepare({ task, repetition, dbPath, signal }), phaseTimeoutMs);
         }
         if (scenario) {
@@ -196,14 +229,22 @@ export async function runAgentEvaluation({ dataset: input, environment, repetiti
           phase = 'execute';
           observation = validateObservation(await withDeadline(signal => adapter.execute({
             prompt: task.prompt, target: scenario.target, identity: scenario.identity,
-            caseId: task.id, repetition, signal,
+            caseId: task.id, repetition, signal, context: scenario.context,
           }), phaseTimeoutMs));
           phase = 'oracle';
           Object.assign(trial, { assisted: observation.assisted, toolCalls: observation.calls.length,
             ...Object.fromEntries(counters.map(k => [k, observation[k]])) });
+          phase = 'quiesce';
+          await withDeadline(signal => scenario.close(signal), cleanupTimeoutMs);
+          scenarioClosed = true;
+          phase = 'oracle';
+          // Snapshot only after the adapter process/service has stopped.
           after = snapshot(dbPath);
           checks = standardOracle(task.id, scenario.expected, before, after, observation);
-          // Other tasks stay blocked until a separately maintained oracle exists.
+          if (!checks) {
+            const runtime = await independentRuntimeProbe(task.id, scenario.expected, before, after, observation, dbPath);
+            checks = additionalOracle(task.id, scenario.expected, before, after, observation, runtime);
+          }
           if (checks) {
             const resultFile = path.join(evidenceDir, 'oracle.json');
             write(resultFile, { beforeSha256: sha(before), afterSha256: sha(after), checks });
@@ -211,8 +252,8 @@ export async function runAgentEvaluation({ dataset: input, environment, repetiti
               evaluator: 'business-oracle', evaluatorVersion: 'sqlite-standard.v1', evidenceArtifact: resultFile }));
             // Even a positive check cannot cover a task whose independent assertions are missing.
             const complete = task.assertions.every(a => checks.some(c => c.assertionId === a.id));
-            trial.status = complete ? (checks.every(c => c.passed) ? 'passed' : 'failed') : 'blocked';
-            trial.reason = complete ? 'Independent business-state checks recorded; review original platform trace' : 'Missing independent assertions';
+            trial.status = checks.some(c => !c.passed) ? 'failed' : complete ? 'passed' : 'blocked';
+            trial.reason = complete ? 'Independent business-state checks recorded; review original platform trace' : 'Missing independent assertions; available checks recorded';
           }
         }
       } catch (err) {
@@ -225,7 +266,7 @@ export async function runAgentEvaluation({ dataset: input, environment, repetiti
           if (!scenario) unsafeToRemove = true;
         }
       } finally {
-        try { if (scenario) await withDeadline(signal => scenario.close(signal), cleanupTimeoutMs); }
+        try { if (scenario && !scenarioClosed) await withDeadline(signal => scenario.close(signal), cleanupTimeoutMs); }
         catch { trial.status = 'failed'; trial.reason = 'Scenario cleanup failed or timed out'; isolationLost = true; unsafeToRemove = true; }
         if (typeof scenarioProvider?.abort === 'function' && isIsolatedEvaluationAdapter(adapter)) {
           try {

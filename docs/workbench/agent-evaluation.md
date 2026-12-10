@@ -64,3 +64,6 @@ node scripts/agent-evaluation.mjs test/fixtures/agent-evaluation/tasks.v1.json /
 ### 进程生命周期隔离
 
 CLI 现在接受受信任的 JSON 元数据（environment、repetitions、adapterModule，相对配置文件路径），适配器模块只在每轮独立 POSIX 子进程组导入。旧可执行配置模块不能直接传给 CLI。每轮使用新目录、私有 HOME/TMPDIR/SQLite/上传/备份路径，最小环境（不继承平台密钥）、禁止默认3108端口、stdout/stderr 不入证据。父进程读取只读数据库快照，超时 SIGKILL 进程组并验证退出；无法确认清理则保留目录及阻塞后续试验。真实平台模式仅允许上述监督器；仍须授权隔离租户和官方适配器，不能将进程组等同于文件系统或网络沙箱，也不得让适配器自行脱离进程组。凭证注入方案须在真实契约确认后另行验证。单元测试中不合作的死循环 worker 必须被终止且私有数据库删除。
+### 合成场景与独立业务核验
+
+`agent-evaluation-scenarios.mjs` 通过构建后的现有 NestJS 领域服务初始化固定15类和扩展6类；无真实Session、无HTTP监听、无生产数据。每个任务有独立身份、时钟/时区、模板/历史版本、待办或权限前置条件；上下文（选中任务、版本等）可由真实适配器消费，期望值不交给模型。试验后先关闭服务并核验进程退出，再读取终态。独立 `agent-evaluation-oracles.mjs` 按任务核对数据库变化及实际 Action 结果；复杂模板以 SQLite backup 创建只用于核验的临时副本，用生产校验、公式、BPMN与审批服务独立执行边界、并行、人员解析。副本内的发布/审批不影响证据数据库。适配器可提供实际调用 input 与 result，二者不写入持久化证据，仅摘要保留。浏览器往返/真实Gateway错误身份及中途撤权仍缺独立真实平台证据；未覆盖的断言保留 blocked，已有反例仍判 failed。初始化合成场景不等于执行真实任务。

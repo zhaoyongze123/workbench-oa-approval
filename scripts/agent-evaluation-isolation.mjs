@@ -141,7 +141,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === ownFile && process.argv
         } else value = null;
       } else if (phase === 'execute') {
         if (!scenario) throw new Error('Missing scenario');
-        value = await config.adapter.execute({ ...msg.payload, target: scenario.target, identity: scenario.identity });
+        value = await config.adapter.execute({ ...msg.payload, target: scenario.target, identity: scenario.identity, context: scenario.context });
         if (Buffer.byteLength(JSON.stringify(value)) > 2 * 1024 * 1024) throw new Error('Oversized observation');
       } else if (phase === 'close') {
         await scenario?.close();

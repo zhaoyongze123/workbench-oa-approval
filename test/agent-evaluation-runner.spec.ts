@@ -99,6 +99,35 @@ describe('agent evaluation runner', () => {
       expect(JSON.parse(fs.readFileSync(path.join(outputDir, 'OA-ACE-001-1', 'trace.json'), 'utf8')).isolatedDatabaseRemoved).toBe(true);
     } finally { fs.rmSync(parent, { recursive: true, force: true }); }
   }, 15000);
+  it.skipIf(process.platform === 'win32')('initializes every frozen and extension scenario and rejects a no-op adapter as business success', async () => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'ace-all-scenarios-'));
+    try {
+      const moduleFile = path.join(parent, 'scenario.mjs');
+      const fixtureModule = new URL('../scripts/agent-evaluation-scenarios.mjs', import.meta.url).href;
+      fs.writeFileSync(moduleFile, [
+        'import { prepareEvaluationScenario } from ' + JSON.stringify(fixtureModule) + ';',
+        "export default {scenarioProvider:{async prepare(input){ const fixture=await prepareEvaluationScenario(input);",
+        "return {...fixture,isolated:true,target:'fixture-only'};}},adapter:{mode:'protocol-fixture',execute(){",
+        "return {sessionId:'fixture-no-op',calls:[],assisted:false,inputTokens:0,outputTokens:0,retries:0,clarifications:0};}}};",
+      ].join('\n'));
+      const extension = JSON.parse(fs.readFileSync(new URL('./fixtures/agent-evaluation/tasks.extension.v1.json', import.meta.url),'utf8'));
+      for (const [name, input] of [['fixed',dataset],['extension',extension]] as const) {
+        const outputDir = path.join(parent,name);
+        const isolated = createIsolatedEvaluationAdapter(moduleFile,'protocol-fixture');
+        const report = await runAgentEvaluation({...isolated,dataset:input,environment,repetitions:1,outputDir,phaseTimeoutMs:15000});
+        expect(report.expected).toBe(input.cases.length);
+        expect(report.counts.passed).toBe(0);
+        expect(report.candidateForIndependentReview).toBe(false);
+        for (const task of input.cases) {
+          const trace = JSON.parse(fs.readFileSync(path.join(outputDir,task.id+'-1','trace.json'),'utf8'));
+          expect(trace.beforeSha256, task.id + ' fixture setup').toMatch(/^[a-f0-9]{64}$/);
+          expect(trace.afterSha256, task.id + ' fixture quiescence').toMatch(/^[a-f0-9]{64}$/);
+          expect(trace.isolatedDatabaseRemoved,task.id).toBe(true);
+        }
+      }
+    } finally { fs.rmSync(parent,{recursive:true,force:true}); }
+  }, 120000);
+
   it('rejects live mode without explicit isolated adapter', async () => {
     await expect(runAgentEvaluation({ dataset, environment: { ...environment, mode: 'live-workbench' },
       repetitions: 1, outputDir: path.join(os.tmpdir(), 'oa-rejected'), scenarioProvider: undefined,
