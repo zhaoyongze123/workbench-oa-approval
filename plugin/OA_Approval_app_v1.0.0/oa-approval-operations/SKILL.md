@@ -5,7 +5,7 @@ description: Manage approval templates, submit approval requests, inspect todo t
 
 # OA Approval Operations
 
-Use the OA Approval actions returned by Workbench action discovery. All 9 actions require `user_delegated` identity (`oa:read` for queries, `oa:write` for mutations).
+Use the OA Approval actions returned by Workbench action discovery. All discovered actions require `user_delegated` identity (`oa:read` for queries, `oa:write` for mutations).
 
 ## Recommended Flow
 

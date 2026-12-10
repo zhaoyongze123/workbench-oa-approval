@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Get,
   Headers,
+  Header,
   Param,
   Post,
   Query,
@@ -54,6 +55,7 @@ export class ApprovalActionsController {
   }
 
   @Get('summary')
+  @Header('Cache-Control', 'no-store, private')
   @ExposeApi({
     id: 'oa.workbench.summary',
     scope: 'oa:read',

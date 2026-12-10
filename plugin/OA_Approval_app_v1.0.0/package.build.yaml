@@ -11,3 +11,4 @@ skills:
       - oa.approval.transfer
       - oa.approval.withdraw
       - oa.approval.comment
+      - oa.workbench.summary

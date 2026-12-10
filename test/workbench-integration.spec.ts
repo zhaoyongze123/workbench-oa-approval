@@ -571,6 +571,7 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
           signActionToken('9101', 'oa.workbench.summary', 'GET', 'oa:read'),
         )
         .expect(200);
+      expect(requesterSummary.headers['cache-control']).toBe('no-store, private');
       expect(requesterSummary.body).toEqual({
         todo: 0,
         done: 0,
