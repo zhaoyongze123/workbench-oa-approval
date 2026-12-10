@@ -61,7 +61,18 @@ export function validateWorkflowDesign(
   flowConfig: AdminTemplate['flowConfig'] | undefined,
   formSchema?: Record<string, unknown>,
 ): WorkflowValidationIssue[] {
-  const flow = normalizeToFlowV2(flowConfig);
+  const normalized = normalizeToFlowV2(flowConfig);
+  // DTO把草稿元数据与流程一起存储；它们不是流程配置属性，须在共享模型边界拆开。
+  const {
+    draftName: _name,
+    draftDescription: _description,
+    draftCategory: _category,
+    ...flow
+  } = normalized as typeof normalized & {
+    draftName?: string;
+    draftDescription?: string;
+    draftCategory?: string;
+  };
   const errors = validateSharedFlowDesign({
     formSchema: formSchema ?? { type: 'object', properties: {} },
     flowDefinition: flow,

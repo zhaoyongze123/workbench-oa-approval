@@ -8,8 +8,16 @@ const SCREENSHOT_DIR =
 
 type ApiTask = { id: string; stageId: string; assigneeId: string; status: string };
 type ApiInstance = {
-  instance: { id: string; status: 'pending' | 'approved' | 'rejected' | 'withdrawn' };
+  instance: {
+    id: string;
+    lockVersion: number;
+    status: 'pending' | 'approved' | 'rejected' | 'withdrawn';
+  };
   tasks: ApiTask[];
+  returnCandidates?: Array<{
+    targetStageId: string;
+    reopenedStages: Array<{ stageId: string }>;
+  }>;
 };
 
 async function apiJson<T>(
@@ -170,13 +178,9 @@ test.describe('审批详情真实后端与浏览器验收', () => {
         },
       },
     );
-    await apiJson(
-      page,
-      'post',
-      `/api/templates/${template.id}/publish`,
-      adminId,
-      { expectedLockVersion: template.lockVersion },
-    );
+    await apiJson(page, 'post', `/api/templates/${template.id}/publish`, adminId, {
+      expectedLockVersion: template.lockVersion,
+    });
 
     const uploadedFiles = [];
     for (const name of [
@@ -278,15 +282,10 @@ test.describe('审批详情真实后端与浏览器验收', () => {
     let state = await decide(roundtrip, manager.id, 'approved');
     state = await apiJson<ApiInstance>(
       page,
-      'post',
-      `/api/approvals/${state.instance.id}/return`,
+      'get',
+      `/api/approvals/${state.instance.id}`,
       finance.id,
-      {
-        taskId: pendingTask(state, finance.id).id,
-        comment: '第一轮退回，请补充采购明细。',
-      },
     );
-    state = await decide(state, manager.id, 'approved');
     state = await apiJson<ApiInstance>(
       page,
       'post',
@@ -294,6 +293,31 @@ test.describe('审批详情真实后端与浏览器验收', () => {
       finance.id,
       {
         taskId: pendingTask(state, finance.id).id,
+        expectedLockVersion: state.instance.lockVersion,
+        expectedReopenedStageIds: state.returnCandidates![0].reopenedStages.map(
+          (item) => item.stageId,
+        ),
+        comment: '第一轮退回，请补充采购明细。',
+      },
+    );
+    state = await decide(state, manager.id, 'approved');
+    state = await apiJson<ApiInstance>(
+      page,
+      'get',
+      `/api/approvals/${state.instance.id}`,
+      finance.id,
+    );
+    state = await apiJson<ApiInstance>(
+      page,
+      'post',
+      `/api/approvals/${state.instance.id}/return`,
+      finance.id,
+      {
+        taskId: pendingTask(state, finance.id).id,
+        expectedLockVersion: state.instance.lockVersion,
+        expectedReopenedStageIds: state.returnCandidates![0].reopenedStages.map(
+          (item) => item.stageId,
+        ),
         comment: '第二轮退回，请复核供应商材料。',
       },
     );

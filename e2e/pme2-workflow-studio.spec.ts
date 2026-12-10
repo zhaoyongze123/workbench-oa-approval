@@ -24,11 +24,32 @@ test.describe('PME-2: Workflow Studio Depth & Return-to-Stage E2E', () => {
       }
     });
 
+    // 使用独立采购模板，避免修改后污染其他用例的基础演示配置。
+    const originalResponse = await page.request.get('/api/admin/templates', {
+      headers: { 'x-dev-user-id': 'u_admin' },
+    });
+    const original = (await originalResponse.json()).templates.find(
+      (item: { code: string }) => item.code === 'purchase_request',
+    );
+    const cloneResponse = await page.request.post('/api/templates', {
+      headers: { 'x-dev-user-id': 'u_admin' },
+      data: {
+        code: `pme2_purchase_${Date.now()}`,
+        name: 'PME2采购验证',
+        description: original.description,
+        category: original.category,
+        formSchema: original.formSchema,
+        uiSchema: original.uiSchema,
+        flowDefinition: original.flowConfig,
+      },
+    });
+    expect(cloneResponse.ok(), await cloneResponse.text()).toBeTruthy();
+    const clone = await cloneResponse.json();
     // 1. Admin opens 采购申请 -> 流程设计
     await page.goto('/');
     await switchDevUser(page, /系统管理员/);
     await page.getByRole('link', { name: '模板管理' }).click();
-    const purchaseRow = page.locator('tr', { hasText: '采购申请' });
+    const purchaseRow = page.locator('tr', { hasText: 'PME2采购验证' });
     await purchaseRow.getByRole('button', { name: '进入设计' }).click();
     await page.getByRole('tab', { name: '流程设计' }).click();
 
@@ -40,6 +61,10 @@ test.describe('PME-2: Workflow Studio Depth & Return-to-Stage E2E', () => {
     await page.getByRole('combobox').filter({ hasText: '转交管理员' }).click();
     await page.getByRole('option', { name: '指定兜底人' }).click();
     await expect(page.getByTestId('fallback-user-picker')).toBeVisible();
+    await page
+      .getByTestId('fallback-user-picker')
+      .getByRole('button', { name: /系统管理员/ })
+      .click();
 
     // Select 退回策略 -> 允许退回上一节点
     await page.getByTestId('return-policy-select').click();
@@ -70,7 +95,7 @@ test.describe('PME-2: Workflow Studio Depth & Return-to-Stage E2E', () => {
     // 5. Runtime: 李四 submits 采购申请 (amount 15000), 张伟 approves, 王芳 returns to 张伟
     await switchDevUser(page, /李四/);
     await page.getByRole('navigation').getByRole('link', { name: '发起审批' }).click();
-    await page.getByTestId('tpl-card-purchase_request').click();
+    await page.getByTestId(`tpl-card-${clone.code}`).click();
     await page.locator('#root_title').fill('PME2 退回测试采购单');
     await page.locator('#root_vendor').fill('华为技术有限公司');
     await page.locator('#root_amount').fill('15000');
