@@ -400,12 +400,32 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     expect((await contextRequest('1001').expect(200)).body.preferences).toEqual(
       customPreferences,
     );
+    const preferencesRequest = (userId: string, scope = 'oa:write') =>
+      request(server)
+        .post('/api/actions/personal/preferences/update')
+        .set('x-workbench-gateway-actor', signActionToken(userId, 'oa.preferences.update', 'POST', scope));
+    const beforePatch = (await contextRequest('1001').expect(200)).body.preferencesDigest as string;
+    const patchInput = { expectedDigest: beforePatch, patch: { notifications: { reminder: false } } };
+    await request(server).post('/api/actions/personal/preferences/update').send(patchInput).expect(401);
+    await preferencesRequest('1001', 'oa:read').send(patchInput).expect(403);
+    await preferencesRequest('1001').send({ ...patchInput, userId: '1002' }).expect(400);
+    await preferencesRequest('1001').send({ ...patchInput, patch: {} }).expect(400);
+    await preferencesRequest('1001').send({ ...patchInput, patch: { favoriteTemplateIds: [] } }).expect(400);
+    await preferencesRequest('1002').send(patchInput).expect(409);
+    const patched = await preferencesRequest('1001').send(patchInput).expect(200);
+    expect(patched.body.preferences).toEqual({
+      ...customPreferences,
+      notifications: { ...customPreferences.notifications, reminder: false },
+    });
+    await preferencesRequest('1001').send(patchInput).expect(409);
+    expect((await contextRequest('1001').expect(200)).body.preferences).toEqual(patched.body.preferences);
     const otherContext = await contextRequest('1002').expect(200);
     expect(otherContext.body.user.workbenchUserId).toBe('1002');
     expect(otherContext.body.preferences.commonComments).not.toContain('本人意见');
     dbCtx.sqlite.prepare('UPDATE users SET is_active = 0 WHERE id = ?').run(mgr.id);
     try {
       await contextRequest('1002').expect(403);
+      await preferencesRequest('1002').send(patchInput).expect(403);
     } finally {
       dbCtx.sqlite.prepare('UPDATE users SET is_active = 1 WHERE id = ?').run(mgr.id);
     }
