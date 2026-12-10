@@ -20,3 +20,8 @@
 `oa.context.get`（GET `/api/actions/personal/context`，`oa:read`）无输入参数，只返回当前委托成员的身份、OA组织摘要、本人通知/常用意见/默认工作台/收藏模板偏好及全局通知开关。不接受userId，不开放组织、角色或平台资料修改；查询返回系统身份也不代表获得管理员权限。部门/主管/用户组由OA管理员维护，平台姓名/邮箱由Workbench同步；本接口不虚构头像或平台资料维护URL。
 
 需要解释当前身份、默认工作台或常用意见时先读取此Action；参数/身份/权限错误不得切换成员重试。资料使用同一Web个人中心服务，通知偏好仍受全局开关约束。401需回到平台登录，403需核查账号状态或Scope。真实平台发现/授权尚待联调。
+
+## 有界查询
+
+- `oa.approval.search`（POST `/api/actions/approvals/search`，oa:read）：scope、status、templateId、requesterId、createdFrom/createdTo（UTC ISO 8601，包含边界）、order、limit、offset；只返回授权元信息，不附表单、引擎状态或全量待办。排序为创建时间及ID，方向一致；默认20，最大100。业务字段数值筛选与金额排序尚不支持。
+- `oa.task.search`（POST `/api/actions/approvals/tasks/search`，oa:read）：本人待办任务，支持instanceId、limit、offset。两者都返回total/nextOffset，详情按需使用旧get。旧list返回结构保留，其自由文本搜索收紧为仅匹配有权看到的字段；非发起人不能通过匹配数推断隐藏字段。

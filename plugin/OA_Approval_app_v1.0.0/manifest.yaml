@@ -12,6 +12,73 @@ actions:
     risk: read
     requiredScopes:
       - oa:read
+  - key: oa.approval.search
+    name: 查询本人可见审批摘要
+    description: 按范围、状态、模板、发起人、UTC创建时间分页查询审批摘要，不返回表单或所有待办。详情使用oa.approval.get。
+    method: POST
+    url: "{{base}}/api/actions/approvals/search"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      scope:
+        type: string
+        enum: [all, initiated, todo, done, cc]
+        default: all
+      status:
+        type: string
+        enum: [pending, approved, rejected, withdrawn]
+      templateId:
+        type: string
+      requesterId:
+        type: string
+      createdFrom:
+        type: string
+      createdTo:
+        type: string
+      order:
+        type: string
+        enum: [asc, desc]
+        default: desc
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    body:
+      scope: "{{input.scope}}"
+      status: "{{input.status}}"
+      templateId: "{{input.templateId}}"
+      requesterId: "{{input.requesterId}}"
+      createdFrom: "{{input.createdFrom}}"
+      createdTo: "{{input.createdTo}}"
+      order: "{{input.order}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
+  - key: oa.task.search
+    name: 查询本人待办任务
+    description: 分页查询本人待办，可按真实审批单ID精确过滤。不得代查其他成员。
+    method: POST
+    url: "{{base}}/api/actions/approvals/tasks/search"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      instanceId:
+        type: string
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    body:
+      instanceId: "{{input.instanceId}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
   - key: oa.template.list
     name: 查询审批模板列表
     description: 列出当前用户可用的审批模板及表单 JSON Schema，发起审批前应先读取模板与必填字段。

@@ -1,3 +1,4 @@
+import { approvalQueryActionDefinitions } from './approval-query-action-definitions.js';
 import { buildActionPaths } from './action-definition.js';
 import { discoveryActionDefinitions } from './discovery-action-definitions.js';
 import { templateDesignActionDefinitions } from './template-design-action-definitions.js';
@@ -414,6 +415,7 @@ export function buildOaOpenApiContract(
     },
   };
   const extended = buildActionPaths(registry, {
+    ...approvalQueryActionDefinitions,
     ...discoveryActionDefinitions,
     ...templateDesignActionDefinitions,
   });

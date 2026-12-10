@@ -55,3 +55,28 @@ export const batchApproveActionSchema = z.object({
     .max(50),
   comment: z.string().max(1000).optional(),
 });
+
+const pageInput = {
+  limit: z.number().int().min(1).max(100).default(20),
+  offset: z.number().int().min(0).max(1000000).default(0),
+};
+
+export const searchApprovalActionSchema = z.object({
+  scope: z.enum(['all', 'initiated', 'todo', 'done', 'cc']).default('all'),
+  status: z.enum(['pending', 'approved', 'rejected', 'withdrawn']).optional(),
+  templateId: z.string().min(1).max(100).optional(),
+  requesterId: z.string().min(1).max(100).optional(),
+  createdFrom: z.string().datetime().optional(),
+  createdTo: z.string().datetime().optional(),
+  order: z.enum(['asc', 'desc']).default('desc'),
+  ...pageInput,
+}).strict().superRefine((value, ctx) => {
+  if (value.createdFrom && value.createdTo && Date.parse(value.createdFrom) > Date.parse(value.createdTo)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['createdTo'], message: '结束时间不得早于开始时间' });
+  }
+});
+
+export const searchTaskActionSchema = z.object({
+  instanceId: z.string().min(1).max(100).optional(),
+  ...pageInput,
+}).strict();

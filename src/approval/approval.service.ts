@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import AjvModule from 'ajv';
 import addFormatsModule from 'ajv-formats';
-import { and, desc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, like, lte, or, sql } from 'drizzle-orm';
 import { AttachmentService } from '../attachment/attachment.service.js';
 import type { DatabaseContext } from '../db/database.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -104,6 +104,10 @@ export interface ListInstancesQuery {
   templateId?: string;
   status?: 'pending' | 'approved' | 'rejected' | 'withdrawn';
   search?: string;
+  requesterId?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  order?: 'asc' | 'desc';
   limit?: number;
   offset?: number;
 }
@@ -2776,10 +2780,8 @@ export class ApprovalService {
     };
   }
 
-  listInstances(actorUserId: string, query: ListInstancesQuery = {}) {
+  private instanceQueryWhere(actorUserId: string, query: ListInstancesQuery) {
     const scope = query.scope ?? 'all';
-    const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
-    const offset = Math.max(query.offset ?? 0, 0);
 
     let scopeCond;
     if (scope === 'initiated') {
@@ -2805,16 +2807,55 @@ export class ApprovalService {
     if (query.status) {
       filters.push(eq(approvalInstances.status, query.status));
     }
+    if (query.requesterId) filters.push(eq(approvalInstances.requesterId, query.requesterId));
+    if (query.createdFrom) filters.push(gte(approvalInstances.createdAt, query.createdFrom));
+    if (query.createdTo) filters.push(lte(approvalInstances.createdAt, query.createdTo));
     if (query.search?.trim()) {
       const pattern = `%${query.search.trim()}%`;
-      filters.push(
-        or(
-          like(approvalInstances.id, pattern),
-          like(approvalInstances.formDataJson, pattern),
-        )!,
-      );
+      // 非发起人只能匹配历史版本中未被任一节点隐藏的顶层字段；
+      // 必须在 count/pagination 前应用，不能从命中数推断隐藏值。
+      const visibleFormMatch = sql`EXISTS (
+        SELECT 1 FROM approval_template_versions v
+        WHERE v.id = ${approvalInstances.templateVersionId}
+          AND (
+            (v.flow_schema_version <> 2 AND ${like(approvalInstances.formDataJson, pattern)})
+            OR (
+              v.flow_schema_version = 2
+              AND json_valid(v.flow_rules_json)
+              AND EXISTS (
+                SELECT 1 FROM json_each(
+                  CASE WHEN json_valid(${approvalInstances.formDataJson})
+                    THEN ${approvalInstances.formDataJson} ELSE '{}' END
+                ) f
+                WHERE (CAST(f.value AS TEXT) LIKE ${pattern} OR f.key LIKE ${pattern})
+                  AND NOT EXISTS (
+                    SELECT 1 FROM json_each(
+                      CASE WHEN json_valid(v.flow_rules_json) THEN v.flow_rules_json ELSE '{}' END
+                    ) r
+                    JOIN json_each(
+                      CASE WHEN r.type = 'object' THEN r.value ELSE '{}' END,
+                      '$.fieldPermissions'
+                    ) permission
+                    WHERE permission.key = f.key AND permission.value = 'hidden'
+                  )
+              )
+            )
+          )
+      )`;
+      filters.push(or(
+        like(approvalInstances.id, pattern),
+        and(eq(approvalInstances.requesterId, actorUserId), like(approvalInstances.formDataJson, pattern)),
+        visibleFormMatch,
+      )!);
     }
-    const whereCond = filters.length === 1 ? filters[0] : and(...filters);
+    return filters.length === 1 ? filters[0] : and(...filters);
+  }
+
+  listInstances(actorUserId: string, query: ListInstancesQuery = {}) {
+    const scope = query.scope ?? 'all';
+    const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
+    const offset = Math.max(query.offset ?? 0, 0);
+    const whereCond = this.instanceQueryWhere(actorUserId, query);
 
     const totalRow = this.dbCtx.db
       .select({ count: sql<number>`count(*)` })
@@ -2843,7 +2884,7 @@ export class ApprovalService {
         eq(approvalTemplateVersions.id, approvalInstances.templateVersionId),
       )
       .where(whereCond)
-      .orderBy(desc(approvalInstances.createdAt))
+      .orderBy(desc(approvalInstances.createdAt), desc(approvalInstances.id))
       .limit(limit)
       .offset(offset)
       .all();
@@ -2891,6 +2932,53 @@ export class ApprovalService {
       limit,
       offset,
     };
+  }
+
+  searchInstances(actorUserId: string, query: ListInstancesQuery) {
+    const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
+    const offset = Math.max(query.offset ?? 0, 0);
+    const where = this.instanceQueryWhere(actorUserId, query);
+    const direction = query.order === 'asc' ? asc : desc;
+    const total = Number(this.dbCtx.db.select({ count: sql<number>`count(*)` })
+      .from(approvalInstances).where(where).get()?.count ?? 0);
+    const items = this.dbCtx.db.select({
+      id: approvalInstances.id,
+      templateId: approvalInstances.templateId,
+      templateVersionId: approvalInstances.templateVersionId,
+      requesterId: approvalInstances.requesterId,
+      status: approvalInstances.status,
+      currentStageId: approvalInstances.currentStageId,
+      lockVersion: approvalInstances.lockVersion,
+      createdAt: approvalInstances.createdAt,
+      updatedAt: approvalInstances.updatedAt,
+    }).from(approvalInstances).where(where)
+      .orderBy(direction(approvalInstances.createdAt), direction(approvalInstances.id))
+      .limit(limit).offset(offset).all();
+    return { items, total, limit, offset, nextOffset: offset + items.length < total ? offset + items.length : null };
+  }
+
+  searchMyTodoTasks(actorUserId: string, query: { instanceId?: string; limit?: number; offset?: number }) {
+    const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
+    const offset = Math.max(query.offset ?? 0, 0);
+    const where = and(
+      eq(approvalTasks.assigneeId, actorUserId),
+      eq(approvalTasks.status, 'pending'),
+      query.instanceId ? eq(approvalTasks.instanceId, query.instanceId) : undefined,
+    );
+    const total = Number(this.dbCtx.db.select({ count: sql<number>`count(*)` })
+      .from(approvalTasks).where(where).get()?.count ?? 0);
+    const items = this.dbCtx.db.select({
+      id: approvalTasks.id,
+      instanceId: approvalTasks.instanceId,
+      stageId: approvalTasks.stageId,
+      taskType: approvalTasks.taskType,
+      status: approvalTasks.status,
+      dueAt: approvalTasks.dueAt,
+      createdAt: approvalTasks.createdAt,
+    }).from(approvalTasks).where(where)
+      .orderBy(desc(approvalTasks.createdAt), desc(approvalTasks.id))
+      .limit(limit).offset(offset).all();
+    return { items, total, limit, offset, nextOffset: offset + items.length < total ? offset + items.length : null };
   }
 
   listMyTodoTasks(actorUserId: string) {

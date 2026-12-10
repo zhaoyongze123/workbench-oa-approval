@@ -159,6 +159,14 @@ describe('B2: Launch Policy, List/Post-Completion Masking, Attachments & Reminde
       channel: 'web',
     });
 
+    // 历史版本隐藏字段不能通过列表命中数泄露，发起人仍可检索本人数据。
+    expect(approvals.listInstances(approver.id, { search: 'TOP_SECRET_888' }).total).toBe(0);
+    expect(approvals.listInstances(approver.id, { search: 'salarySecret' }).total).toBe(0);
+    expect(approvals.listInstances(approver.id, { search: '合规申请' }).total).toBe(1);
+    expect(approvals.listInstances(allowedUser.id, { search: 'TOP_SECRET_888' }).total).toBe(1);
+    expect(approvals.searchInstances(outsider.id, { templateId: tpl.id }).total).toBe(0);
+    expect(approvals.searchMyTodoTasks(outsider.id, { instanceId: created.instance.id }).total).toBe(0);
+
     // Attachment is now linked & authorized for approver, forbidden for outsider
     const dl = attachmentService.getAuthorizedAttachment(
       approver.id,

@@ -6,6 +6,7 @@ import {
   Get,
   Headers,
   Header,
+  HttpCode,
   Param,
   Post,
   Query,
@@ -13,6 +14,8 @@ import {
 import type { Actor } from '@basilos-ai/workbench-sdk';
 import { ExposeApi, WorkbenchActor } from '@basilos-ai/workbench-sdk/nestjs';
 import {
+  searchApprovalActionSchema,
+  searchTaskActionSchema,
   summaryActionSchema,
   listActionSchema,
   createActionSchema,
@@ -82,6 +85,29 @@ export class ApprovalActionsController {
       ...this.approvals.listInstances(user.id, parsed),
       todoTasks: this.approvals.listMyTodoTasks(user.id),
     };
+  }
+
+  @Post('search')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({ id: 'oa.approval.search', scope: 'oa:read', identities: ['user_delegated'] })
+  search(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    const user = this.resolveActorUser(actor);
+    const input = searchApprovalActionSchema.parse(body);
+    return this.approvals.searchInstances(user.id, {
+      ...input,
+      createdFrom: input.createdFrom ? new Date(input.createdFrom).toISOString() : undefined,
+      createdTo: input.createdTo ? new Date(input.createdTo).toISOString() : undefined,
+    });
+  }
+
+  @Post('tasks/search')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({ id: 'oa.task.search', scope: 'oa:read', identities: ['user_delegated'] })
+  searchTasks(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    const user = this.resolveActorUser(actor);
+    return this.approvals.searchMyTodoTasks(user.id, searchTaskActionSchema.parse(body));
   }
 
   @Get(':id')
