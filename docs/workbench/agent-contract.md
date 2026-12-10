@@ -10,6 +10,7 @@
 
 | Action | Scope | 参数与权限 | 重复与异常处理 |
 | --- | --- | --- | --- |
+| oa.context.get | oa:read | 无参数，仅本人平台身份、OA组织摘要及业务偏好；不含模拟头像/资料URL，不授予管理权限 | 查询可重试，no-store/private；未知参数400 |
 | oa.workbench.summary | oa:read | 无参数，仅本人todo/done/initiated/cc与可见未读计数，与Web共用摘要服务 | 查询可重试；未知参数400；无权/停用拒绝 |
 | oa.template.list | oa:read | 仅当前成员可发起的已发布模板 | 查询可重试 |
 | oa.approval.list | oa:read | all/initiated/todo/done/cc、status/search/limit/offset；服务端过滤可见性 | 查询可重试 |
@@ -47,4 +48,5 @@ node scripts/export-contract.mjs --publish --skill --version 1.1.0 --state ./dat
 
 旧版本带自选审批人的幂等记录未包含该选人载荷哈希；新版本对此采用更完整的载荷哈希。这类旧请求重试可能返回409，需核对原单据后使用新的幂等键，不能直接重复提交。
 
+ACE-4首批仅开放本人上下文读取，复用UserService.getSessionProfile与UserPreferencesService。组织写入、偏好写入、分析和受控设置仍未在Agent开放；真实Workbench发现和授权待联调。
 ACE-2首批仅新增本人工作台摘要；目录、退回、催办、批量、附件与列表效率仍按Issue分批交付，不等于全域完成。真实Workbench联调后续进行。
