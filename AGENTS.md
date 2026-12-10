@@ -7,6 +7,7 @@
 - **Workspace Hygiene**: `docs/governance/workspace-governance.md`
 - **System Architecture**: `docs/architecture/architecture.md`
 - **API & Agent Contracts**: `docs/architecture/api-contracts.md`
+- **Agent Capability Standard**: `docs/workbench/agent-capability-standard.md`（能力范围、设计契约、安全与真实任务验收；新增或扩展 Agent 能力前必读）
 - **Design System (6 Layers)**: `docs/design-system/README.md`, `product-design-contract.md` (L6), `interaction-design.md` (L5), `page-patterns.md` (L4), `component-contracts.md` (L3–L2), `ui-design-spec.md` (L1), `acceptance-matrix.md`
 - **Product & Acceptance**: `docs/product/experience-contract.md`, `docs/product/acceptance.md`
 
