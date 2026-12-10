@@ -98,14 +98,27 @@ describe('Workbench app package consistency gate', () => {
     const output = path.join(f.packageDir, 'out.zip');
     await buildAppZip(output, undefined, f.contract, f.packageDir);
     const zip = await JSZip.loadAsync(fs.readFileSync(output));
-    expect(Object.entries(zip.files).filter(([, entry]) => !entry.dir).map(([name]) => name).sort()).toEqual([
-      'icon.svg',
-      'manifest.yaml',
-      'oa-approval-operations/SKILL.md',
-      'oa-approval-operations/references/operations.md',
-      'oa-workbench-summary/SKILL.md',
-      'oa-workbench-summary/references/guide.md',
-    ]);
+    const expectedFiles = ['icon.svg', 'manifest.yaml'];
+    for (const skill of f.config.skills) {
+      expectedFiles.push(skill.entry);
+      const references = path.join(path.dirname(skill.entry), 'references');
+      if (fs.existsSync(path.join(f.packageDir, references))) {
+        for (const name of fs.readdirSync(path.join(f.packageDir, references), {
+          recursive: true,
+        })) {
+          const relative = path.posix.join(references, String(name));
+          if (fs.statSync(path.join(f.packageDir, relative)).isFile())
+            expectedFiles.push(relative);
+        }
+      }
+    }
+    expect(
+      Object.entries(zip.files)
+        .filter(([, entry]) => !entry.dir)
+        .map(([name]) => name)
+        .sort(),
+    ).toEqual(expectedFiles.sort());
+    expect(zip.file('package.build.yaml')).toBeNull();
   });
 
   it('rejects a Skill reference to a missing file', () => {

@@ -196,3 +196,383 @@ actions:
         required: true
     body:
       content: "{{input.content}}"
+  - key: oa.directory.search
+    name: 按条件批量查找有效人员、部门和用户组
+    description: 按条件批量查找有效人员、部门和用户组。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
+    method: POST
+    url: "{{base}}/api/actions/directory/search"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:org:read
+    input:
+      queries:
+        type: array
+        required: true
+    body:
+      queries: "{{input.queries}}"
+  - key: oa.template.capabilities
+    name: 读取实际设计器能力及可选模型契约
+    description: 读取实际设计器能力及可选模型契约。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
+    method: GET
+    url: "{{base}}/api/actions/template-design/capabilities"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:template:design
+    input:
+      includeModels:
+        type: string
+        enum:
+          - "true"
+          - "false"
+        default: "false"
+    query:
+      includeModels: "{{input.includeModels}}"
+  - key: oa.template.configure
+    name: 预览并确认模板启停或发起范围变更
+    description: 预览并确认模板启停或发起范围变更。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
+    method: POST
+    url: "{{base}}/api/actions/template-design/configure"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:template:publish
+    input:
+      templateId:
+        type: string
+        required: true
+      expectedLockVersion:
+        type: integer
+        required: true
+      enabled:
+        type: boolean
+      launchPolicy:
+        type: object
+      confirmedChangeDigest:
+        type: string
+    body:
+      templateId: "{{input.templateId}}"
+      expectedLockVersion: "{{input.expectedLockVersion}}"
+      enabled: "{{input.enabled}}"
+      launchPolicy: "{{input.launchPolicy}}"
+      confirmedChangeDigest: "{{input.confirmedChangeDigest}}"
+  - key: oa.template.diff
+    name: 比较草稿修改或历史设计快照
+    description: 比较草稿修改或历史设计快照。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
+    method: POST
+    url: "{{base}}/api/actions/template-design/diff"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:template:design
+    input:
+      templateId:
+        type: string
+        required: true
+      expectedLockVersion:
+        type: integer
+        required: true
+      operations:
+        type: array
+      definition:
+        type: object
+      versionId:
+        type: string
+      restoreMode:
+        type: string
+        enum:
+          - full
+          - form-only
+        default: full
+    body:
+      templateId: "{{input.templateId}}"
+      expectedLockVersion: "{{input.expectedLockVersion}}"
+      operations: "{{input.operations}}"
+      definition: "{{input.definition}}"
+      versionId: "{{input.versionId}}"
+      restoreMode: "{{input.restoreMode}}"
+  - key: oa.template.duplicate
+    name: 以稳定code复制模板设计
+    description: 以稳定code复制模板设计。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
+    method: POST
+    url: "{{base}}/api/actions/template-design/duplicate"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:template:design
+    input:
+      sourceTemplateId:
+        type: string
+        required: true
+      expectedSourceLockVersion:
+        type: integer
+        required: true
+      code:
+        type: string
+        required: true
+      name:
+        type: string
+        required: true
+    body:
+      sourceTemplateId: "{{input.sourceTemplateId}}"
+      expectedSourceLockVersion: "{{input.expectedSourceLockVersion}}"
+      code: "{{input.code}}"
+      name: "{{input.name}}"
+  - key: oa.template.get
+    name: 按权限读取指定模板和配置分区
+    description: 按权限读取指定模板和配置分区。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
+    method: POST
+    url: "{{base}}/api/actions/templates/read"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:template:read
+    input:
+      templateId:
+        type: string
+        required: true
+      view:
+        type: string
+        required: true
+        enum:
+          - draft
+          - published
+          - version
+      versionId:
+        type: string
+      sections:
+        type: array
+        default:
+          - metadata
+    body:
+      templateId: "{{input.templateId}}"
+      view: "{{input.view}}"
+      versionId: "{{input.versionId}}"
+      sections: "{{input.sections}}"
+  - key: oa.template.patch
+    name: 按RFC6902原子修改草稿
+    description: 按RFC6902原子修改草稿。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
+    method: POST
+    url: "{{base}}/api/actions/template-design/patch"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:template:design
+    input:
+      templateId:
+        type: string
+        required: true
+      expectedLockVersion:
+        type: integer
+        required: true
+      operations:
+        type: array
+        required: true
+      allowInvalidDraft:
+        type: boolean
+        default: false
+    body:
+      templateId: "{{input.templateId}}"
+      expectedLockVersion: "{{input.expectedLockVersion}}"
+      operations: "{{input.operations}}"
+      allowInvalidDraft: "{{input.allowInvalidDraft}}"
+  - key: oa.template.publish
+    name: 发布绑定读取版本和内容摘要的草稿
+    description: 发布绑定读取版本和内容摘要的草稿。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
+    method: POST
+    url: "{{base}}/api/actions/template-design/publish"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:template:publish
+    input:
+      templateId:
+        type: string
+        required: true
+      expectedLockVersion:
+        type: integer
+        required: true
+      definitionDigest:
+        type: string
+        required: true
+      confirmedChangeDigest:
+        type: string
+        required: true
+    body:
+      templateId: "{{input.templateId}}"
+      expectedLockVersion: "{{input.expectedLockVersion}}"
+      definitionDigest: "{{input.definitionDigest}}"
+      confirmedChangeDigest: "{{input.confirmedChangeDigest}}"
+  - key: oa.template.restore
+    name: 按确认的历史差异恢复草稿
+    description: 按确认的历史差异恢复草稿。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
+    method: POST
+    url: "{{base}}/api/actions/template-design/restore"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:template:design
+    input:
+      templateId:
+        type: string
+        required: true
+      expectedLockVersion:
+        type: integer
+        required: true
+      versionId:
+        type: string
+        required: true
+      restoreMode:
+        type: string
+        enum:
+          - full
+          - form-only
+        default: full
+      confirmedChangeDigest:
+        type: string
+        required: true
+      allowInvalidDraft:
+        type: boolean
+        default: false
+    body:
+      templateId: "{{input.templateId}}"
+      expectedLockVersion: "{{input.expectedLockVersion}}"
+      versionId: "{{input.versionId}}"
+      restoreMode: "{{input.restoreMode}}"
+      confirmedChangeDigest: "{{input.confirmedChangeDigest}}"
+      allowInvalidDraft: "{{input.allowInvalidDraft}}"
+  - key: oa.template.save-draft
+    name: 保存完整模板草稿
+    description: 保存完整模板草稿。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
+    method: POST
+    url: "{{base}}/api/actions/template-design/save-draft"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:template:design
+    input:
+      templateId:
+        type: string
+      expectedLockVersion:
+        type: integer
+      definition:
+        type: object
+        required: true
+      allowInvalidDraft:
+        type: boolean
+        default: false
+    body:
+      templateId: "{{input.templateId}}"
+      expectedLockVersion: "{{input.expectedLockVersion}}"
+      definition: "{{input.definition}}"
+      allowInvalidDraft: "{{input.allowInvalidDraft}}"
+  - key: oa.template.search
+    name: 搜索本人可发起的模板或管理员可查看的模板摘要
+    description: 搜索本人可发起的模板或管理员可查看的模板摘要。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
+    method: GET
+    url: "{{base}}/api/actions/templates"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:template:read
+    input:
+      mode:
+        type: string
+        enum:
+          - available
+          - admin
+        default: available
+      query:
+        type: string
+      status:
+        type: string
+        enum:
+          - draft
+          - published
+      category:
+        type: string
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    query:
+      mode: "{{input.mode}}"
+      query: "{{input.query}}"
+      status: "{{input.status}}"
+      category: "{{input.category}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
+  - key: oa.template.simulate
+    name: 无副作用模拟草稿样例
+    description: 无副作用模拟草稿样例。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
+    method: POST
+    url: "{{base}}/api/actions/template-design/simulate"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:template:design
+    input:
+      templateId:
+        type: string
+      expectedLockVersion:
+        type: integer
+      definition:
+        type: object
+      scenarios:
+        type: array
+        required: true
+      maxSteps:
+        type: integer
+        default: 100
+    body:
+      templateId: "{{input.templateId}}"
+      expectedLockVersion: "{{input.expectedLockVersion}}"
+      definition: "{{input.definition}}"
+      scenarios: "{{input.scenarios}}"
+      maxSteps: "{{input.maxSteps}}"
+  - key: oa.template.validate
+    name: 校验模板设计并生成发布确认摘要
+    description: 校验模板设计并生成发布确认摘要。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
+    method: POST
+    url: "{{base}}/api/actions/template-design/validate"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:template:design
+    input:
+      templateId:
+        type: string
+      expectedLockVersion:
+        type: integer
+      definition:
+        type: object
+    body:
+      templateId: "{{input.templateId}}"
+      expectedLockVersion: "{{input.expectedLockVersion}}"
+      definition: "{{input.definition}}"
+  - key: oa.template.versions
+    name: 分页读取模板历史版本摘要
+    description: 分页读取模板历史版本摘要。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
+    method: GET
+    url: "{{base}}/api/actions/template-design/versions"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:template:read
+    input:
+      templateId:
+        type: string
+        required: true
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    query:
+      templateId: "{{input.templateId}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
