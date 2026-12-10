@@ -180,6 +180,92 @@ actions:
       metricField: "{{input.metricField}}"
       groupBy: "{{input.groupBy}}"
       limit: "{{input.limit}}"
+  - key: oa.settings.get
+    name: 读取业务配置
+    description: 仅授权管理员，读取白名单系统配置及摘要；data和security仅可读。
+    method: GET
+    url: "{{base}}/api/actions/system/settings"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:settings:read
+  - key: oa.settings.update
+    name: 计划并确认系统配置修改
+    description: 仅授权管理员；先plan获得前后差异及摘要，用户明确确认后使用confirm和原patch及两个摘要，不可修改data/security。
+    method: POST
+    url: "{{base}}/api/actions/system/settings/update"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:settings:write
+    input:
+      mode:
+        type: string
+        required: true
+        enum: [plan, confirm]
+      category:
+        type: string
+        required: true
+        enum: [general, approval, notification, file]
+      patch:
+        type: object
+        required: true
+      expectedDigest:
+        type: string
+      confirmedChangeDigest:
+        type: string
+    body:
+      mode: "{{input.mode}}"
+      category: "{{input.category}}"
+      patch: "{{input.patch}}"
+      expectedDigest: "{{input.expectedDigest}}"
+      confirmedChangeDigest: "{{input.confirmedChangeDigest}}"
+  - key: oa.audit.search
+    name: 查询授权审计事件
+    description: 仅授权管理员，按对象、操作、执行者和UTC时间分页查询元信息；不返回敏感快照。
+    method: POST
+    url: "{{base}}/api/actions/system/audit/search"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:audit:read
+    input:
+      targetType:
+        type: string
+      targetId:
+        type: string
+      actorId:
+        type: string
+      action:
+        type: string
+      from:
+        type: string
+      to:
+        type: string
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    body:
+      targetType: "{{input.targetType}}"
+      targetId: "{{input.targetId}}"
+      actorId: "{{input.actorId}}"
+      action: "{{input.action}}"
+      from: "{{input.from}}"
+      to: "{{input.to}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
+  - key: oa.system.status
+    name: 查询脱敏系统状态
+    description: 仅授权管理员，读取本地数据库可读性、版本、运行时间、对象数和最近同步记录，不测试平台连通性。
+    method: GET
+    url: "{{base}}/api/actions/system/status"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:system:read
   - key: oa.template.list
     name: 查询审批模板列表
     description: 列出当前用户可用的审批模板及表单 JSON Schema，发起审批前应先读取模板与必填字段。

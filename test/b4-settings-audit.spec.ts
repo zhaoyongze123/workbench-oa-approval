@@ -60,6 +60,27 @@ describe('B4: System Settings, SQLite Backup, Audit Logs & System Status', () =>
     expect(updated.general.appName).toBe('意谱企业 OA');
     expect(settings.getAllSettings().general.appName).toBe('意谱企业 OA');
 
+    // Shared field whitelist + range validation; no public mutation of backup timestamp.
+    expect(() => settings.updateCategory(admin.id, 'notification', { reminderCooldownHours: -1 })).toThrow();
+    expect(() => settings.updateCategory(admin.id, 'general', { secret: 'injected' })).toThrow();
+    expect(() => settings.updateCategory(admin.id, 'data', { lastBackupAt: null })).toThrow();
+    expect(() => settings.planCategoryChange(admin.id, 'security', { auditRetentionDays: 7 })).toThrow();
+    const plan = settings.planCategoryChange(admin.id, 'notification', { reminderCooldownHours: 8 });
+    expect(settings.getAllSettings().notification.reminderCooldownHours).toBe(4);
+    expect(plan.changedKeys).toEqual(['reminderCooldownHours']);
+    expect(() => settings.confirmCategoryChange(member.id, 'notification', plan.patch, plan.expectedDigest, plan.changeDigest)).toThrow();
+    expect(() => settings.confirmCategoryChange(admin.id, 'notification', { reminderCooldownHours: 9 }, plan.expectedDigest, plan.changeDigest)).toThrow();
+    settings.updateCategory(admin.id, 'notification', { reminderEnabled: false });
+    expect(() => settings.confirmCategoryChange(admin.id, 'notification', plan.patch, plan.expectedDigest, plan.changeDigest)).toThrow();
+    const fresh = settings.planCategoryChange(admin.id, 'notification', plan.patch);
+    const confirmed = settings.confirmCategoryChange(admin.id, 'notification', fresh.patch, fresh.expectedDigest, fresh.changeDigest);
+    expect(confirmed.settings.notification).toMatchObject({ reminderEnabled: false, reminderCooldownHours: 8 });
+    const meta = settings.searchAuditMetadata({ targetType: 'settings', targetId: 'notification', limit: 1, offset: 0 });
+    expect(meta.total).toBe(2);
+    expect(meta.nextOffset).toBe(1);
+    expect(meta.items[0]).not.toHaveProperty('beforeJson');
+    expect(meta.items[0]).not.toHaveProperty('afterJson');
+
     // SQLite consistent backup
     const backup = await settings.createDatabaseBackup(admin.id);
     expect(backup.filename).toMatch(/^oa-backup-.*\.sqlite$/);

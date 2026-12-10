@@ -212,8 +212,12 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     }
     expect(contract['x-workbench-scopes'].map((s) => s.code).sort()).toEqual([
       'oa:analytics:read',
+      'oa:audit:read',
       'oa:org:read',
       'oa:read',
+      'oa:settings:read',
+      'oa:settings:write',
+      'oa:system:read',
       'oa:template:design',
       'oa:template:publish',
       'oa:template:read',
@@ -527,6 +531,28 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     const stats = await analyticsQuery('1000').send(statsRange).expect(200);
     expect(stats.body.overview.total).toBe(1);
     expect(stats.body.period.cohort).toBe('instance_created_at');
+
+    const systemGet = (wb: string, endpoint: string, id: string, scope: string) => request(server)
+      .get('/api/actions/system/' + endpoint)
+      .set('x-workbench-gateway-actor', signActionToken(wb, id, 'GET', scope));
+    const systemUpdate = (wb: string, scope = 'oa:settings:write') => request(server)
+      .post('/api/actions/system/settings/update')
+      .set('x-workbench-gateway-actor', signActionToken(wb, 'oa.settings.update', 'POST', scope));
+    await systemGet('1001', 'settings', 'oa.settings.get', 'oa:settings:read').expect(403);
+    await systemGet('1000', 'settings', 'oa.settings.get', 'oa:read').expect(403);
+    const config = await systemGet('1000', 'settings', 'oa.settings.get', 'oa:settings:read').expect(200);
+    expect(config.body.settings.general.appName).toBeDefined();
+    await systemUpdate('1000').send({ mode: 'plan', category: 'security', patch: { auditRetentionDays: 7 } }).expect(400);
+    await systemUpdate('1001').send({ mode: 'plan', category: 'general', patch: { appName: 'Agent确认测试' } }).expect(403);
+    const plan = await systemUpdate('1000').send({ mode: 'plan', category: 'general', patch: { appName: 'Agent确认测试' } }).expect(200);
+    const change = { mode: 'confirm', category: 'general', patch: plan.body.patch, expectedDigest: plan.body.expectedDigest, confirmedChangeDigest: plan.body.changeDigest };
+    await systemUpdate('1000').send({ ...change, patch: { appName: '被篡改' } }).expect(409);
+    const confirmed = await systemUpdate('1000').send(change).expect(200);
+    expect(confirmed.body.settings.general.appName).toBe('Agent确认测试');
+    await systemUpdate('1000').send(change).expect(409);
+    const status = await systemGet('1000', 'status', 'oa.system.status', 'oa:system:read').expect(200);
+    expect(status.body.platformConnectivity).toBe('not_checked');
+    expect(status.body).not.toHaveProperty('workbench');
 
     const instanceId = createRes.body.instance.id as string;
     expect('bpmnStateJson' in createRes.body.instance).toBe(false);

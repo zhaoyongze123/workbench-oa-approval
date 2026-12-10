@@ -41,3 +41,10 @@ skills:
     entry: oa-business-analysis/SKILL.md
     actionIds:
       - oa.analytics.query
+  - key: oa-system-administration
+    entry: oa-system-administration/SKILL.md
+    actionIds:
+      - oa.settings.get
+      - oa.settings.update
+      - oa.audit.search
+      - oa.system.status
