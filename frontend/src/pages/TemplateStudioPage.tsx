@@ -416,6 +416,8 @@ function TemplateStudioEditor({
             size="sm"
             className="gap-1.5"
             data-testid="save-draft-btn"
+            title="保存草稿（Ctrl / Cmd + S）"
+            aria-keyshortcuts="Control+S Meta+S"
             disabled={saveMutation.isPending || publishMutation.isPending}
             onClick={() => saveMutation.mutate()}
           >

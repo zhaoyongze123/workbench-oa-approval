@@ -46,7 +46,7 @@ export function CommandPalette({ items, onNavigate }: { items: NavigationItem[];
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
-        <Button ref={triggerRef} type="button" variant="ghost" size="sm" aria-label="快速跳转" title="Ctrl / Cmd + K" className="h-8 gap-1.5 px-2 text-muted-foreground">
+        <Button ref={triggerRef} type="button" variant="ghost" size="sm" aria-label="快速跳转" title="快速跳转（Ctrl / Cmd + K）" aria-keyshortcuts="Control+K Meta+K" className="h-8 gap-1.5 px-2 text-muted-foreground">
           <Search className="h-4 w-4" />
           <kbd className="hidden rounded border px-1 text-[10px] sm:inline">Ctrl / ⌘ K</kbd>
         </Button>

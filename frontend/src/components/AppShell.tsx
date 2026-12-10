@@ -26,6 +26,7 @@ import {
 import { CommandPalette } from '@/components/composite/CommandPalette';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Hint } from '@/components/ui/tooltip';
 import {
   Select,
   SelectContent,
@@ -233,12 +234,11 @@ export function AppShell() {
     end?: boolean;
     badge?: number;
   }) => (
+    <Hint key={item.to} label={collapsed ? item.label : undefined} side="right">
     <NavLink
-      key={item.to}
       to={item.to}
       end={item.end}
       aria-label={item.label}
-      title={collapsed ? item.label : undefined}
       className={({ isActive }) =>
         cn(
           'relative flex items-center rounded-md px-2.5 py-2 text-sm font-medium transition-[color,background-color,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -277,6 +277,7 @@ export function AppShell() {
         </>
       )}
     </NavLink>
+    </Hint>
   );
 
   const handleSwitchDevUser = (userId: string) => {
@@ -344,10 +345,10 @@ export function AppShell() {
         </nav>
 
         <div className="shrink-0 border-t border-sidebar-border p-3 space-y-2.5">
+          <Hint label={collapsed ? '个人中心' : undefined} side="right">
           <NavLink
             to="/me"
             aria-label="个人中心"
-            title={collapsed ? '个人中心' : undefined}
             className={cn(
               'relative flex items-center gap-2.5 rounded-md px-1.5 py-1.5 transition-colors duration-150 ease-[var(--ease-out-expo)] hover:bg-sidebar-accent/60 active:scale-[0.985]',
               collapsed && 'justify-center',
@@ -376,6 +377,7 @@ export function AppShell() {
               </div>
             )}
           </NavLink>
+          </Hint>
 
           {!collapsed && currentUser?.devAuthEnabled && usersQuery.data && (
             <div className="space-y-1">

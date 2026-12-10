@@ -10,6 +10,7 @@ import {
   UserCheck,
   Wrench,
 } from 'lucide-react';
+import { Hint } from '@/components/ui/tooltip';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import type { CanvasNodeData, OaCanvasNodeKind } from './flowgram-adapter';
@@ -123,10 +124,9 @@ export function OaNodeCard() {
             {meta.label}
           </Badge>
           {canDelete && (
-            <button
+            <Hint label="删除节点"><button
               type="button"
               aria-label="删除节点"
-              title="删除节点"
               onClick={(e) => {
                 e.stopPropagation();
                 ctx.operation.deleteNode(node);
@@ -135,7 +135,7 @@ export function OaNodeCard() {
               className="rounded p-0.5 text-muted-foreground opacity-0 transition-[opacity,color,transform] duration-150 ease-[var(--ease-out-expo)] hover:text-destructive active:scale-90 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" />
-            </button>
+            </button></Hint>
           )}
         </div>
       </div>

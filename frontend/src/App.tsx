@@ -30,6 +30,7 @@ import { AccessDeniedState } from '@/components/composite/AccessDeniedState';
 import { buildAbilityFromPacked } from '@/lib/ability';
 import { ApiError, api, isSessionExpired, onSessionExpired } from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { NewApprovalPage } from '@/pages/NewApprovalPage';
 import { NotificationsPage } from '@/pages/NotificationsPage';
@@ -338,10 +339,12 @@ const router = createBrowserRouter(createRoutesFromElements(
 export function App() {
   return (
     <MotionRoot>
+      <TooltipProvider>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
         <Toaster position="top-right" richColors closeButton />
       </QueryClientProvider>
+      </TooltipProvider>
     </MotionRoot>
   );
 }
