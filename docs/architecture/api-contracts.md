@@ -1,5 +1,7 @@
 # API & Workbench Agent Contracts (`workbench-oa-approval`)
 
+Agent 全业务扩展的能力范围、拟议 Action/Scope、共享设计模型、兼容与真实任务验收见 [OA Agent 全业务能力建设标准](../workbench/agent-capability-standard.md)；以下清单描述当前接口，不代表拟议能力已实现。
+
 ## 1. Contract Source of Truth
 - OpenAPI 3.0.3 contract (`oa.approval.v1`) is defined in `src/workbench/contract.ts` (`buildOaOpenApiContract`) and exported via:
   ```bash

@@ -2,6 +2,8 @@
 
 本专项仅消费官方 SDK 的 `Actor`、`ExposeApi`、`publishContract`、`publishSkill`；没有自建 OAuth Server、Token 签发或网关鉴权。官方依据固定为 SDK main `62cbf914011a47603ffffb77f87ea30605fb5ec3`，Node SDK beta.9 的 `INTEGRATION.md`、`CONTRACT.md` 与 `examples/fieldnotes/scripts/note-contract.mjs`。
 
+全业务扩展遵循 [OA Agent 全业务能力建设标准](agent-capability-standard.md)。该标准区分现有接口与拟建设能力，不改变本文当前可调用清单或真实平台待联调结论。
+
 ## 现有 Action 审计
 
 全部业务 Action 只接受 `user_delegated`，用户与 Web 以同一 Workbench ID 映射至本地用户、共用业务服务与对象 ACL。应用身份只能用于 `users.sync` 等明确允许的基础集成能力，不能办理成员审批。
