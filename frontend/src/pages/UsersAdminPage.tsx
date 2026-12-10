@@ -923,7 +923,6 @@ export function UsersAdminPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="reassign">转交指定成员继续处理</SelectItem>
-                  <SelectItem value="cancel">取消该用户全部待办任务</SelectItem>
                 </SelectContent>
               </Select>
             </div>

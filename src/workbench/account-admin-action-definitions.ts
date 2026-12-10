@@ -26,6 +26,7 @@ const user = z.object({
 const state = z.object({ role: z.string(), isActive: z.boolean(), platformActive: z.boolean() });
 const result = z.union([
   z.object({ mode: z.literal('plan'), targetUserId: id, before: state, after: state,
+    organizationImpact: z.object({ directReportCount: count, departmentHeadCount: count, groupMembershipCount: count, fixedTemplateVersionCount: count }),
     pendingTaskCount: count, affectedInstanceCount: count, successorId: z.string().nullable(),
     expectedDigest: digest, changeDigest: digest }),
   z.object({ mode: z.literal('confirm'), user }),

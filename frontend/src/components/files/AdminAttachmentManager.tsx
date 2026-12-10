@@ -275,7 +275,8 @@ export function AdminAttachmentManager() {
                           variant="ghost"
                           size="sm"
                           className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                          title="删除"
+                          disabled={Boolean(item.instanceId)}
+                          title={item.instanceId ? "已关联审批的附件不可删除" : "删除"}
                           aria-label={`删除 ${item.name}`}
                           onClick={() =>
                             setDeleteTarget({ id: item.id, name: item.name })
@@ -344,7 +345,7 @@ export function AdminAttachmentManager() {
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         title={`删除附件「${deleteTarget?.name ?? ''}」？`}
-        description="删除后文件将从磁盘与数据库中永久移除，关联审批单中将无法再下载该附件。"
+        description="仅未关联审批的孤立附件可删除。删除后文件将从磁盘与数据库中永久移除。"
         confirmLabel="确认删除"
         cancelLabel="取消"
         variant="destructive"

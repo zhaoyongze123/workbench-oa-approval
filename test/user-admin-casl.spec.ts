@@ -234,6 +234,9 @@ describe('B1: User Management, User Groups, Bootstrap Protection & CASL', () => 
       ).toBe(true);
 
       expect(detailAfterDisable.instance.lockVersion).toBe(original.instance.lockVersion + 1);
+      expect(approvals.listNotificationsPaged(backupApprover.id, { category: 'task' }).notifications
+        .filter(n => n.instanceId === created.instance.id && n.type === 'task_transferred')).toHaveLength(1);
+      expect(detailAfterDisable.auditLogs.some(log => log.action === 'task_transferred' && log.actorId === bootAdmin.id)).toBe(true);
       // Re-enable superAdmin
       userAdmin.updateUserStatus(bootAdmin.id, superAdmin.id, true);
 

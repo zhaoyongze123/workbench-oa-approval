@@ -5,18 +5,22 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
 import {
   approvalInstances,
   approvalTasks,
+  auditLogs,
   departments,
   permissionAuditLogs,
   userGroupMembers,
   userGroups,
   users,
 } from '../db/schema.js';
+import { deliverNotification } from '../approval/notification-delivery.js';
+import { SettingsService } from '../settings/settings.service.js';
 import type { OrganizationChange } from './organization-change.schemas.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
 
@@ -37,7 +41,7 @@ type AccountChange = { kind: 'role'; role: 'admin' | 'member' } | { kind: 'statu
 
 @Injectable()
 export class UserAdminService {
-  constructor(@Inject(DB_CONTEXT) private readonly dbCtx: DatabaseContext) {}
+  constructor(@Inject(DB_CONTEXT) private readonly dbCtx: DatabaseContext, @Optional() private readonly settings?: SettingsService) {}
 
   listUsers(query: ListUsersQuery) {
     const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
@@ -263,6 +267,34 @@ export class UserAdminService {
     };
   }
 
+  private accountOrganizationImpact(userId: string) {
+    const directReports = this.dbCtx.db.select({ id: users.id, updatedAt: users.updatedAt }).from(users)
+      .where(and(eq(users.managerId, userId), eq(users.isActive, 1), eq(users.platformActive, 1))).orderBy(asc(users.id)).all();
+    const headedDepartments = this.dbCtx.db.select({ id: departments.id, updatedAt: departments.updatedAt }).from(departments)
+      .where(eq(departments.headUserId, userId)).orderBy(asc(departments.id)).all();
+    const groups = this.dbCtx.db.select({ id: userGroupMembers.groupId }).from(userGroupMembers)
+      .where(eq(userGroupMembers.userId, userId)).orderBy(asc(userGroupMembers.groupId)).all().map(group => ({
+        id: group.id, references: this.groupReferenceCount(group.id),
+        remainingActive: this.dbCtx.sqlite.prepare(`SELECT count(*) AS count FROM user_group_members m JOIN users u ON u.id=m.user_id WHERE m.group_id=? AND m.user_id<>? AND u.is_active=1 AND u.platform_active=1`).get(group.id, userId) as { count: number },
+      }));
+    const fixedTemplateReferences = this.dbCtx.sqlite.prepare(`
+      SELECT DISTINCT v.id FROM approval_template_versions v JOIN approval_templates t ON t.id=v.template_id
+      WHERE ((t.status='published' AND v.version_no=t.latest_version_no) OR EXISTS
+        (SELECT 1 FROM approval_instances i WHERE i.template_version_id=v.id AND i.status='pending'))
+      AND (NOT json_valid(v.flow_rules_json) OR EXISTS (
+        SELECT 1 FROM json_tree(CASE WHEN json_valid(v.flow_rules_json) THEN v.flow_rules_json ELSE '{}' END) j
+        WHERE j.key IN ('assigneeIds','fallbackUserIds') AND j.type='array'
+        AND EXISTS (SELECT 1 FROM json_each(j.value) f WHERE f.value=?)
+      )) ORDER BY v.id
+    `).all(userId);
+    return { directReports, headedDepartments, groups, fixedTemplateReferences };
+  }
+
+  private assertDisableOrganizationSafe(impact: ReturnType<UserAdminService['accountOrganizationImpact']>) {
+    if (impact.directReports.length || impact.headedDepartments.length) throw new ConflictException('请先调整活跃成员的直属主管和部门负责人');
+    if (impact.groups.some(group => group.references > 0 && group.remainingActive.count === 0)) throw new ConflictException('停用会使被引用的用户组没有活跃成员，请先补充承接成员');
+  }
+
   // The plan includes actual task IDs and instance versions in the digest, not the public response.
   planAccountChange(actorId: string, targetUserId: string, change: AccountChange) {
     const target = this.dbCtx.db.select().from(users).where(eq(users.id, targetUserId)).get();
@@ -284,6 +316,9 @@ export class UserAdminService {
       .orderBy(asc(approvalTasks.id)).limit(101).all();
     if (pending.length > 100) throw new BadRequestException('待办超过100条，请先在工作台分批处置');
     const disabling = change.kind === 'status' && !change.isActive;
+    const impact = this.accountOrganizationImpact(targetUserId);
+    if (disabling && target.isActive === 1) this.assertDisableOrganizationSafe(impact);
+    const organizationImpact = { directReportCount: impact.directReports.length, departmentHeadCount: impact.headedDepartments.length, groupMembershipCount: impact.groups.length, fixedTemplateVersionCount: impact.fixedTemplateReferences.length };
     let successor: { id: string; updatedAt: string } | null = null;
     if (disabling && pending.length > 0) {
       if (!change.reassignToUserId || change.reassignToUserId === targetUserId) {
@@ -298,10 +333,10 @@ export class UserAdminService {
     }
     const before = { role: target.role, isActive: target.isActive === 1, platformActive: target.platformActive === 1 };
     const after = { ...before, ...(change.kind === 'role' ? { role: change.role } : { isActive: change.isActive }) };
-    const expectedDigest = createHash('sha256').update(JSON.stringify([target.id, target.updatedAt, before, activeAdmins, pending, successor])).digest('hex');
+    const expectedDigest = createHash('sha256').update(JSON.stringify([target.id, target.updatedAt, before, activeAdmins, pending, successor, impact])).digest('hex');
     const normalized = change.kind === 'role' ? { kind: change.kind, role: change.role } : { kind: change.kind, isActive: change.isActive, reassignToUserId: change.reassignToUserId ?? null };
     const changeDigest = createHash('sha256').update(JSON.stringify([actorId, targetUserId, expectedDigest, normalized])).digest('hex');
-    return { targetUserId, before, after, pendingTaskCount: pending.length, affectedInstanceCount: new Set(pending.map(t => t.instanceId)).size, successorId: successor?.id ?? null, expectedDigest, changeDigest };
+    return { targetUserId, before, after, organizationImpact, pendingTaskCount: pending.length, affectedInstanceCount: new Set(pending.map(t => t.instanceId)).size, successorId: successor?.id ?? null, expectedDigest, changeDigest };
   }
 
   confirmAccountChange(actorId: string, targetUserId: string, change: AccountChange, expectedDigest: string, confirmedChangeDigest: string) {
@@ -431,6 +466,8 @@ export class UserAdminService {
       const now = new Date().toISOString();
       let handledPendingCount = 0;
 
+      const impact = this.accountOrganizationImpact(targetUserId);
+      if (!isActive && target.isActive === 1) this.assertDisableOrganizationSafe(impact);
       if (!isActive) {
         const pendingTasks = this.dbCtx.db
           .select()
@@ -488,10 +525,11 @@ export class UserAdminService {
                 .where(eq(approvalTasks.id, task.id))
                 .run();
 
+              const newTaskId = randomUUID();
               this.dbCtx.db
                 .insert(approvalTasks)
                 .values({
-                  id: randomUUID(),
+                  id: newTaskId,
                   instanceId: task.instanceId,
                   stageId: task.stageId,
                   assigneeId: successor.id,
@@ -504,6 +542,18 @@ export class UserAdminService {
                   createdAt: now,
                 })
                 .run();
+              const delivered = deliverNotification(this.dbCtx, this.settings?.getAllSettings().notification.inAppEnabled !== false, {
+                id: randomUUID(), userId: successor.id, instanceId: task.instanceId,
+                type: 'task_transferred', title: '账号停用后的待办承接',
+                content: '原处理人已停用，该审批任务由您继续处理',
+                isRead: 0, createdAt: now, dedupeKey: 'disable-reassign:' + task.id,
+              });
+              this.dbCtx.db.insert(auditLogs).values({
+                id: randomUUID(), instanceId: task.instanceId, actorId,
+                channel: 'web', action: 'task_transferred',
+                payloadJson: JSON.stringify({ fromTaskId: task.id, newTaskId, targetUserId: successor.id,
+                  reason: 'account_disabled', notificationDelivered: delivered }), createdAt: now,
+              }).run();
             }
           } else {
             throw new BadRequestException('不能直接取消运行中待办，否则可能使审批流程停滞；请转交有效承接人');
@@ -531,6 +581,8 @@ export class UserAdminService {
           isActive,
           pendingTaskPolicy: policy?.pendingTaskPolicy ?? null,
           handledPendingCount,
+          successorId: policy?.reassignToUserId ?? null,
+          organizationImpact: { directReportCount: impact.directReports.length, departmentHeadCount: impact.headedDepartments.length, groupMembershipCount: impact.groups.length, fixedTemplateVersionCount: impact.fixedTemplateReferences.length },
         },
       );
     });
@@ -903,6 +955,7 @@ export class UserAdminService {
     targetUserId: string,
     input: { managerId?: string | null; departmentId?: string | null },
   ) {
+    return this.dbCtx.sqlite.transaction(() => {
     const existing = this.dbCtx.db
       .select()
       .from(users)
@@ -997,6 +1050,7 @@ export class UserAdminService {
     })();
 
     return this.getUserDetail(targetUserId);
+    }).immediate();
   }
 
   listDepartments() {
@@ -1038,6 +1092,7 @@ export class UserAdminService {
     actorId: string,
     input: { name: string; parentId?: string | null; headUserId?: string | null },
   ) {
+    return this.dbCtx.sqlite.transaction(() => {
     const trimmedName = input.name.trim();
     if (!trimmedName) {
       throw new BadRequestException('部门名称不能为空');
@@ -1100,6 +1155,7 @@ export class UserAdminService {
     })();
 
     return this.listDepartments().find((d) => d.id === id)!;
+    }).immediate();
   }
 
   updateDepartment(
@@ -1107,6 +1163,7 @@ export class UserAdminService {
     deptId: string,
     input: { name?: string; parentId?: string | null; headUserId?: string | null },
   ) {
+    return this.dbCtx.sqlite.transaction(() => {
     const existing = this.dbCtx.db
       .select()
       .from(departments)
@@ -1215,9 +1272,11 @@ export class UserAdminService {
     })();
 
     return this.listDepartments().find((d) => d.id === deptId)!;
+    }).immediate();
   }
 
   deleteDepartment(actorId: string, deptId: string) {
+    return this.dbCtx.sqlite.transaction(() => {
     const existing = this.dbCtx.db
       .select()
       .from(departments)
@@ -1261,6 +1320,7 @@ export class UserAdminService {
     })();
 
     return { ok: true };
+    }).immediate();
   }
 
   seedDefaultDepartments() {

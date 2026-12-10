@@ -23,7 +23,6 @@ import {
   approvalWorkflowCheckpoints,
   auditLogs,
   notifications,
-  userPreferences,
   users,
 } from '../db/schema.js';
 import { BpmnWorkflowAdapter } from '../workflow/bpmn-workflow.adapter.js';
@@ -32,6 +31,7 @@ import { ApprovalAccessPolicy } from './approval.policy.js';
 import { ApproverResolver } from './approver-resolver.js';
 import { toInstanceDetailDto, toInstanceSummaryDto } from './dto.js';
 import { FieldPermissionService } from './field-permission.service.js';
+import { deliverNotification, personalNotificationEnabled } from './notification-delivery.js';
 import { historicalHiddenFields, historicalFieldVisibleSql } from './historical-field-policy.js';
 import {
   DB_CONTEXT,
@@ -3194,44 +3194,11 @@ export class ApprovalService {
   }
 
   private insertNotification(values: typeof notifications.$inferInsert): void {
-    const category = this.notificationPreferenceCategory(values.type);
-    if (category && !this.isPersonalNotificationEnabled(values.userId, category)) {
-      return;
-    }
-    if (
-      values.type !== 'cc' &&
-      this.settings?.getAllSettings().notification.inAppEnabled === false
-    ) {
-      return;
-    }
-    this.dbCtx.db.insert(notifications).values(values).run();
+    deliverNotification(this.dbCtx, this.settings?.getAllSettings().notification.inAppEnabled !== false, values);
   }
 
-  private notificationPreferenceCategory(
-    type: string,
-  ): 'task' | 'result' | 'cc' | 'reminder' | null {
-    if (type === 'cc') return 'cc';
-    if (type === 'reminder' || type === 'task_overdue_reminder') return 'reminder';
-    if (type === 'instance_approved' || type === 'instance_rejected' || type === 'instance_withdrawn') return 'result';
-    return 'task';
-  }
-
-  private isPersonalNotificationEnabled(
-    userId: string,
-    category: 'task' | 'result' | 'cc' | 'reminder',
-  ): boolean {
-    const row = this.dbCtx.db
-      .select({ value: userPreferences.notificationPreferencesJson })
-      .from(userPreferences)
-      .where(eq(userPreferences.userId, userId))
-      .get();
-    if (!row) return true;
-    try {
-      const value = JSON.parse(row.value) as Partial<Record<typeof category, boolean>>;
-      return value[category] !== false;
-    } catch {
-      return true;
-    }
+  private isPersonalNotificationEnabled(userId: string, category: 'task' | 'result' | 'cc' | 'reminder') {
+    return personalNotificationEnabled(this.dbCtx, userId, category);
   }
 
   markAllNotificationsRead(userId: string) {
