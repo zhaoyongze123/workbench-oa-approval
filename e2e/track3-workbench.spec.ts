@@ -58,9 +58,10 @@ test.describe('Track-3: Employee Workbench & Collaboration E2E', () => {
       },
     });
     expect(tplRes.ok()).toBeTruthy();
-    const tpl = (await tplRes.json()) as { id: string };
+    const tpl = (await tplRes.json()) as { id: string; lockVersion: number };
     await page.request.post(`/api/templates/${tpl.id}/publish`, {
       headers: { 'x-dev-user-id': 'u_admin' },
+      data: { expectedLockVersion: tpl.lockVersion },
     });
     await page.request.post('/api/approvals', {
       headers: { 'x-dev-user-id': 'u_req' },

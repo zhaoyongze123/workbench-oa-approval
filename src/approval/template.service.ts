@@ -47,6 +47,8 @@ type StageRule = CompiledStageRule;
 export type FlowRulesMap = Record<string, StageRule>;
 
 export interface SaveDraftTemplateInput {
+  templateId?: string;
+  expectedLockVersion?: number;
   code: string;
   name: string;
   description?: string;
@@ -113,17 +115,46 @@ export class TemplateService {
 
   saveDraft(actorRole: string, input: SaveDraftTemplateInput) {
     this.policy.assertCanManageTemplate(actorRole);
+    const hasTemplateId = input.templateId !== undefined;
+    const hasExpectedLockVersion = input.expectedLockVersion !== undefined;
+    if (hasTemplateId !== hasExpectedLockVersion) {
+      throw new BadRequestException(
+        '更新草稿时必须同时提供模板 ID 与读取版本',
+      );
+    }
+    if (
+      hasTemplateId &&
+      (!input.templateId?.trim() ||
+        !Number.isInteger(input.expectedLockVersion) ||
+        input.expectedLockVersion! < 0)
+    ) {
+      throw new BadRequestException('模板 ID 与读取版本格式无效');
+    }
     this.validateFormSchema(input.formSchema);
     const parsedFlow = isFlowDefinitionV2(input.flowDefinition)
       ? FlowDefinitionV2Schema.parse(input.flowDefinition)
       : FlowDefinitionSchema.parse(input.flowDefinition);
 
     const now = new Date().toISOString();
-    const existing = this.dbCtx.db
-      .select()
-      .from(approvalTemplates)
-      .where(eq(approvalTemplates.code, input.code))
-      .get();
+    const existing = hasTemplateId
+      ? this.dbCtx.db
+          .select()
+          .from(approvalTemplates)
+          .where(eq(approvalTemplates.id, input.templateId!))
+          .get()
+      : undefined;
+
+    if (hasTemplateId && !existing) {
+      throw new NotFoundException('审批模板不存在');
+    }
+    if (existing && existing.code !== input.code) {
+      throw new ConflictException('模板标识已变化，请刷新模板后重试');
+    }
+    if (existing && existing.lockVersion !== input.expectedLockVersion) {
+      throw new ConflictException(
+        '模板已被其他人更新（版本冲突），请刷新后重试',
+      );
+    }
 
     const draftFormSchema = JSON.stringify(input.formSchema);
     const draftUiSchema = JSON.stringify(input.uiSchema ?? {});
@@ -135,7 +166,8 @@ export class TemplateService {
     });
 
     if (existing) {
-      this.dbCtx.db
+      // 读取快照仅用于构造草稿；真正写入以 id + 读取版本 CAS，避免并发覆盖。
+      const result = this.dbCtx.db
         .update(approvalTemplates)
         .set({
           // 已发布模板保留原展示名称与描述，直到 publishTemplate 才正式生效（草稿隔离）
@@ -152,30 +184,63 @@ export class TemplateService {
           lockVersion: existing.lockVersion + 1,
           updatedAt: now,
         })
-        .where(eq(approvalTemplates.id, existing.id))
+        .where(
+          and(
+            eq(approvalTemplates.id, existing.id),
+            eq(approvalTemplates.lockVersion, input.expectedLockVersion!),
+          ),
+        )
         .run();
+      if (result.changes !== 1) {
+        throw new ConflictException(
+          '模板已被其他人更新（版本冲突），请刷新后重试',
+        );
+      }
       return this.getTemplateById(existing.id);
     }
 
+    // 旧客户端不带 ID/版本仍可创建新模板，但不能借 code 命中并覆盖已有模板。
+    const codeCollision = this.dbCtx.db
+      .select({ id: approvalTemplates.id })
+      .from(approvalTemplates)
+      .where(eq(approvalTemplates.code, input.code))
+      .get();
+    if (codeCollision) {
+      throw new ConflictException('模板标识已存在，请刷新模板后重试');
+    }
+
     const id = randomUUID();
-    this.dbCtx.db
-      .insert(approvalTemplates)
-      .values({
-        id,
-        code: input.code,
-        name: input.name,
-        description: input.description ?? '',
-        category: input.category ?? '通用',
-        enabled: 1,
-        status: 'draft',
-        draftFormSchemaJson: draftFormSchema,
-        draftUiSchemaJson: draftUiSchema,
-        draftFlowConfigJson: draftFlowConfig,
-        latestVersionNo: 0,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
+    try {
+      this.dbCtx.db
+        .insert(approvalTemplates)
+        .values({
+          id,
+          code: input.code,
+          name: input.name,
+          description: input.description ?? '',
+          category: input.category ?? '通用',
+          enabled: 1,
+          status: 'draft',
+          draftFormSchemaJson: draftFormSchema,
+          draftUiSchemaJson: draftUiSchema,
+          draftFlowConfigJson: draftFlowConfig,
+          latestVersionNo: 0,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    } catch (error) {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        typeof error.code === 'string' &&
+        error.code === 'SQLITE_CONSTRAINT_UNIQUE'
+      ) {
+        throw new ConflictException('模板标识已存在，请刷新模板后重试');
+      }
+      throw error;
+    }
 
     return this.getTemplateById(id);
   }
@@ -338,11 +403,20 @@ export class TemplateService {
         })
         .run();
 
-      return this.dbCtx.db
+      const publishedVersion = this.dbCtx.db
         .select()
         .from(approvalTemplateVersions)
         .where(eq(approvalTemplateVersions.id, versionId))
         .get()!;
+      const publishedTemplate = this.dbCtx.db
+        .select({ lockVersion: approvalTemplates.lockVersion })
+        .from(approvalTemplates)
+        .where(eq(approvalTemplates.id, latest.id))
+        .get()!;
+      return {
+        ...publishedVersion,
+        templateLockVersion: publishedTemplate.lockVersion,
+      };
     });
 
     return runTx();
@@ -571,9 +645,18 @@ export class TemplateService {
     actorRole: string,
     templateId: string,
     versionId: string,
+    expectedLockVersion: number,
   ) {
     this.policy.assertCanManageTemplate(actorRole);
+    if (!Number.isInteger(expectedLockVersion) || expectedLockVersion < 0) {
+      throw new BadRequestException('模板 ID 与读取版本格式无效');
+    }
     const tpl = this.getTemplateById(templateId);
+    if (tpl.lockVersion !== expectedLockVersion) {
+      throw new ConflictException(
+        '模板已被其他人更新（版本冲突），请刷新后重试',
+      );
+    }
     const version = this.dbCtx.db
       .select()
       .from(approvalTemplateVersions)
@@ -587,7 +670,7 @@ export class TemplateService {
     if (!version) {
       throw new NotFoundException('目标历史版本不存在');
     }
-    this.dbCtx.db
+    const result = this.dbCtx.db
       .update(approvalTemplates)
       .set({
         draftFormSchemaJson: version.formSchemaJson,
@@ -595,8 +678,18 @@ export class TemplateService {
         lockVersion: tpl.lockVersion + 1,
         updatedAt: new Date().toISOString(),
       })
-      .where(eq(approvalTemplates.id, templateId))
+      .where(
+        and(
+          eq(approvalTemplates.id, templateId),
+          eq(approvalTemplates.lockVersion, expectedLockVersion),
+        ),
+      )
       .run();
+    if (result.changes !== 1) {
+      throw new ConflictException(
+        '模板已被其他人更新（版本冲突），请刷新后重试',
+      );
+    }
     return this.getTemplateById(templateId);
   }
 }
