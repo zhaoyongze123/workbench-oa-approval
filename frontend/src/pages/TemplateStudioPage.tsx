@@ -1,3 +1,4 @@
+import { useDirtyNavigation } from '@/lib/view-state';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -176,6 +177,7 @@ function TemplateStudioEditor({
     [name, category, description, formSchema, uiSchema, flowConfig],
   );
   const isDirty = currentSnapshot !== savedSnapshot;
+  useDirtyNavigation(isDirty);
   const [validationIssues, setValidationIssues] = useState<Array<{
     scope: 'form' | 'flow';
     message: string;
@@ -350,7 +352,7 @@ function TemplateStudioEditor({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      if (!e.defaultPrevented && !e.isComposing && !e.repeat && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (!saveMutation.isPending && !publishMutation.isPending) {
           saveMutation.mutate();

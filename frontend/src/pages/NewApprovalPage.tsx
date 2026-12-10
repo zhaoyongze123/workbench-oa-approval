@@ -211,7 +211,7 @@ export function NewApprovalPage() {
     [activeTemplate],
   );
 
-  const draftKey = activeTemplate
+  const draftKey = activeTemplate && currentUserId !== 'anonymous'
     ? `oa_draft_${currentUserId}_${activeTemplate.id}`
     : null;
 
@@ -238,24 +238,6 @@ export function NewApprovalPage() {
       return null;
     }
   }, [draftKey, relaunchFromId, dismissedDraftKeys, formData]);
-
-  useEffect(() => {
-    if (!draftKey || !hasFormContent(formData)) return;
-    const timer = setTimeout(() => {
-      try {
-        window.localStorage.setItem(
-          draftKey,
-          JSON.stringify({
-            savedAt: new Date().toISOString(),
-            formData,
-          }),
-        );
-      } catch {
-        // ignore storage quota errors
-      }
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [draftKey, formData]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -306,7 +288,7 @@ export function NewApprovalPage() {
   };
 
   const handleSelectTemplate = (tpl: PublishedTemplate) => {
-    if (tpl.id === activeTemplate?.id) return;
+    if (tpl.id === activeTemplate?.id || createMutation.isPending) return;
     if (hasFormContent(effectiveFormData)) {
       setPendingSwitch(tpl);
       return;
@@ -549,6 +531,7 @@ export function NewApprovalPage() {
                       uiSchema={visibleUiSchema}
                       formData={effectiveFormData}
                       validator={validator}
+                      disabled={createMutation.isPending}
                       widgets={OA_RJSF_WIDGETS}
                       fields={OA_RJSF_FIELDS}
                       templates={OA_RJSF_TEMPLATES}
@@ -560,16 +543,20 @@ export function NewApprovalPage() {
                         );
                         setHasUserEdited(true);
                         setFormData(nextData);
+                        if (draftKey) {
+                          try {
+                            if (hasFormContent(nextData)) window.localStorage.setItem(draftKey, JSON.stringify({ savedAt: new Date().toISOString(), formData: nextData }));
+                            else window.localStorage.removeItem(draftKey);
+                          } catch { /* storage unavailable: retain current in-memory form */ }
+                        }
                         if (submitError) {
                           setIdempotencyKey(crypto.randomUUID());
                           setSubmitError(null);
                         }
                       }}
-                      onSubmit={({ formData: submitted }) =>
-                        createMutation.mutate(
-                          (submitted ?? {}) as Record<string, unknown>,
-                        )
-                      }
+                      onSubmit={({ formData: submitted }) => {
+                        if (!createMutation.isPending) createMutation.mutate((submitted ?? {}) as Record<string, unknown>);
+                      }}
                     >
                       {flowEntries
                         .filter(([, r]) => r.assigneeType === 'self_select')
@@ -603,6 +590,7 @@ export function NewApprovalPage() {
                           type="submit"
                           data-testid="submit-approval-btn"
                           disabled={createMutation.isPending}
+                          aria-busy={createMutation.isPending}
                         >
                           {createMutation.isPending ? '提交中…' : '提交审批'}
                         </Button>
@@ -738,7 +726,7 @@ export function NewApprovalPage() {
         open={Boolean(pendingSwitch)}
         onOpenChange={(open) => !open && setPendingSwitch(null)}
         title="切换审批模板"
-        description="当前表单已填写内容，切换模板将清空已填数据，确认继续吗？"
+        description="当前表单已填写内容，切换模板后将显示另一份表单。已保存的草稿可在返回此模板时恢复。"
         confirmLabel="确认切换"
         onConfirm={() => {
           if (pendingSwitch) applyTemplateSwitch(pendingSwitch);

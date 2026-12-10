@@ -1,3 +1,4 @@
+import { useSessionViewState } from '@/lib/view-state';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search, ShieldCheck, SlidersHorizontal } from 'lucide-react';
@@ -35,11 +36,11 @@ import { cn } from '@/lib/utils';
 
 export function PermissionsAdminPage() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<'templates' | 'audit'>('templates');
-  const [auditSearch, setAuditSearch] = useState('');
-  const [auditType, setAuditType] = useState('all');
-  const [auditPage, setAuditPage] = useState(1);
-  const [auditPageSize, setAuditPageSize] = useState(20);
+  const [tab, setTab] = useSessionViewState<'templates' | 'audit'>('permissionsadmin:tab', 'templates');
+  const [auditSearch, setAuditSearch] = useSessionViewState('permissionsadmin:auditSearch', '');
+  const [auditType, setAuditType] = useSessionViewState('permissionsadmin:auditType', 'all');
+  const [auditPage, setAuditPage] = useSessionViewState('permissionsadmin:auditPage', 1);
+  const [auditPageSize, setAuditPageSize] = useSessionViewState('permissionsadmin:auditPageSize', 20);
 
   const [editingTpl, setEditingTpl] = useState<AdminTemplate | null>(null);
   const [policyMode, setPolicyMode] = useState<'all' | 'restricted'>('all');

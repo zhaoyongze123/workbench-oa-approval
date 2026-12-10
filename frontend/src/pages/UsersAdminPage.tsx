@@ -1,3 +1,4 @@
+import { useSessionViewState } from '@/lib/view-state';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -54,12 +55,12 @@ import { formatStageTitle } from '@/lib/stage-formatter';
 
 export function UsersAdminPage() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<'users' | 'groups' | 'departments'>('users');
-  const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'member'>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [tab, setTab] = useSessionViewState<'users' | 'groups' | 'departments'>('usersadmin:tab', 'users');
+  const [search, setSearch] = useSessionViewState('usersadmin:search', '');
+  const [roleFilter, setRoleFilter] = useSessionViewState<'all' | 'admin' | 'member'>('usersadmin:roleFilter', 'all');
+  const [statusFilter, setStatusFilter] = useSessionViewState<'all' | 'active' | 'disabled'>('usersadmin:statusFilter', 'all');
+  const [page, setPage] = useSessionViewState('usersadmin:page', 1);
+  const [pageSize, setPageSize] = useSessionViewState('usersadmin:pageSize', 10);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [detailUserId, setDetailUserId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);

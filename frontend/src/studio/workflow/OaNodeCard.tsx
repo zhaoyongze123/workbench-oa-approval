@@ -59,6 +59,7 @@ export function OaNodeCard() {
   const isSelected = selectedId === node.id;
   const configIssue = hasNodeConfigIssue(kind, data);
 
+  const canSelect = kind !== 'start' && kind !== 'end';
   const canDelete =
     kind !== 'start' &&
     kind !== 'end' &&
@@ -85,12 +86,12 @@ export function OaNodeCard() {
       data-testid={`fg-node-${node.id}`}
       onClick={(e) => {
         e.stopPropagation();
-        if (kind !== 'start' && kind !== 'end') {
+        if (canSelect) {
           onSelect(node);
         }
       }}
       className={cn(
-        'group w-60 cursor-pointer rounded-lg border bg-card p-3 text-left shadow-xs transition-[border-color,box-shadow,transform] duration-150 ease-[var(--ease-out-expo)] hover:-translate-y-0.5 hover:shadow-sm',
+        'group w-60 cursor-pointer rounded-lg border bg-card p-3 text-left shadow-xs transition-[border-color,box-shadow,transform,translate] duration-150 ease-[var(--ease-out-expo)] motion-safe:hover:-translate-y-0.5 hover:shadow-sm',
         isSelected
           ? 'border-primary ring-2 ring-primary/15'
           : 'border-border hover:border-primary/40',
@@ -99,9 +100,13 @@ export function OaNodeCard() {
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <Icon className="h-3.5 w-3.5 shrink-0 text-primary" />
-          <span className="truncate text-xs font-semibold text-foreground">
-            {data.title || meta.label}
-          </span>
+          {canSelect ? (
+            <button type="button" aria-label={`配置 ${data.title || meta.label}`} aria-pressed={isSelected} className="cursor-pointer truncate rounded-sm text-left text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={(event) => { event.stopPropagation(); onSelect(node); }}>
+              {data.title || meta.label}
+            </button>
+          ) : (
+            <span className="truncate text-xs font-semibold text-foreground">{data.title || meta.label}</span>
+          )}
         </div>
         <div className="flex items-center gap-1">
           {configIssue && (
@@ -121,12 +126,13 @@ export function OaNodeCard() {
             <button
               type="button"
               aria-label="删除节点"
+              title="删除节点"
               onClick={(e) => {
                 e.stopPropagation();
                 ctx.operation.deleteNode(node);
                 onChanged();
               }}
-              className="rounded p-0.5 text-muted-foreground opacity-0 transition-[opacity,color,transform] duration-150 ease-[var(--ease-out-expo)] hover:text-destructive active:scale-90 group-hover:opacity-100 cursor-pointer"
+              className="rounded p-0.5 text-muted-foreground opacity-0 transition-[opacity,color,transform] duration-150 ease-[var(--ease-out-expo)] hover:text-destructive active:scale-90 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>

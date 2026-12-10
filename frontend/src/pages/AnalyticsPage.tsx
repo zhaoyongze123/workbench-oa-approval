@@ -1,3 +1,4 @@
+import { useSessionViewState } from '@/lib/view-state';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { BarChart3, Download, TrendingUp } from 'lucide-react';
@@ -42,11 +43,11 @@ import { api } from '@/lib/api';
 import { buildStageTitleMap, formatStageTitle } from '@/lib/stage-formatter';
 
 export function AnalyticsPage() {
-  const [granularity, setGranularity] = useState<'day' | 'week' | 'month'>('day');
-  const [templateId, setTemplateId] = useState('all');
-  const [rangePreset, setRangePreset] = useState<'all' | '7d' | '30d' | 'custom'>('all');
-  const [customFrom, setCustomFrom] = useState('');
-  const [customTo, setCustomTo] = useState('');
+  const [granularity, setGranularity] = useSessionViewState<'day' | 'week' | 'month'>('analytics:granularity', 'day');
+  const [templateId, setTemplateId] = useSessionViewState('analytics:templateId', 'all');
+  const [rangePreset, setRangePreset] = useSessionViewState<'all' | '7d' | '30d' | 'custom'>('analytics:rangePreset', 'all');
+  const [customFrom, setCustomFrom] = useSessionViewState('analytics:customFrom', '');
+  const [customTo, setCustomTo] = useSessionViewState('analytics:customTo', '');
   const [exporting, setExporting] = useState(false);
 
   const { fromIso, toIso } = useMemo(() => {

@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ViewStateContext, DirtyNavigationContext } from '@/lib/view-state';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
@@ -15,7 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
-import { NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import {
   CountTick,
   PageTransition,
@@ -50,6 +52,10 @@ const ROUTE_TITLES: Record<string, string> = {
 
 export function AppShell() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const [viewState] = useState(() => new Map<string, unknown>());
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
   const navigationType = useNavigationType();
   const contentRef = useRef<HTMLElement>(null);
   const scrollPositions = useRef(new Map<string, number>());
@@ -92,8 +98,10 @@ export function AppShell() {
   useLayoutEffect(() => {
     if (isWorkspaceRoute || !contentRef.current) return;
     const element = contentRef.current;
-    element.scrollTop = navigationType === 'POP' ? scrollPositions.current.get(location.key) ?? 0 : 0;
+    const target = navigationType === 'POP' ? scrollPositions.current.get(location.key) ?? 0 : 0;
+    let restoring = target > 0;
     const remember = () => {
+      if (restoring) return;
       const positions = scrollPositions.current;
       positions.set(location.key, element.scrollTop);
       if (positions.size > 40) {
@@ -101,8 +109,37 @@ export function AppShell() {
         if (oldest !== undefined) positions.delete(oldest);
       }
     };
+    const restore = () => {
+      if (!restoring) return;
+      element.scrollTop = target;
+      if (Math.abs(element.scrollTop - target) <= 1) {
+        restoring = false;
+        remember();
+      }
+    };
+    const stopRestoring = () => {
+      if (restoring) {
+        restoring = false;
+        remember();
+      }
+    };
+    element.scrollTop = target;
+    restore();
+    const observer = new ResizeObserver(restore);
+    if (restoring && element.firstElementChild) observer.observe(element.firstElementChild);
     element.addEventListener('scroll', remember, { passive: true });
-    return () => element.removeEventListener('scroll', remember);
+    element.addEventListener('wheel', stopRestoring, { passive: true });
+    element.addEventListener('touchstart', stopRestoring, { passive: true });
+    element.addEventListener('pointerdown', stopRestoring);
+    element.addEventListener('keydown', stopRestoring);
+    return () => {
+      observer.disconnect();
+      element.removeEventListener('scroll', remember);
+      element.removeEventListener('wheel', stopRestoring);
+      element.removeEventListener('touchstart', stopRestoring);
+      element.removeEventListener('pointerdown', stopRestoring);
+      element.removeEventListener('keydown', stopRestoring);
+    };
   }, [location.key, navigationType, isWorkspaceRoute]);
   const pageTitle = isWorkspaceRoute
     ? '模板工作台'
@@ -151,6 +188,22 @@ export function AppShell() {
       : []),
   ];
 
+  const requestNavigation = (to: string) => {
+    if (to === location.pathname) return;
+    if (hasUnsavedChanges) {
+      setPendingNavigation(to);
+      return;
+    }
+    void navigate(to);
+  };
+
+  const interceptNavigation = (event: MouseEvent<HTMLAnchorElement>, to: string) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!hasUnsavedChanges || to === location.pathname) return;
+    event.preventDefault();
+    setPendingNavigation(to);
+  };
+
   const renderNavItem = (item: {
     to: string;
     label: string;
@@ -162,11 +215,12 @@ export function AppShell() {
       key={item.to}
       to={item.to}
       end={item.end}
+      onClick={(event) => interceptNavigation(event, item.to)}
       aria-label={item.label}
       title={collapsed ? item.label : undefined}
       className={({ isActive }) =>
         cn(
-          'relative flex items-center rounded-md px-2.5 py-2 text-sm font-medium transition-colors duration-150 ease-[var(--ease-out-expo)] active:scale-[0.985]',
+          'relative flex items-center rounded-md px-2.5 py-2 text-sm font-medium transition-[color,background-color,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           collapsed ? 'justify-center' : 'justify-between',
           isActive
             ? 'text-sidebar-accent-foreground'
@@ -219,6 +273,8 @@ export function AppShell() {
 
   return (
     <AbilityProvider value={ability}>
+    <ViewStateContext.Provider value={viewState}>
+    <DirtyNavigationContext.Provider value={setHasUnsavedChanges}>
       <div className="flex h-dvh overflow-hidden bg-background text-foreground">
       <aside
         className={cn(
@@ -268,6 +324,7 @@ export function AppShell() {
         <div className="shrink-0 border-t border-sidebar-border p-3 space-y-2.5">
           <NavLink
             to="/me"
+            onClick={(event) => interceptNavigation(event, "/me")}
             aria-label="个人中心"
             title={collapsed ? '个人中心' : undefined}
             className={cn(
@@ -367,7 +424,7 @@ export function AppShell() {
           </div>
 
           <div className="flex items-center gap-2">
-            <CommandPalette items={[...dailyNavItems, ...adminNavItems, { to: '/me', label: '个人中心' }]} />
+            <CommandPalette onNavigate={requestNavigation} items={[...dailyNavItems, ...adminNavItems, { to: '/me', label: '个人中心' }]} />
             <Button
               variant="ghost"
               size="icon"
@@ -406,7 +463,7 @@ export function AppShell() {
             data-layout="content"
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
           >
-            <div className="mx-auto max-w-6xl p-6">
+            <div className="mx-auto max-w-6xl p-3 sm:p-6">
               <PageTransition routeKey={location.pathname}>
                 <Outlet />
               </PageTransition>
@@ -415,6 +472,20 @@ export function AppShell() {
         )}
       </div>
     </div>
+      <ConfirmDialog
+        open={pendingNavigation !== null}
+        onOpenChange={(open) => { if (!open) setPendingNavigation(null); }}
+        title="离开当前页面？"
+        description="当前修改尚未保存，离开后将丢失这些修改。"
+        confirmLabel="放弃修改并离开"
+        variant="destructive"
+        onConfirm={() => {
+          if (pendingNavigation) void navigate(pendingNavigation);
+          setPendingNavigation(null);
+        }}
+      />
+    </DirtyNavigationContext.Provider>
+    </ViewStateContext.Provider>
     </AbilityProvider>
   );
 }

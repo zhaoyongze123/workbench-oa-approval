@@ -27,7 +27,7 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react';
-import { AnimatePresence, m } from 'motion/react';
+import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
 import {
   OA_RJSF_FIELDS,
@@ -86,6 +86,7 @@ function SortableFieldCard({
   onDuplicate,
   onDelete,
 }: SortableFieldCardProps) {
+  const prefersReducedMotion = useReducedMotion();
   const {
     attributes,
     listeners,
@@ -96,13 +97,13 @@ function SortableFieldCard({
   } = useSortable({
     id: item.key,
     data: { source: 'canvas', index },
-    animateLayoutChanges,
+    animateLayoutChanges: prefersReducedMotion ? () => false : animateLayoutChanges,
   });
 
   // Use CSS.Translate (not CSS.Transform) so mixed-span cards never scaleX/scaleY deform.
   const style = {
     transform: CSS.Translate.toString(transform),
-    transition,
+    transition: prefersReducedMotion ? undefined : transition,
   };
 
   const isHalf = item.colSpan === 6;
@@ -152,7 +153,7 @@ function SortableFieldCard({
       {!isDragging && (
         <div
           className={cn(
-            'absolute -top-3 right-2 z-10 flex items-center gap-0.5 rounded-md border bg-background px-1 py-0.5 shadow-xs transition-[opacity,transform] duration-150 ease-[var(--ease-out-expo)]',
+            'absolute -top-3 right-2 z-10 flex items-center gap-0.5 rounded-md border bg-background px-1 py-0.5 shadow-xs transition-[opacity,transform,translate] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)]',
             selected
               ? 'translate-y-0 opacity-100'
               : 'pointer-events-none translate-y-0.5 opacity-0 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-y-0 group-focus-within:opacity-100',
@@ -188,6 +189,7 @@ function SortableFieldCard({
             className="h-6 w-6 p-0"
             disabled={index === 0}
             aria-label="上移"
+            title="上移"
             onClick={() => onMove(index, index - 1)}
           >
             <ArrowUp data-oa-icon-motion="up" className="h-3 w-3" />
@@ -199,6 +201,7 @@ function SortableFieldCard({
             className="h-6 w-6 p-0"
             disabled={index === total - 1}
             aria-label="下移"
+            title="下移"
             onClick={() => onMove(index, index + 1)}
           >
             <ArrowDown data-oa-icon-motion="down" className="h-3 w-3" />
@@ -209,6 +212,7 @@ function SortableFieldCard({
             size="sm"
             className="h-6 w-6 p-0"
             aria-label="复制字段"
+            title="复制字段"
             onClick={() => onDuplicate(index)}
           >
             <Copy data-oa-icon-motion="copy" className="h-3 w-3" />
@@ -219,6 +223,7 @@ function SortableFieldCard({
             size="sm"
             className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
             aria-label="删除字段"
+            title="删除字段"
             onClick={() => onDelete(index)}
           >
             <Trash2 className="h-3 w-3" />
@@ -230,7 +235,7 @@ function SortableFieldCard({
         <div className="flex min-w-0 items-center gap-1.5">
           <button
             type="button"
-            className="shrink-0 cursor-grab touch-none rounded-xs text-muted-foreground hover:text-foreground active:cursor-grabbing"
+            className="shrink-0 cursor-grab touch-none rounded-xs text-muted-foreground hover:text-foreground active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={`拖拽排序 ${item.title}`}
             {...attributes}
             {...listeners}
@@ -404,6 +409,7 @@ export function FormCanvas({
                 variant={previewViewport === 'desktop' ? 'secondary' : 'ghost'}
                 size="sm"
                 className="h-7 gap-1 px-2 text-xs"
+                aria-pressed={previewViewport === 'desktop'}
                 onClick={() => setPreviewViewport('desktop')}
               >
                 <Monitor className="h-3.5 w-3.5" />
@@ -414,6 +420,7 @@ export function FormCanvas({
                 variant={previewViewport === 'mobile' ? 'secondary' : 'ghost'}
                 size="sm"
                 className="h-7 gap-1 px-2 text-xs"
+                aria-pressed={previewViewport === 'mobile'}
                 onClick={() => setPreviewViewport('mobile')}
               >
                 <Smartphone className="h-3.5 w-3.5" />
@@ -427,6 +434,7 @@ export function FormCanvas({
               variant={mode === 'design' ? 'secondary' : 'ghost'}
               size="sm"
               className="h-7 gap-1.5 px-2.5 text-xs"
+              aria-pressed={mode === 'design'}
               onClick={() => setMode('design')}
             >
               <PenLine className="h-3.5 w-3.5" />
@@ -437,6 +445,7 @@ export function FormCanvas({
               variant={mode === 'preview' ? 'secondary' : 'ghost'}
               size="sm"
               className="h-7 gap-1.5 px-2.5 text-xs"
+              aria-pressed={mode === 'preview'}
               onClick={() => setMode('preview')}
             >
               <Eye className="h-3.5 w-3.5" />

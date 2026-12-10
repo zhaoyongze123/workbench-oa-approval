@@ -1,5 +1,6 @@
+import { useSessionViewState } from '@/lib/view-state';
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, Check, CheckCheck, RefreshCw } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { toast } from 'sonner';
@@ -36,10 +37,10 @@ function getNotifCategoryLabel(type: string): string {
 
 export function NotificationsPage() {
   const queryClient = useQueryClient();
-  const [filter, setFilter] = useState<'all' | 'unread'>('all');
-  const [category, setCategory] = useState<'all' | 'task' | 'result' | 'cc' | 'reminder'>('all');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [filter, setFilter] = useSessionViewState<'all' | 'unread'>('notifications:filter', 'all');
+  const [category, setCategory] = useSessionViewState<'all' | 'task' | 'result' | 'cc' | 'reminder'>('notifications:category', 'all');
+  const [page, setPage] = useSessionViewState('notifications:page', 1);
+  const [pageSize, setPageSize] = useSessionViewState('notifications:pageSize', 10);
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(
     null,
   );
@@ -59,12 +60,14 @@ export function NotificationsPage() {
   const total = listQuery.data?.total ?? 0;
 
   const markReadMutation = useMutation({
+    mutationKey: ['mark-notification-read'],
     mutationFn: (id: string) => api.markNotificationRead(id),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ['notifications'] }),
     onError: () => toast.error('标记已读失败，请重试。'),
   });
 
+  const pendingReadIds = useMutationState({ filters: { mutationKey: ['mark-notification-read'], status: 'pending' }, select: mutation => mutation.state.variables as string });
   const markAllMutation = useMutation({
     mutationFn: api.markAllNotificationsRead,
     onSuccess: async () => {
@@ -83,7 +86,7 @@ export function NotificationsPage() {
         <Button
           size="sm"
           variant="outline"
-          disabled={markAllMutation.isPending || unreadCount === 0}
+          disabled={markAllMutation.isPending || pendingReadIds.length > 0 || unreadCount === 0}
           aria-busy={markAllMutation.isPending}
           onClick={() => markAllMutation.mutate()}
         >
@@ -187,13 +190,13 @@ export function NotificationsPage() {
                 }}
               >
                 <Card
-                  className="flex items-center justify-between gap-4 p-4 transition-[background-color,border-color,transform] duration-150 ease-[var(--ease-out-expo)] hover:border-foreground/15 hover:bg-accent/30 active:scale-[0.995] cursor-pointer"
+                  className="flex flex-col items-start justify-between gap-3 p-4 sm:flex-row sm:items-center sm:gap-4 transition-[background-color,border-color,scale] duration-150 ease-[var(--ease-out-expo)] hover:border-foreground/15 hover:bg-accent/30 active:scale-[0.995] cursor-pointer"
                   onClick={() => {
-                    if (n.isRead === 0 && !(markReadMutation.isPending && markReadMutation.variables === n.id)) markReadMutation.mutate(n.id);
+                    if (n.isRead === 0 && !pendingReadIds.includes(n.id) && !markAllMutation.isPending) markReadMutation.mutate(n.id);
                     setSelectedInstanceId(n.instanceId);
                   }}
                 >
-                  <div className="space-y-1 min-w-0">
+                  <div className="w-full min-w-0 space-y-1 sm:flex-1">
                     <div className="flex items-center gap-2">
                       {n.isRead === 0 && (
                         <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
@@ -206,7 +209,7 @@ export function NotificationsPage() {
                         className="min-w-0 cursor-pointer truncate rounded-sm text-left text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={(event) => {
                           event.stopPropagation();
-                          if (n.isRead === 0 && !(markReadMutation.isPending && markReadMutation.variables === n.id)) markReadMutation.mutate(n.id);
+                          if (n.isRead === 0 && !pendingReadIds.includes(n.id) && !markAllMutation.isPending) markReadMutation.mutate(n.id);
                           setSelectedInstanceId(n.instanceId);
                         }}
                       >{n.title}</button>
@@ -214,22 +217,22 @@ export function NotificationsPage() {
                     </div>
                     <p className="text-xs text-muted-foreground">{n.content}</p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-3">
+                  <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-3 sm:w-auto">
                     {n.isRead === 0 && (
                       <Button
                         type="button"
                         size="sm"
                         variant="ghost"
                         className="h-7 px-2 text-xs"
-                        disabled={markReadMutation.isPending && markReadMutation.variables === n.id}
-                        aria-busy={markReadMutation.isPending && markReadMutation.variables === n.id}
+                        disabled={pendingReadIds.includes(n.id) || markAllMutation.isPending}
+                        aria-busy={pendingReadIds.includes(n.id) || markAllMutation.isPending}
                         onClick={(e) => {
                           e.stopPropagation();
                           markReadMutation.mutate(n.id);
                         }}
                       >
                         <Check className="h-3.5 w-3.5" />
-                        标为已读
+                        {pendingReadIds.includes(n.id) ? '标记中…' : '标为已读'}
                       </Button>
                     )}
                     <span className="text-xs text-muted-foreground">

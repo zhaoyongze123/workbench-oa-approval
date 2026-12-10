@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Search, ArrowRight } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -11,8 +10,7 @@ interface NavigationItem {
 }
 
 /** Search the actual authorized sidebar entries, not a second permission model. */
-export function CommandPalette({ items }: { items: NavigationItem[] }) {
-  const navigate = useNavigate();
+export function CommandPalette({ items, onNavigate }: { items: NavigationItem[]; onNavigate: (to: string) => void }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -42,7 +40,7 @@ export function CommandPalette({ items }: { items: NavigationItem[] }) {
 
   const choose = (item: NavigationItem) => {
     setOpen(false);
-    void navigate(item.to);
+    onNavigate(item.to);
   };
 
   return (
@@ -85,7 +83,19 @@ export function CommandPalette({ items }: { items: NavigationItem[] }) {
             }}
           />
         </div>
-        <div className="max-h-[45dvh] space-y-1 overflow-y-auto overscroll-contain border-t p-2">
+        <div
+          className="max-h-[45dvh] space-y-1 overflow-y-auto overscroll-contain border-t p-2"
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+            const buttons = Array.from(event.currentTarget.querySelectorAll('button:not(:disabled)'));
+            const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+            if (index < 0 || !buttons.length) return;
+            event.preventDefault();
+            if (event.key === 'ArrowUp' && index === 0) { inputRef.current?.focus(); return; }
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : Math.min(buttons.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1));
+            buttons[next]?.focus();
+          }}
+        >
           {matches.length ? matches.map((item, index) => (
             <Button key={item.to} ref={index === 0 ? firstItemRef : undefined} type="button" variant="ghost" className="w-full justify-between" onClick={() => choose(item)}>
               {item.label}

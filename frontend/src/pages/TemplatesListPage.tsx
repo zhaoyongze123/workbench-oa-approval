@@ -1,3 +1,4 @@
+import { useSessionViewState } from '@/lib/view-state';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Copy, Layers, Plus, Search, SlidersHorizontal } from 'lucide-react';
@@ -39,8 +40,8 @@ const CATEGORIES = [
 export function TemplatesListPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [search, setSearch] = useSessionViewState('templateslist:search', '');
+  const [categoryFilter, setCategoryFilter] = useSessionViewState('templateslist:categoryFilter', 'all');
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newCode, setNewCode] = useState('');

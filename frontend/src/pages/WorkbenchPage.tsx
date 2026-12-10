@@ -1,3 +1,4 @@
+import { useSessionViewState } from '@/lib/view-state';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -51,14 +52,14 @@ const EMPTY_SCOPE_MESSAGES: Record<string, string> = {
 
 export function WorkbenchPage() {
   const queryClient = useQueryClient();
-  const [scope, setScope] = useState<'todo' | 'done' | 'initiated' | 'cc' | 'all'>('todo');
-  const [scopeOwnerUserId, setScopeOwnerUserId] = useState<string | null>(null);
-  const [templateFilter, setTemplateFilter] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<string>('');
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [scope, setScope] = useSessionViewState<'todo' | 'done' | 'initiated' | 'cc' | 'all'>('workbench:scope', 'todo');
+  const [scopeOwnerUserId, setScopeOwnerUserId] = useSessionViewState<string | null>('workbench:scopeOwnerUserId', null);
+  const [templateFilter, setTemplateFilter] = useSessionViewState<string>('workbench:templateFilter', '');
+  const [statusFilter, setStatusFilter] = useSessionViewState<string>('workbench:statusFilter', '');
+  const [searchInput, setSearchInput] = useSessionViewState('workbench:searchInput', '');
+  const [debouncedSearch, setDebouncedSearch] = useState(() => searchInput.trim());
+  const [page, setPage] = useSessionViewState('workbench:page', 1);
+  const [pageSize, setPageSize] = useSessionViewState('workbench:pageSize', 10);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedItems, setSelectedItems] = useState<Record<string, string>>({});
   const [batchConfirmOpen, setBatchConfirmOpen] = useState(false);

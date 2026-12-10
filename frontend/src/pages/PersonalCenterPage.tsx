@@ -1,3 +1,4 @@
+import { useDirtyNavigation } from '@/lib/view-state';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LogOut } from 'lucide-react';
@@ -72,6 +73,7 @@ export function PersonalCenterPage() {
     (JSON.stringify(preferences) !== JSON.stringify(draft) ||
       commentsValue !== draft.commonComments.join('\n')),
   );
+  useDirtyNavigation(hasUnsavedChanges);
 
   const submitLogout = () => {
     const session = sessionQuery.data;

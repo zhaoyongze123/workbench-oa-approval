@@ -1,3 +1,4 @@
+import { useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   closestCenter,
@@ -110,6 +111,7 @@ export function FormStudio({
   flowConfig,
   onChange,
 }: FormStudioProps) {
+  const prefersReducedMotion = useReducedMotion();
   const parsed = useMemo(
     () => schemaToControls(formSchema, uiSchema),
     [formSchema, uiSchema],
@@ -188,11 +190,13 @@ export function FormStudio({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.repeat || document.querySelector('[role="dialog"][data-state="open"]')) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable)
       ) {
         return;
@@ -423,6 +427,7 @@ export function FormStudio({
   return (
     <DndContext
       sensors={sensors}
+      accessibility={{ screenReaderInstructions: { draggable: '按空格键开始拖动，使用方向键移动，空格键放置，Escape 取消。也可使用字段工具栏移动。' } }}
       collisionDetection={collisionDetection}
       measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
       onDragStart={handleDragStart}
@@ -492,7 +497,7 @@ export function FormStudio({
         }}
       />
 
-      <DragOverlay dropAnimation={DROP_ANIMATION}>
+      <DragOverlay dropAnimation={prefersReducedMotion ? null : DROP_ANIMATION}>
         {activeDrag?.source === 'canvas' ? (
           <div
             data-testid="dnd-drag-overlay"
