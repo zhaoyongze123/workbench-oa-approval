@@ -25,6 +25,7 @@ import {
 } from './settings/settings.controller.js';
 import { SettingsService } from './settings/settings.service.js';
 import { OA_SCOPE_NAMES } from './workbench/scope-names.js';
+import { AccountAdminActionsController } from './workbench/action-account-admin.controller.js';
 import { SystemActionsController } from './workbench/action-system.controller.js';
 import { AnalyticsActionsController } from './workbench/action-analytics.controller.js';
 import { AnalyticsController } from './analytics/analytics.controller.js';
@@ -88,6 +89,7 @@ export class AppModule implements NestModule {
         AnalyticsController,
         AnalyticsActionsController,
         SystemActionsController,
+        AccountAdminActionsController,
         AttachmentController,
         SettingsController,
         SettingsPublicController,

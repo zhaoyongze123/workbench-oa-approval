@@ -213,6 +213,9 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     expect(contract['x-workbench-scopes'].map((s) => s.code).sort()).toEqual([
       'oa:analytics:read',
       'oa:audit:read',
+      'oa:org:admin:read',
+      'oa:org:admin:role',
+      'oa:org:admin:status',
       'oa:org:read',
       'oa:read',
       'oa:settings:read',
@@ -553,6 +556,15 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     const status = await systemGet('1000', 'status', 'oa.system.status', 'oa:system:read').expect(200);
     expect(status.body.platformConnectivity).toBe('not_checked');
     expect(status.body).not.toHaveProperty('workbench');
+
+    const accountSearch = (wb: string, scope = 'oa:org:admin:read') => request(server)
+      .post('/api/actions/account-admin/search')
+      .set('x-workbench-gateway-actor', signActionToken(wb, 'oa.admin.user.search', 'POST', scope));
+    await accountSearch('1001').send({}).expect(403);
+    await accountSearch('1000', 'oa:org:read').send({}).expect(403);
+    const accounts = await accountSearch('1000').send({ limit: 1 }).expect(200);
+    expect(accounts.body.items).toHaveLength(1);
+    expect(accounts.body.items[0]).not.toHaveProperty('email');
 
     const instanceId = createRes.body.instance.id as string;
     expect('bpmnStateJson' in createRes.body.instance).toBe(false);

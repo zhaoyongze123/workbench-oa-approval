@@ -288,6 +288,115 @@ actions:
       instanceId: "{{input.instanceId}}"
       limit: "{{input.limit}}"
       offset: "{{input.offset}}"
+  - key: oa.admin.user.search
+    name: 查询账号摘要
+    description: 仅授权管理员，分页或指定真实OA本地账号读取必要业务信息。
+    method: POST
+    url: "{{base}}/api/actions/account-admin/search"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:org:admin:read
+    input:
+      search:
+        type: string
+      role:
+        type: string
+        enum: [admin, member]
+      status:
+        type: string
+        enum: [active, disabled]
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    body:
+      search: "{{input.search}}"
+      role: "{{input.role}}"
+      status: "{{input.status}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
+  - key: oa.admin.user.get
+    name: 读取账号与业务计数
+    description: 仅授权管理员，分页或指定真实OA本地账号读取必要业务信息。
+    method: POST
+    url: "{{base}}/api/actions/account-admin/get"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:org:admin:read
+    input:
+      userId:
+        type: string
+        required: true
+    body:
+      userId: "{{input.userId}}"
+  - key: oa.admin.user.role
+    name: 确认管理员角色变更
+    description: 仅授权管理员，先plan核对影响并获取摘要，用户确认后提交原参数和摘要。
+    method: POST
+    url: "{{base}}/api/actions/account-admin/role"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:org:admin:role
+    input:
+      mode:
+        type: string
+        required: true
+        enum: [plan, confirm]
+      userId:
+        type: string
+        required: true
+      role:
+        type: string
+        required: true
+        enum: [admin, member]
+      expectedDigest:
+        type: string
+      confirmedChangeDigest:
+        type: string
+    body:
+      mode: "{{input.mode}}"
+      userId: "{{input.userId}}"
+      role: "{{input.role}}"
+      expectedDigest: "{{input.expectedDigest}}"
+      confirmedChangeDigest: "{{input.confirmedChangeDigest}}"
+  - key: oa.admin.user.status
+    name: 确认账号启停与待办转交
+    description: 仅授权管理员，先plan核对影响并获取摘要，用户确认后提交原参数和摘要。
+    method: POST
+    url: "{{base}}/api/actions/account-admin/status"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:org:admin:status
+    input:
+      mode:
+        type: string
+        required: true
+        enum: [plan, confirm]
+      userId:
+        type: string
+        required: true
+      isActive:
+        type: boolean
+        required: true
+      reassignToUserId:
+        type: string
+      expectedDigest:
+        type: string
+      confirmedChangeDigest:
+        type: string
+    body:
+      mode: "{{input.mode}}"
+      userId: "{{input.userId}}"
+      isActive: "{{input.isActive}}"
+      reassignToUserId: "{{input.reassignToUserId}}"
+      expectedDigest: "{{input.expectedDigest}}"
+      confirmedChangeDigest: "{{input.confirmedChangeDigest}}"
   - key: oa.template.list
     name: 查询审批模板列表
     description: 列出当前用户可用的审批模板及表单 JSON Schema，发起审批前应先读取模板与必填字段。

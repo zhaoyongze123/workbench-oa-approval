@@ -18,6 +18,8 @@
 | oa.audit.search | oa:audit:read | 委托管理员，精确过滤分页审计元信息，不含 before/after 快照 | 只读；稳定排序 |
 | oa.system.status | oa:system:read | 委托管理员，脱敏本地状态，不测试平台连通性 | 已配置Scope不等于用户已授权Scope |
 | oa.attachment.search | oa:read | 本人上传或本人可见审批单附件元信息分页；历史隐藏字段保守拒绝，SQL计数前授权 | 只读；不返回文件内容、路径或链接 |
+| oa.admin.user.search / oa.admin.user.get | oa:org:admin:read | 委托管理员，账号摘要及业务计数，不返回审计快照 | 有界查询 |
+| oa.admin.user.role / oa.admin.user.status | oa:org:admin:role / oa:org:admin:status | 独立Scope，计划确认，绑定原状态、待办和承接人；禁止直接取消运行中待办 | 摘要冲突409，需重新确认；不允许自降权或停用最后管理员 |
 | oa.context.get | oa:read | 无参数，仅本人平台身份、OA组织摘要及业务偏好；不含模拟头像/资料URL，不授予管理权限 | 查询可重试，no-store/private；未知参数400 |
 | oa.workbench.summary | oa:read | 无参数，仅本人todo/done/initiated/cc与可见未读计数，与Web共用摘要服务 | 查询可重试；未知参数400；无权/停用拒绝 |
 | oa.template.list | oa:read | 仅当前成员可发起的已发布模板 | 查询可重试 |

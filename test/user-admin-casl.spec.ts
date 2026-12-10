@@ -207,6 +207,14 @@ describe('B1: User Management, User Groups, Bootstrap Protection & CASL', () => 
         userAdmin.updateUserStatus(bootAdmin.id, superAdmin.id, false),
       ).toThrow(BadRequestException);
 
+      expect(() => userAdmin.updateUserStatus(bootAdmin.id, superAdmin.id, false, { pendingTaskPolicy: 'cancel' })).toThrow(BadRequestException);
+      const original = approvals.getInstance(superAdmin.id, created.instance.id);
+      const change = { kind: 'status' as const, isActive: false, reassignToUserId: backupApprover.id };
+      const plan = userAdmin.planAccountChange(bootAdmin.id, superAdmin.id, change);
+      expect(plan.pendingTaskCount).toBeGreaterThan(0);
+      expect(() => userAdmin.confirmAccountChange(bootAdmin.id, superAdmin.id, change, plan.expectedDigest, '0'.repeat(64))).toThrow(ConflictException);
+      expect(users.getById(superAdmin.id)?.isActive).toBe(1);
+
       // With reassign policy -> transfers pending task to backupApprover
       userAdmin.updateUserStatus(bootAdmin.id, superAdmin.id, false, {
         pendingTaskPolicy: 'reassign',
@@ -225,6 +233,7 @@ describe('B1: User Management, User Groups, Bootstrap Protection & CASL', () => 
         ),
       ).toBe(true);
 
+      expect(detailAfterDisable.instance.lockVersion).toBe(original.instance.lockVersion + 1);
       // Re-enable superAdmin
       userAdmin.updateUserStatus(bootAdmin.id, superAdmin.id, true);
 

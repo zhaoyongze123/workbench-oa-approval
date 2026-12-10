@@ -49,3 +49,10 @@ skills:
       - oa.settings.update
       - oa.audit.search
       - oa.system.status
+  - key: oa-account-administration
+    entry: oa-account-administration/SKILL.md
+    actionIds:
+      - oa.admin.user.search
+      - oa.admin.user.get
+      - oa.admin.user.role
+      - oa.admin.user.status
