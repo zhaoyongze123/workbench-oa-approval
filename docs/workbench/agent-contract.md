@@ -17,6 +17,7 @@
 | oa.settings.get / oa.settings.update | oa:settings:read / oa:settings:write | 委托管理员；白名单读取，plan/confirm，摘要绑定执行者、原状态及变更 | 过期或篡改摘要409；data/security仅Agent只读 |
 | oa.audit.search | oa:audit:read | 委托管理员，精确过滤分页审计元信息，不含 before/after 快照 | 只读；稳定排序 |
 | oa.system.status | oa:system:read | 委托管理员，脱敏本地状态，不测试平台连通性 | 已配置Scope不等于用户已授权Scope |
+| oa.attachment.search | oa:read | 本人上传或本人可见审批单附件元信息分页；历史隐藏字段保守拒绝，SQL计数前授权 | 只读；不返回文件内容、路径或链接 |
 | oa.context.get | oa:read | 无参数，仅本人平台身份、OA组织摘要及业务偏好；不含模拟头像/资料URL，不授予管理权限 | 查询可重试，no-store/private；未知参数400 |
 | oa.workbench.summary | oa:read | 无参数，仅本人todo/done/initiated/cc与可见未读计数，与Web共用摘要服务 | 查询可重试；未知参数400；无权/停用拒绝 |
 | oa.template.list | oa:read | 仅当前成员可发起的已发布模板 | 查询可重试 |

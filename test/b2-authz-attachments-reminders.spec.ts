@@ -84,6 +84,7 @@ describe('B2: Launch Policy, List/Post-Completion Masking, Attachments & Reminde
           title: { type: 'string', title: '标题' },
           salarySecret: { type: 'string', title: '薪资机密' },
           files: { type: 'array', title: '附件' },
+          secretFiles: { type: 'array', title: '保密附件' },
         },
       },
       flowDefinition: {
@@ -102,6 +103,7 @@ describe('B2: Launch Policy, List/Post-Completion Masking, Attachments & Reminde
               fieldPermissions: {
                 title: 'readonly',
                 salarySecret: 'hidden',
+                secretFiles: 'hidden',
               },
             },
           },
@@ -149,12 +151,27 @@ describe('B2: Launch Policy, List/Post-Completion Masking, Attachments & Reminde
     });
     expect(uploaded.id).toBeTruthy();
 
+    const privateFile = attachmentService.saveUploadedFile(allowedUser.id, {
+      originalname: 'private.txt', mimetype: 'text/plain', size: 6, buffer: Buffer.from('secret'),
+    });
+    const foreignFile = attachmentService.saveUploadedFile(outsider.id, {
+      originalname: 'foreign.txt', mimetype: 'text/plain', size: 5, buffer: Buffer.from('other'),
+    });
+    const before = dbCtx.sqlite.prepare('SELECT count(*) AS count FROM approval_instances').get();
+    await expect(approvals.createInstance(allowedUser.id, {
+      templateId: tpl.id, formData: { title: '非法绑定', salarySecret: 'secret', files: [uploaded, foreignFile] },
+    })).rejects.toThrow(ForbiddenException);
+    expect(dbCtx.sqlite.prepare('SELECT count(*) AS count FROM approval_instances').get()).toEqual(before);
+    expect(dbCtx.sqlite.prepare('SELECT instance_id FROM attachments WHERE id = ?').get(uploaded.id)).toEqual({ instance_id: null });
+    attachmentService.deleteAttachment(outsider.id, outsider.role, foreignFile.id);
+
     const created = await approvals.createInstance(allowedUser.id, {
       templateId: tpl.id,
       formData: {
         title: '合规申请',
         salarySecret: 'TOP_SECRET_888',
         files: [uploaded],
+        secretFiles: [privateFile],
       },
       channel: 'web',
     });
@@ -181,6 +198,18 @@ describe('B2: Launch Policy, List/Post-Completion Masking, Attachments & Reminde
         uploaded.id,
       ),
     ).toThrow(ForbiddenException);
+
+    await expect(approvals.createInstance(allowedUser.id, {
+      templateId: tpl.id, formData: { title: '重复绑定其他审批', salarySecret: 'secret', files: [uploaded] },
+    })).rejects.toThrow(ForbiddenException);
+    expect(() => attachmentService.getAuthorizedAttachment(approver.id, approver.role, privateFile.id)).toThrow(ForbiddenException);
+    expect(() => attachmentService.getAuthorizedAttachment(admin.id, admin.role, privateFile.id)).toThrow(ForbiddenException);
+    expect(attachmentService.getAuthorizedAttachment(allowedUser.id, allowedUser.role, privateFile.id).record.id).toBe(privateFile.id);
+    const page = attachmentService.searchMetadata(approver.id, { instanceId: created.instance.id, limit: 20, offset: 0 });
+    expect(page.total).toBe(1);
+    expect(page.items.map((item) => item.id)).toEqual([uploaded.id]);
+    expect(attachmentService.searchMetadata(outsider.id, { instanceId: created.instance.id, limit: 20, offset: 0 }).total).toBe(0);
+    expect(attachmentService.listAttachments(admin.id, admin.role, { scope: 'all', q: 'private.txt' }).total).toBe(0);
 
     // 3. List masking (Constraint #4): approver must NOT see salarySecret in listInstances
     const listForApprover = approvals.listInstances(approver.id, {
@@ -241,5 +270,6 @@ describe('B2: Launch Policy, List/Post-Completion Masking, Attachments & Reminde
 
     // Clean up test file
     attachmentService.deleteAttachment(admin.id, admin.role, uploaded.id);
+    attachmentService.deleteAttachment(admin.id, admin.role, privateFile.id);
   });
 });

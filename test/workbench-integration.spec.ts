@@ -557,6 +557,13 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     const instanceId = createRes.body.instance.id as string;
     expect('bpmnStateJson' in createRes.body.instance).toBe(false);
 
+    const attachmentSearch = (wb: string, scope = 'oa:read') => request(server)
+      .post('/api/actions/approvals/attachments/search')
+      .set('x-workbench-gateway-actor', signActionToken(wb, 'oa.attachment.search', 'POST', scope));
+    await attachmentSearch('1001', 'oa:write').send({}).expect(403);
+    await attachmentSearch('1001').send({ userId: '1002' }).expect(400);
+    expect((await attachmentSearch('1001').send({ instanceId: createRes.body.instance.id }).expect(200)).body.total).toBe(0);
+
     const notificationSearch = (wb: string, scope = 'oa:read') => request(server)
       .post('/api/actions/approvals/notifications/search')
       .set('x-workbench-gateway-actor', signActionToken(wb, 'oa.notification.search', 'POST', scope));

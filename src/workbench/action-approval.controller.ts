@@ -28,6 +28,8 @@ import {
   returnActionSchema,
   batchApproveActionSchema,
 } from './action-schemas.js';
+import { AttachmentService } from '../attachment/attachment.service.js';
+import { attachmentSearchSchema } from './attachment-action-definitions.js';
 import { ApprovalService } from '../approval/approval.service.js';
 import { TemplateService } from '../approval/template.service.js';
 import { UserService } from './user.service.js';
@@ -38,6 +40,7 @@ export class ApprovalActionsController {
     private readonly approvals: ApprovalService,
     private readonly templates: TemplateService,
     private readonly users: UserService,
+    private readonly attachments: AttachmentService,
   ) {}
 
   private resolveActorUser(actor: Actor) {
@@ -152,6 +155,15 @@ export class ApprovalActionsController {
       hasUnresolvedApprovers: result.stages.some((stage) => stage.unresolved === true),
       assumption: 'all_approved' as const,
     };
+  }
+
+  @Post('attachments/search')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({ id: 'oa.attachment.search', scope: 'oa:read', identities: ['user_delegated'] })
+  searchAttachments(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    const user = this.resolveActorUser(actor);
+    return this.attachments.searchMetadata(user.id, attachmentSearchSchema.parse(body));
   }
 
   @Get(':id')

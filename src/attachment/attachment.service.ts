@@ -11,13 +11,11 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { and, desc, eq, inArray, isNull, lt } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, isNotNull, lt, sql } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
 import {
   approvalInstances,
-  approvalTasks,
   attachments,
-  notifications,
   users,
 } from '../db/schema.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
@@ -54,6 +52,27 @@ const SAFE_INLINE_EXTENSIONS = new Set([
   '.md',
   '.json',
 ]);
+
+// Match the upload DTO, not every object with an id (e.g. personnel or detail rows).
+function attachmentReferences(form: Record<string, unknown>) {
+  const refs: Array<{ field: string; id: string; name: string; size: number; type: string }> = [];
+  const scan = (field: string, value: unknown) => {
+    if (Array.isArray(value)) {
+      for (const item of value) scan(field, item);
+      return;
+    }
+    if (!value || typeof value !== 'object') return;
+    const obj = value as Record<string, unknown>;
+    if (typeof obj.id === 'string' && typeof obj.name === 'string' &&
+        typeof obj.size === 'number' && typeof obj.type === 'string') {
+      refs.push({ field, id: obj.id, name: obj.name, size: obj.size, type: obj.type });
+      return;
+    }
+    for (const child of Object.values(obj)) scan(field, child);
+  };
+  for (const [key, value] of Object.entries(form)) scan(key, value);
+  return refs;
+}
 
 @Injectable()
 export class AttachmentService {
@@ -132,40 +151,82 @@ export class AttachmentService {
     };
   }
 
+  // Called inside the same SQLite transaction as approval create/patch.
   linkInstanceAttachments(
+    actorId: string,
     instanceId: string,
     formData: Record<string, unknown>,
+    previousFormData: Record<string, unknown> = {},
   ): void {
-    const ids: string[] = [];
-    const scan = (val: unknown) => {
-      if (Array.isArray(val)) {
-        for (const item of val) {
-          if (
-            item &&
-            typeof item === 'object' &&
-            typeof (item as { id?: unknown }).id === 'string'
-          ) {
-            ids.push((item as { id: string }).id);
-          } else {
-            scan(item);
-          }
-        }
-      } else if (val && typeof val === 'object') {
-        for (const v of Object.values(val as Record<string, unknown>)) {
-          scan(v);
-        }
-      }
-    };
-    scan(formData);
+    if (!this.dbCtx.sqlite.inTransaction) throw new Error('附件关联必须在审批事务内');
+    const previous = new Set(attachmentReferences(previousFormData).map((ref) => JSON.stringify([ref.field, ref.id, ref.name, ref.size, ref.type])));
+    const refs = attachmentReferences(formData).filter((ref) =>
+      !previous.has(JSON.stringify([ref.field, ref.id, ref.name, ref.size, ref.type])),
+    );
+    const ids = [...new Set(refs.map((ref) => ref.id))];
     if (ids.length === 0) return;
+    if (ids.length > 100) throw new BadRequestException('单次最多关联100个附件');
+    const rows = this.dbCtx.db.select().from(attachments).where(inArray(attachments.id, ids)).all();
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    // A member cannot attach another member's orphan or move an attachment from a different instance.
+    // Reusing an already linked attachment in a new field is permitted only for its uploader.
+    for (const ref of refs) {
+      const row = byId.get(ref.id);
+      if (!row || row.uploaderId !== actorId || (row.instanceId && row.instanceId !== instanceId)) {
+        throw new ForbiddenException('附件不存在、非本人上传或已关联其他审批单');
+      }
+      if (row.originalName !== ref.name || row.sizeBytes !== ref.size || row.mimeType !== ref.type) {
+        throw new BadRequestException('附件元数据不一致，请重新读取上传结果');
+      }
+    }
+    const orphanIds = rows.filter((row) => row.instanceId === null).map((row) => row.id);
+    if (orphanIds.length > 0) {
+      const updated = this.dbCtx.db.update(attachments).set({ instanceId })
+        .where(and(inArray(attachments.id, orphanIds), eq(attachments.uploaderId, actorId), isNull(attachments.instanceId))).run();
+      if (updated.changes !== orphanIds.length) throw new ForbiddenException('附件关联状态已变化');
+    }
+  }
 
-    this.dbCtx.db
-      .update(attachments)
-      .set({ instanceId })
-      .where(
-        and(inArray(attachments.id, ids), isNull(attachments.instanceId)),
+  // Reuse the same conservative field authorization for direct reads and SQL-filtered lists.
+  // Historical stage-level hidden fields are not exposed to non-requesters, even via admin file management.
+  private visibleAttachmentsSql(actorId: string, allowStorageAdmin: boolean) {
+    const refMatch = sql`EXISTS (
+      SELECT 1 FROM json_tree(CASE WHEN f.type IN ('object','array') THEN f.value ELSE '{}' END) j
+      WHERE j.key = 'id' AND j.type = 'text' AND j.value = ${attachments.id}
+    )`;
+    const data = sql`CASE WHEN json_valid(i.form_data_json) THEN i.form_data_json ELSE '{}' END`;
+    const rules = sql`CASE WHEN json_valid(v.flow_rules_json) THEN v.flow_rules_json ELSE '{}' END`;
+    return sql`(
+      (${attachments.instanceId} IS NULL AND (${attachments.uploaderId} = ${actorId} OR ${allowStorageAdmin ? 1 : 0} = 1))
+      OR EXISTS (
+        SELECT 1 FROM approval_instances i
+        JOIN approval_template_versions v ON v.id = i.template_version_id
+        WHERE i.id = ${attachments.instanceId}
+          AND (
+            i.requester_id = ${actorId} OR ${allowStorageAdmin ? 1 : 0} = 1
+            OR EXISTS (SELECT 1 FROM approval_tasks t WHERE t.instance_id = i.id AND t.assignee_id = ${actorId})
+            OR EXISTS (SELECT 1 FROM notifications n WHERE n.instance_id = i.id AND n.user_id = ${actorId} AND n.type = 'cc')
+          )
+          AND EXISTS (SELECT 1 FROM json_each(${data}) f WHERE ${refMatch})
+          AND (
+            i.requester_id = ${actorId}
+            OR (v.flow_schema_version = 1)
+            OR (
+              v.flow_schema_version = 2 AND json_valid(v.flow_rules_json)
+              AND json_type(${rules}) = 'object'
+              AND NOT EXISTS (
+                SELECT 1 FROM json_each(${data}) f
+                WHERE ${refMatch}
+                  AND EXISTS (
+                    SELECT 1 FROM json_each(${rules}) stage
+                    JOIN json_each(CASE WHEN stage.type = 'object' THEN stage.value ELSE '{}' END, '$.fieldPermissions') p
+                    WHERE p.key = f.key AND p.value = 'hidden'
+                  )
+              )
+            )
+          )
       )
-      .run();
+    )`;
   }
 
   getAuthorizedAttachment(actorId: string, actorRole: string, attachmentId: string) {
@@ -178,7 +239,8 @@ export class AttachmentService {
       throw new NotFoundException('附件不存在');
     }
 
-    const allowed = this.canAccessRecord(actorId, actorRole, record);
+    const allowed = this.dbCtx.db.select({ id: attachments.id }).from(attachments)
+      .where(and(eq(attachments.id, attachmentId), this.visibleAttachmentsSql(actorId, actorRole === 'admin'))).get();
     if (!allowed) {
       throw new ForbiddenException('无权访问该附件');
     }
@@ -262,48 +324,33 @@ export class AttachmentService {
       throw new ForbiddenException('仅管理员可查看全局附件列表');
     }
 
-    const rows =
-      scope === 'all'
-        ? this.dbCtx.db
-            .select()
-            .from(attachments)
-            .orderBy(desc(attachments.createdAt))
-            .all()
-        : this.dbCtx.db
-            .select()
-            .from(attachments)
-            .where(eq(attachments.uploaderId, actorId))
-            .orderBy(desc(attachments.createdAt))
-            .all();
-
-    const stats = rows.reduce(
-      (acc, item) => {
-        acc.totalCount += 1;
-        acc.totalBytes += item.sizeBytes;
-        if (!item.instanceId) {
-          acc.orphanCount += 1;
-          acc.orphanBytes += item.sizeBytes;
-        }
-        return acc;
-      },
-      { totalCount: 0, totalBytes: 0, orphanCount: 0, orphanBytes: 0 },
+    const scopeWhere = and(
+      scope === 'mine' ? eq(attachments.uploaderId, actorId) : undefined,
+      this.visibleAttachmentsSql(actorId, actorRole === 'admin' && scope === 'all'),
     );
-
+    const aggregate = this.dbCtx.db.select({
+      totalCount: sql<number>`count(*)`,
+      totalBytes: sql<number>`coalesce(sum(${attachments.sizeBytes}), 0)`,
+      orphanCount: sql<number>`coalesce(sum(case when ${attachments.instanceId} is null then 1 else 0 end), 0)`,
+      orphanBytes: sql<number>`coalesce(sum(case when ${attachments.instanceId} is null then ${attachments.sizeBytes} else 0 end), 0)`,
+    }).from(attachments).where(scopeWhere).get();
+    const stats = aggregate ?? { totalCount: 0, totalBytes: 0, orphanCount: 0, orphanBytes: 0 };
     const statusFilter = query.status ?? 'all';
     const keyword = query.q?.trim().toLowerCase() ?? '';
-    const filtered = rows.filter((item) => {
-      if (statusFilter === 'linked' && !item.instanceId) return false;
-      if (statusFilter === 'orphan' && item.instanceId) return false;
-      if (keyword && !item.originalName.toLowerCase().includes(keyword)) {
-        return false;
-      }
-      return true;
-    });
-
-    const page = Math.max(1, Number(query.page ?? 1) || 1);
-    const pageSize = Math.min(100, Math.max(1, Number(query.pageSize ?? 20) || 20));
+    const where = and(scopeWhere,
+      statusFilter === 'linked' ? isNotNull(attachments.instanceId) : statusFilter === 'orphan' ? isNull(attachments.instanceId) : undefined,
+      keyword ? sql`instr(lower(${attachments.originalName}), ${keyword}) > 0` : undefined,
+    );
+    const page = Number.isSafeInteger(query.page) ? Math.min(50000, Math.max(1, query.page!)) : 1;
+    const pageSize = Number.isSafeInteger(query.pageSize) ? Math.min(100, Math.max(1, query.pageSize!)) : 20;
     const offset = (page - 1) * pageSize;
-    const paged = filtered.slice(offset, offset + pageSize);
+    const total = Number(this.dbCtx.db.select({ count: sql<number>`count(*)` }).from(attachments).where(where).get()?.count ?? 0);
+    const paged = this.dbCtx.db.select({
+      id: attachments.id, instanceId: attachments.instanceId, uploaderId: attachments.uploaderId,
+      originalName: attachments.originalName, mimeType: attachments.mimeType, sizeBytes: attachments.sizeBytes,
+      createdAt: attachments.createdAt,
+    }).from(attachments).where(where).orderBy(desc(attachments.createdAt), desc(attachments.id))
+      .limit(pageSize).offset(offset).all();
 
     const uploaderIds = Array.from(new Set(paged.map((r) => r.uploaderId)));
     const uploaderMap = new Map<string, string>();
@@ -334,6 +381,7 @@ export class AttachmentService {
         .select({
           id: approvalInstances.id,
           status: approvalInstances.status,
+          requesterId: approvalInstances.requesterId,
           formDataJson: approvalInstances.formDataJson,
         })
         .from(approvalInstances)
@@ -347,7 +395,7 @@ export class AttachmentService {
             unknown
           >;
           const rawTitle = parsed.title ?? parsed.subject;
-          if (typeof rawTitle === 'string' && rawTitle.trim()) {
+          if (inst.requesterId === actorId && typeof rawTitle === 'string' && rawTitle.trim()) {
             title = rawTitle.trim();
           }
         } catch {
@@ -377,11 +425,26 @@ export class AttachmentService {
 
     return {
       items,
-      total: filtered.length,
+      total,
       page,
       pageSize,
       stats,
     };
+  }
+
+  searchMetadata(actorId: string, query: { instanceId?: string; limit: number; offset: number }) {
+    const where = and(
+      this.visibleAttachmentsSql(actorId, false),
+      query.instanceId ? eq(attachments.instanceId, query.instanceId) : eq(attachments.uploaderId, actorId),
+    );
+    const total = Number(this.dbCtx.db.select({ count: sql<number>`count(*)` }).from(attachments).where(where).get()?.count ?? 0);
+    const items = this.dbCtx.db.select({
+      id: attachments.id, instanceId: attachments.instanceId, name: attachments.originalName,
+      size: attachments.sizeBytes, type: attachments.mimeType, createdAt: attachments.createdAt,
+    }).from(attachments).where(where).orderBy(desc(attachments.createdAt), desc(attachments.id))
+      .limit(query.limit).offset(query.offset).all();
+    return { items, total, limit: query.limit, offset: query.offset,
+      nextOffset: query.offset + items.length < total ? query.offset + items.length : null };
   }
 
   cleanupOrphanedAttachments(maxAgeMs = 24 * 60 * 60 * 1000): number {
@@ -439,55 +502,4 @@ export class AttachmentService {
     }
   }
 
-  private canAccessRecord(
-    actorId: string,
-    actorRole: string,
-    record: { uploaderId: string; instanceId: string | null },
-  ): boolean {
-    if (actorRole === 'admin' || record.uploaderId === actorId) {
-      return true;
-    }
-    if (!record.instanceId) {
-      return false;
-    }
-    const inst = this.dbCtx.db
-      .select({ requesterId: approvalInstances.requesterId })
-      .from(approvalInstances)
-      .where(eq(approvalInstances.id, record.instanceId))
-      .get();
-    if (!inst) return false;
-    if (inst.requesterId === actorId) return true;
-
-    const task = this.dbCtx.db
-      .select({ id: approvalTasks.id })
-      .from(approvalTasks)
-      .where(
-        and(
-          eq(approvalTasks.instanceId, record.instanceId),
-          eq(approvalTasks.assigneeId, actorId),
-        ),
-      )
-      .get();
-    if (task) return true;
-
-    const ccNotif = this.dbCtx.db
-      .select({ id: notifications.id })
-      .from(notifications)
-      .where(
-        and(
-          eq(notifications.instanceId, record.instanceId),
-          eq(notifications.userId, actorId),
-          eq(notifications.type, 'cc'),
-        ),
-      )
-      .get();
-    if (ccNotif) return true;
-
-    const actor = this.dbCtx.db
-      .select({ role: users.role })
-      .from(users)
-      .where(eq(users.id, actorId))
-      .get();
-    return actor?.role === 'admin';
-  }
 }

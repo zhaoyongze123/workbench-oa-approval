@@ -19,6 +19,7 @@ skills:
       - oa.notification.search
       - oa.notification.mark-read
       - oa.approval.preview
+      - oa.attachment.search
       - oa.workbench.summary
   - key: oa-template-design
     entry: oa-template-design/SKILL.md

@@ -544,11 +544,11 @@ export class ApprovalService {
         })
         .run();
 
+      this.attachments.linkInstanceAttachments(requesterId, instanceId, authoritativeFormData);
       return instanceId;
     });
 
-    const finalId = commitTx();
-    this.attachments.linkInstanceAttachments(finalId, authoritativeFormData);
+    const finalId = commitTx.immediate();
     return this.getInstance(requesterId, finalId);
   }
 
@@ -2265,11 +2265,11 @@ export class ApprovalService {
         })
         .run();
 
+      this.attachments.linkInstanceAttachments(requesterId, instanceId, input.formData);
       return instanceId;
     });
 
-    const finalId = commitTx();
-    this.attachments.linkInstanceAttachments(finalId, input.formData);
+    const finalId = commitTx.immediate();
     return this.getInstance(requesterId, finalId);
   }
 
@@ -2668,12 +2668,12 @@ export class ApprovalService {
           createdAt: now,
         })
         .run();
+      if (input.formDataPatch) {
+        this.attachments.linkInstanceAttachments(actorUserId, instance.id, updatedFormData, currentFormData);
+      }
     });
 
-    commitTx();
-    if (input.formDataPatch) {
-      this.attachments.linkInstanceAttachments(instance.id, updatedFormData);
-    }
+    commitTx.immediate();
     return this.getInstance(actorUserId, instance.id);
   }
 

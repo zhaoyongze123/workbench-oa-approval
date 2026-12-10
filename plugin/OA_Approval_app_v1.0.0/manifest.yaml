@@ -266,6 +266,28 @@ actions:
     risk: read
     requiredScopes:
       - oa:system:read
+  - key: oa.attachment.search
+    name: 查询授权附件元数据
+    description: 分页查询本人上传的可见附件，或指定本人可访问审批单的附件；隐藏字段不可查询，不返回下载链接、内容或存储路径。
+    method: POST
+    url: "{{base}}/api/actions/approvals/attachments/search"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      instanceId:
+        type: string
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    body:
+      instanceId: "{{input.instanceId}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
   - key: oa.template.list
     name: 查询审批模板列表
     description: 列出当前用户可用的审批模板及表单 JSON Schema，发起审批前应先读取模板与必填字段。

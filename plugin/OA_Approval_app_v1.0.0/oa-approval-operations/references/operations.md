@@ -31,3 +31,7 @@
 - `oa.notification.search`（oa:read）：category、unreadOnly、limit、offset，仅本人可见消息，task包含评论，result包含撤回类型。返回 items、total、unreadCount、nextOffset；未读总数不随当前筛选变化。
 - `oa.notification.mark-read`（oa:write）：all=true 或 ids（1～100个不重复真实ID）；两者不能同时提交，任一指定ID不可见时404且整批无写入。返回实际新标记数 updatedCount，重复为0；不会修改其他成员或隐藏消息。
 - `oa.approval.preview`（oa:read）：templateId、formData、可选selectedApprovers；仅可发起模板，复用真实引擎，不产生实例。assumption=all_approved；status complete/truncated/not_simulated，hasUnresolvedApprovers 标识无法解析人员；不保证实际未来路径。进行中预测尚不开放。
+
+## 附件元信息
+
+- `oa.attachment.search`（oa:read）：instanceId 可选，默认本人上传且可见附件；指定审批单时按本人对象权限及历史字段权限过滤，limit默认20最大100，offset，返回total和nextOffset。管理员角色不会在Agent查询中自动获得全局附件访问。无文件内容、链接、storageKey。Workbench文件协议待真实平台核验。
