@@ -1,4 +1,6 @@
+import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import { Badge } from '@/components/ui/badge';
+import { MOTION_DURATION, MOTION_EASE } from '@/lib/motion';
 
 const STATUS_MAP: Record<
   string,
@@ -14,6 +16,34 @@ const STATUS_MAP: Record<
 };
 
 export function StatusBadge({ status }: { status: string }) {
+  const prefersReduced = useReducedMotion();
   const cfg = STATUS_MAP[status] ?? { label: status, variant: 'outline' as const };
-  return <Badge variant={cfg.variant}>{cfg.label}</Badge>;
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <m.span
+        key={status}
+        initial={prefersReduced ? false : { opacity: 0, scale: 0.92 }}
+        animate={{
+          opacity: 1,
+          scale: 1,
+          transition: {
+            duration: prefersReduced ? 0 : MOTION_DURATION.fast,
+            ease: MOTION_EASE.outExpo,
+          },
+        }}
+        exit={
+          prefersReduced
+            ? { opacity: 0, transition: { duration: 0 } }
+            : {
+                opacity: 0,
+                scale: 0.94,
+                transition: { duration: 0.08, ease: MOTION_EASE.inOutCubic },
+              }
+        }
+        className="inline-flex"
+      >
+        <Badge variant={cfg.variant}>{cfg.label}</Badge>
+      </m.span>
+    </AnimatePresence>
+  );
 }

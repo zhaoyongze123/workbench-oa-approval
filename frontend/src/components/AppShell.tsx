@@ -14,7 +14,13 @@ import {
   Sun,
   Users,
 } from 'lucide-react';
+import { AnimatePresence, m } from 'motion/react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import {
+  CountTick,
+  PageTransition,
+  TopLoadingBar,
+} from '@/components/motion/MotionPrimitives';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,6 +33,7 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { AbilityProvider, buildAbilityFromPacked } from '@/lib/ability';
 import { api, getDevUserId, setDevUserId } from '@/lib/api';
+import { MOTION_DURATION, MOTION_EASE, MOTION_SPRING } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 
 const ROUTE_TITLES: Record<string, string> = {
@@ -139,28 +146,40 @@ export function AppShell() {
       title={collapsed ? item.label : undefined}
       className={({ isActive }) =>
         cn(
-          'flex items-center rounded-md px-2.5 py-2 text-sm font-medium transition-colors',
+          'relative flex items-center rounded-md px-2.5 py-2 text-sm font-medium transition-colors duration-150 ease-[var(--ease-out-expo)] active:scale-[0.985]',
           collapsed ? 'justify-center' : 'justify-between',
           isActive
-            ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+            ? 'text-sidebar-accent-foreground'
             : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground',
         )
       }
     >
-      <span className="relative flex items-center gap-2.5">
-        <item.icon className="h-4 w-4 shrink-0" />
-        {collapsed && item.badge !== undefined && (
-          <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-destructive" />
-        )}
-        {!collapsed && <span>{item.label}</span>}
-      </span>
-      {!collapsed && item.badge !== undefined && (
-        <Badge
-          variant="secondary"
-          className="h-5 min-w-5 justify-center px-1.5 text-[11px]"
-        >
-          {item.badge}
-        </Badge>
+      {({ isActive }) => (
+        <>
+          {isActive && (
+            <m.span
+              layoutId="oa-sidebar-active-pill"
+              aria-hidden="true"
+              transition={MOTION_SPRING.indicator}
+              className="pointer-events-none absolute inset-0 rounded-md bg-sidebar-accent"
+            />
+          )}
+          <span className="relative z-10 flex items-center gap-2.5">
+            <item.icon className="h-4 w-4 shrink-0" />
+            {collapsed && item.badge !== undefined && (
+              <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-destructive" />
+            )}
+            {!collapsed && <span>{item.label}</span>}
+          </span>
+          {!collapsed && item.badge !== undefined && (
+            <Badge
+              variant="secondary"
+              className="relative z-10 h-5 min-w-5 justify-center px-1.5 text-[11px]"
+            >
+              <CountTick value={item.badge} />
+            </Badge>
+          )}
+        </>
       )}
     </NavLink>
   );
@@ -183,7 +202,7 @@ export function AppShell() {
       <div className="flex h-dvh overflow-hidden bg-background text-foreground">
       <aside
         className={cn(
-          'flex h-full shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-all duration-200',
+          'flex h-full shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-300 ease-[var(--ease-out-expo)]',
           collapsed ? 'w-16' : 'w-60',
         )}
       >
@@ -232,16 +251,24 @@ export function AppShell() {
             aria-label="个人中心"
             title={collapsed ? '个人中心' : undefined}
             className={cn(
-              'flex items-center gap-2.5 rounded-md px-1.5 py-1.5 transition-colors hover:bg-sidebar-accent/60',
+              'relative flex items-center gap-2.5 rounded-md px-1.5 py-1.5 transition-colors duration-150 ease-[var(--ease-out-expo)] hover:bg-sidebar-accent/60 active:scale-[0.985]',
               collapsed && 'justify-center',
-              location.pathname === '/me' && 'bg-sidebar-accent text-sidebar-accent-foreground',
+              location.pathname === '/me' && 'text-sidebar-accent-foreground',
             )}
           >
-            <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-sidebar-accent text-xs font-medium text-foreground">
+            {location.pathname === '/me' && (
+              <m.span
+                layoutId="oa-sidebar-active-pill"
+                aria-hidden="true"
+                transition={MOTION_SPRING.indicator}
+                className="pointer-events-none absolute inset-0 rounded-md bg-sidebar-accent"
+              />
+            )}
+            <span aria-hidden="true" className="relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-sidebar-accent text-xs font-medium text-foreground">
               {(currentUser?.displayName ?? 'U').slice(0, 1)}
             </span>
             {!collapsed && (
-              <div className="min-w-0 flex-1">
+              <div className="relative z-10 min-w-0 flex-1">
                 <p className="truncate text-sm font-medium leading-tight">
                   {currentUser?.displayName ?? '加载中…'}
                 </p>
@@ -283,7 +310,7 @@ export function AppShell() {
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-background/95 px-3 backdrop-blur sm:px-6">
+        <header className="relative flex h-14 shrink-0 items-center justify-between border-b border-border bg-background/95 px-3 backdrop-blur sm:px-6">
           <div className="flex items-center gap-3">
             <Button
               variant="ghost"
@@ -292,13 +319,29 @@ export function AppShell() {
               aria-label="切换侧边栏"
               onClick={() => setCollapsed((v) => !v)}
             >
-              <PanelLeft className="h-4 w-4" />
+              <PanelLeft
+                className={cn(
+                  'h-4 w-4 transition-transform duration-200 ease-[var(--ease-out-expo)]',
+                  collapsed && '-scale-x-100',
+                )}
+              />
             </Button>
             <Separator orientation="vertical" className="h-4" />
             <div className="flex items-center gap-1.5 text-sm">
               <span className="hidden text-muted-foreground sm:inline">{appName}</span>
               <span className="hidden text-muted-foreground/50 sm:inline">/</span>
-              <span className="font-medium text-foreground">{pageTitle}</span>
+              <AnimatePresence mode="wait" initial={false}>
+                <m.span
+                  key={pageTitle}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.outExpo }}
+                  className="inline-block font-medium text-foreground"
+                >
+                  {pageTitle}
+                </m.span>
+              </AnimatePresence>
             </div>
           </div>
 
@@ -310,9 +353,21 @@ export function AppShell() {
               aria-label="切换主题"
               onClick={toggleTheme}
             >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              <AnimatePresence mode="wait" initial={false}>
+                <m.span
+                  key={isDark ? 'sun' : 'moon'}
+                  initial={{ opacity: 0, rotate: -35, scale: 0.75 }}
+                  animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                  exit={{ opacity: 0, rotate: 35, scale: 0.75 }}
+                  transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.outExpo }}
+                  className="inline-flex items-center justify-center"
+                >
+                  {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                </m.span>
+              </AnimatePresence>
             </Button>
           </div>
+          <TopLoadingBar />
         </header>
 
         {isWorkspaceRoute ? (
@@ -328,7 +383,9 @@ export function AppShell() {
             className="min-h-0 flex-1 overflow-y-auto"
           >
             <div className="mx-auto max-w-6xl p-6">
-              <Outlet />
+              <PageTransition routeKey={location.pathname}>
+                <Outlet />
+              </PageTransition>
             </div>
           </main>
         )}

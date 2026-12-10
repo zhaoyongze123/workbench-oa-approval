@@ -90,7 +90,7 @@ export function OaNodeCard() {
         }
       }}
       className={cn(
-        'group w-60 cursor-pointer rounded-lg border bg-card p-3 text-left shadow-xs transition-all',
+        'group w-60 cursor-pointer rounded-lg border bg-card p-3 text-left shadow-xs transition-[border-color,box-shadow,transform] duration-150 ease-[var(--ease-out-expo)] hover:-translate-y-0.5 hover:shadow-sm',
         isSelected
           ? 'border-primary ring-2 ring-primary/15'
           : 'border-border hover:border-primary/40',
@@ -126,7 +126,7 @@ export function OaNodeCard() {
                 ctx.operation.deleteNode(node);
                 onChanged();
               }}
-              className="hidden rounded p-0.5 text-muted-foreground hover:text-destructive group-hover:block"
+              className="rounded p-0.5 text-muted-foreground opacity-0 transition-[opacity,color,transform] duration-150 ease-[var(--ease-out-expo)] hover:text-destructive active:scale-90 group-hover:opacity-100 cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>

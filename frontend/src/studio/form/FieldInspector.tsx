@@ -7,6 +7,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
+import { m } from 'motion/react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -27,6 +28,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
+import { MOTION_EASE } from '@/lib/motion';
 import type { OaFormRule } from '../../../../src/shared/form-rules/index.js';
 import {
   CONTROL_CATALOG,
@@ -136,7 +138,13 @@ export function FieldInspector({
         <SchemaJsonDrawer formSchema={formSchema} uiSchema={uiSchema} />
       </div>
 
-      <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
+      <m.div
+        key={selected.key}
+        initial={{ opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.14, ease: MOTION_EASE.outExpo }}
+        className="flex-1 space-y-4 overflow-y-auto p-4 text-xs"
+      >
         <div className="space-y-1.5">
           <label className="font-medium text-foreground">字段标题</label>
           <Input
@@ -974,7 +982,7 @@ export function FieldInspector({
             />
           </div>
         </details>
-      </div>
+      </m.div>
     </aside>
   );
 }

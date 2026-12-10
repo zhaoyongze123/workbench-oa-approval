@@ -56,7 +56,11 @@ export function ApprovalDecisionBar({
         </div>
       )}
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p
+          key={error}
+          role="alert"
+          className="oa-motion-error-shake text-sm text-destructive"
+        >
           {error}
         </p>
       )}

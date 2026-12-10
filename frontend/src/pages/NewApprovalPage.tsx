@@ -4,8 +4,10 @@ import type { RJSFSchema } from '@rjsf/utils';
 import validator from '@rjsf/validator-ajv8';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Heart, Loader2, RotateCcw, Search, Trash2, UserCheck } from 'lucide-react';
+import { AnimatePresence, m } from 'motion/react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import { PresenceSlide, SegmentedFilter } from '@/components/motion/MotionPrimitives';
 import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
 import {
   OA_RJSF_FIELDS,
@@ -19,6 +21,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { api, type DirectoryUser, type PublishedTemplate } from '@/lib/api';
+import { MOTION_DURATION, MOTION_EASE, MOTION_SPRING, getStaggerDelay } from '@/lib/motion';
 import { buildStageTitleMap, formatStageTitle } from '@/lib/stage-formatter';
 import { cn } from '@/lib/utils';
 import {
@@ -34,13 +37,13 @@ interface FlowRulePreview {
   nodeType?: 'approval' | 'handling';
 }
 
-const TEMPLATE_CATEGORIES = [
-  '全部',
-  '人事行政',
-  '财务管理',
-  '采购资产',
-  '法务综合',
-  '通用',
+const TEMPLATE_CATEGORY_OPTIONS = [
+  { value: '全部', label: '全部' },
+  { value: '人事行政', label: '人事行政' },
+  { value: '财务管理', label: '财务管理' },
+  { value: '采购资产', label: '采购资产' },
+  { value: '法务综合', label: '法务综合' },
+  { value: '通用', label: '通用' },
 ];
 
 function hasFormContent(data: Record<string, unknown>): boolean {
@@ -349,20 +352,14 @@ export function NewApprovalPage() {
             />
           </div>
 
-          <div className="flex flex-wrap gap-1">
-            {TEMPLATE_CATEGORIES.map((cat) => (
-              <Button
-                key={cat}
-                type="button"
-                variant={categoryFilter === cat ? 'secondary' : 'ghost'}
-                size="sm"
-                className="h-7 px-2 text-xs"
-                onClick={() => setCategoryFilter(cat)}
-              >
-                {cat}
-              </Button>
-            ))}
-          </div>
+          <SegmentedFilter
+            layoutId="new-approval-category-pill"
+            value={categoryFilter}
+            options={TEMPLATE_CATEGORY_OPTIONS}
+            onChange={setCategoryFilter}
+            ariaLabel="审批模板分类筛选"
+            className="w-full"
+          />
 
           <div className="space-y-2">
             {filteredTemplates.length === 0 ? (
@@ -374,37 +371,39 @@ export function NewApprovalPage() {
                 const isSelected = activeTemplate?.id === tpl.id;
                 const isFavorite = preferencesQuery.data?.preferences.favoriteTemplateIds.includes(tpl.id) ?? false;
                 return (
-                  <div
+                  <m.div
                     key={tpl.id}
+                    layout="position"
+                    transition={MOTION_SPRING.gentle}
                     className={cn(
-                      'relative rounded-lg border transition-colors',
+                      'relative rounded-lg border transition-[background-color,border-color,box-shadow] duration-150 ease-[var(--ease-out-expo)]',
                       isSelected
                         ? 'border-foreground/25 bg-accent/70 shadow-2xs'
-                        : 'bg-card hover:bg-muted/50',
+                        : 'bg-card hover:border-foreground/15 hover:bg-muted/50',
                     )}
                   >
                     <button
                       type="button"
                       data-testid={`tpl-card-${tpl.code}`}
                       onClick={() => handleSelectTemplate(tpl)}
-                      className="w-full cursor-pointer p-3.5 pr-11 text-left"
+                      className="w-full cursor-pointer p-3.5 pr-11 text-left transition-transform duration-150 ease-[var(--ease-out-expo)] active:scale-[0.99]"
                     >
-                    <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-2 text-sm font-medium">
-                        <FileText className="h-4 w-4 text-muted-foreground" />
-                        {tpl.name}
-                      </span>
-                      {tpl.category && (
-                        <Badge variant="outline" className="text-[11px] font-normal">
-                          {tpl.category}
-                        </Badge>
+                      <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-2 text-sm font-medium">
+                          <FileText className="h-4 w-4 text-muted-foreground" />
+                          {tpl.name}
+                        </span>
+                        {tpl.category && (
+                          <Badge variant="outline" className="text-[11px] font-normal">
+                            {tpl.category}
+                          </Badge>
+                        )}
+                      </div>
+                      {tpl.description && (
+                        <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">
+                          {tpl.description}
+                        </p>
                       )}
-                    </div>
-                    {tpl.description && (
-                      <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">
-                        {tpl.description}
-                      </p>
-                    )}
                     </button>
                     <Button
                       type="button"
@@ -419,9 +418,22 @@ export function NewApprovalPage() {
                         favoriteMutation.mutate(isFavorite ? current.filter((id) => id !== tpl.id) : [...current, tpl.id]);
                       }}
                     >
-                      <Heart className={cn('h-4 w-4', isFavorite && 'fill-current text-primary')} />
+                      <m.span
+                        key={isFavorite ? 'fav' : 'unfav'}
+                        initial={{ scale: 0.85 }}
+                        animate={{ scale: 1 }}
+                        transition={MOTION_SPRING.snappy}
+                        className="inline-flex"
+                      >
+                        <Heart
+                          className={cn(
+                            'h-4 w-4 transition-colors duration-150',
+                            isFavorite && 'fill-current text-primary',
+                          )}
+                        />
+                      </m.span>
                     </Button>
-                  </div>
+                  </m.div>
                 );
               })
             )}
@@ -434,7 +446,7 @@ export function NewApprovalPage() {
               <CardTitle>{activeTemplate?.name ?? '选择审批模板'}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {relaunchFromId && Boolean(relaunchQuery.data) && (
+              <PresenceSlide show={Boolean(relaunchFromId && relaunchQuery.data)}>
                 <div
                   data-testid="relaunch-banner"
                   className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
@@ -444,132 +456,163 @@ export function NewApprovalPage() {
                     已载入原审批单内容，可修改后重新发起
                   </span>
                 </div>
-              )}
-              {draftBanner && (
-                <div
-                  data-testid="draft-restore-banner"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs"
-                >
-                  <span className="text-foreground/85">
-                    检测到上次未提交的草稿（保存于{' '}
-                    {new Date(draftBanner.savedAt).toLocaleTimeString('zh-CN')}）
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      className="h-6 px-2 text-xs"
-                      data-testid="restore-draft-btn"
-                      onClick={() => {
-                        setFormData(draftBanner.formData);
-                        setHasUserEdited(true);
-                        if (draftKey) {
-                          setDismissedDraftKeys((prev) => ({
-                            ...prev,
-                            [draftKey]: true,
-                          }));
-                        }
-                        toast.success('已恢复草稿内容');
-                      }}
-                    >
-                      恢复草稿
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 px-2 text-xs text-muted-foreground"
-                      onClick={() => {
-                        if (draftKey) {
-                          window.localStorage.removeItem(draftKey);
-                          setDismissedDraftKeys((prev) => ({
-                            ...prev,
-                            [draftKey]: true,
-                          }));
-                        }
-                      }}
-                    >
-                      <Trash2 className="h-3 w-3" />
-                      丢弃
-                    </Button>
+              </PresenceSlide>
+              <PresenceSlide show={Boolean(draftBanner)}>
+                {draftBanner ? (
+                  <div
+                    data-testid="draft-restore-banner"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs"
+                  >
+                    <span className="text-foreground/85">
+                      检测到上次未提交的草稿（保存于{' '}
+                      {new Date(draftBanner.savedAt).toLocaleTimeString('zh-CN')}）
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="h-6 px-2 text-xs"
+                        data-testid="restore-draft-btn"
+                        onClick={() => {
+                          setFormData(draftBanner.formData);
+                          setHasUserEdited(true);
+                          if (draftKey) {
+                            setDismissedDraftKeys((prev) => ({
+                              ...prev,
+                              [draftKey]: true,
+                            }));
+                          }
+                          toast.success('已恢复草稿内容');
+                        }}
+                      >
+                        恢复草稿
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-xs text-muted-foreground"
+                        onClick={() => {
+                          if (draftKey) {
+                            window.localStorage.removeItem(draftKey);
+                            setDismissedDraftKeys((prev) => ({
+                              ...prev,
+                              [draftKey]: true,
+                            }));
+                          }
+                        }}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        丢弃
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              )}
-              {submitError && (
-                <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                ) : null}
+              </PresenceSlide>
+              <PresenceSlide show={Boolean(submitError)}>
+                <div
+                  key={submitError ?? 'no-error'}
+                  role="alert"
+                  className="oa-motion-error-shake rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                >
                   提交审批失败：{submitError}（请检查填写内容后重试）
                 </div>
-              )}
-              {activeTemplate ? (
-                <Form
-                  key={activeTemplate.versionId}
-                  schema={visibleSchema as RJSFSchema}
-                  uiSchema={visibleUiSchema}
-                  formData={effectiveFormData}
-                  validator={validator}
-                  widgets={OA_RJSF_WIDGETS}
-                  fields={OA_RJSF_FIELDS}
-                  templates={OA_RJSF_TEMPLATES}
-                  onChange={(evt) => {
-                    const raw = (evt.formData ?? {}) as Record<string, unknown>;
-                    const { nextData } = applyFormulasAndLinkage(
-                      activeTemplate.formSchema,
-                      raw,
-                    );
-                    setHasUserEdited(true);
-                    setFormData(nextData);
-                    if (submitError) {
-                      setIdempotencyKey(crypto.randomUUID());
-                      setSubmitError(null);
-                    }
-                  }}
-                  onSubmit={({ formData: submitted }) =>
-                    createMutation.mutate(
-                      (submitted ?? {}) as Record<string, unknown>,
-                    )
-                  }
-                >
-                  {flowEntries
-                    .filter(([, r]) => r.assigneeType === 'self_select')
-                    .map(([stageId]) => {
-                      const picked = selectedApprovers[stageId] ?? [];
-                      return (
-                        <div
-                          key={stageId}
-                          className="mb-4 space-y-2 rounded-lg border bg-muted/20 p-3 text-xs"
-                        >
-                          <div className="font-medium text-foreground">
-                            自选审批人（{formatStageTitle(stageId, stageTitleMap)}）
-                          </div>
-                          <MemberGroupPicker
-                            mode="users-only"
-                            users={usersQuery.data?.users ?? []}
-                            selectedUserIds={picked}
-                            onChangeUsers={(ids) =>
-                              setSelectedApprovers((prev) => ({
-                                ...prev,
-                                [stageId]: ids,
-                              }))
-                            }
-                            searchPlaceholder="搜索审批人…"
-                          />
-                        </div>
-                      );
-                    })}
-                  <div className="pt-2">
-                    <Button
-                      type="submit"
-                      data-testid="submit-approval-btn"
-                      disabled={createMutation.isPending}
+              </PresenceSlide>
+              <AnimatePresence mode="wait" initial={false}>
+                {activeTemplate ? (
+                  <m.div
+                    key={activeTemplate.versionId}
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{
+                      opacity: 1,
+                      y: 0,
+                      transition: { duration: 0.14, ease: MOTION_EASE.outExpo },
+                    }}
+                    exit={{
+                      opacity: 0,
+                      y: -2,
+                      transition: { duration: 0.08, ease: MOTION_EASE.inOutCubic },
+                    }}
+                  >
+                    <Form
+                      schema={visibleSchema as RJSFSchema}
+                      uiSchema={visibleUiSchema}
+                      formData={effectiveFormData}
+                      validator={validator}
+                      widgets={OA_RJSF_WIDGETS}
+                      fields={OA_RJSF_FIELDS}
+                      templates={OA_RJSF_TEMPLATES}
+                      onChange={(evt) => {
+                        const raw = (evt.formData ?? {}) as Record<string, unknown>;
+                        const { nextData } = applyFormulasAndLinkage(
+                          activeTemplate.formSchema,
+                          raw,
+                        );
+                        setHasUserEdited(true);
+                        setFormData(nextData);
+                        if (submitError) {
+                          setIdempotencyKey(crypto.randomUUID());
+                          setSubmitError(null);
+                        }
+                      }}
+                      onSubmit={({ formData: submitted }) =>
+                        createMutation.mutate(
+                          (submitted ?? {}) as Record<string, unknown>,
+                        )
+                      }
                     >
-                      {createMutation.isPending ? '提交中…' : '提交审批'}
-                    </Button>
-                  </div>
-                </Form>
-              ) : (
-                <p className="text-sm text-muted-foreground">暂无可用模板</p>
-              )}
+                      {flowEntries
+                        .filter(([, r]) => r.assigneeType === 'self_select')
+                        .map(([stageId]) => {
+                          const picked = selectedApprovers[stageId] ?? [];
+                          return (
+                            <div
+                              key={stageId}
+                              className="mb-4 space-y-2 rounded-lg border bg-muted/20 p-3 text-xs"
+                            >
+                              <div className="font-medium text-foreground">
+                                自选审批人（{formatStageTitle(stageId, stageTitleMap)}）
+                              </div>
+                              <MemberGroupPicker
+                                mode="users-only"
+                                users={usersQuery.data?.users ?? []}
+                                selectedUserIds={picked}
+                                onChangeUsers={(ids) =>
+                                  setSelectedApprovers((prev) => ({
+                                    ...prev,
+                                    [stageId]: ids,
+                                  }))
+                                }
+                                searchPlaceholder="搜索审批人…"
+                              />
+                            </div>
+                          );
+                        })}
+                      <div className="pt-2">
+                        <Button
+                          type="submit"
+                          data-testid="submit-approval-btn"
+                          disabled={createMutation.isPending}
+                        >
+                          {createMutation.isPending ? '提交中…' : '提交审批'}
+                        </Button>
+                      </div>
+                    </Form>
+                  </m.div>
+                ) : (
+                  <m.p
+                    key="no-template"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.14 }}
+                    className="text-sm text-muted-foreground"
+                  >
+                    暂无可用模板
+                  </m.p>
+                )}
+              </AnimatePresence>
             </CardContent>
           </Card>
 
@@ -592,77 +635,89 @@ export function NewApprovalPage() {
                   data-testid="dynamic-flow-preview"
                   className="relative pl-5 space-y-3 before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-px before:bg-border"
                 >
-                  {(previewFlowQuery.data?.stages ??
-                    flowEntries.map(([stageId, rule]) => ({
-                      id: stageId,
-                      name: formatStageTitle(stageId, stageTitleMap),
-                      kind: (rule.nodeType ?? 'approval') as 'approval' | 'handling' | 'cc',
-                      mode: rule.mode,
-                      assigneeIds: rule.assigneeIds ?? [],
-                      autoPassedReason: undefined,
-                      unresolved: rule.assigneeType === 'self_select',
-                    }))).map((stage, idx) => {
-                    const approverLabel =
-                      stage.assigneeIds.length > 0
-                        ? stage.assigneeIds
-                            .map((id) => userMap.get(id)?.displayName ?? id)
-                            .join('、')
-                        : stage.unresolved
-                          ? '待选择或根据表单计算'
-                          : '未匹配到人员';
-                    const modeLabel =
-                      stage.kind === 'cc'
-                        ? '抄送'
-                        : stage.mode === 'all'
-                          ? '会签'
-                          : stage.mode === 'sequential'
-                            ? '依次审批'
-                            : '或签';
-                    return (
-                      <div
-                        key={stage.id}
-                        data-testid={`preview-stage-${stage.id}`}
-                        className="relative flex items-center justify-between gap-2 text-sm"
-                      >
-                        <span
-                          className={cn(
-                            'absolute -left-5 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-background',
-                            stage.kind === 'cc'
-                              ? 'bg-sky-500'
-                              : stage.autoPassedReason
-                                ? 'bg-muted-foreground/40'
-                                : 'bg-foreground/70',
-                          )}
-                        />
-                        <div className="min-w-0">
-                          <span className="font-medium">
-                            {stage.kind === 'cc'
-                              ? `抄送 · ${stage.name}`
-                              : `第 ${idx + 1} 级 · ${stage.name}`}
-                          </span>
-                          <Separator orientation="vertical" className="mx-2 inline-block h-3" />
-                          <span className="text-xs text-muted-foreground">
-                            {approverLabel}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {stage.autoPassedReason && (
-                            <Badge variant="secondary" className="text-[11px]">
-                              自动跳过
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {(previewFlowQuery.data?.stages ??
+                      flowEntries.map(([stageId, rule]) => ({
+                        id: stageId,
+                        name: formatStageTitle(stageId, stageTitleMap),
+                        kind: (rule.nodeType ?? 'approval') as 'approval' | 'handling' | 'cc',
+                        mode: rule.mode,
+                        assigneeIds: rule.assigneeIds ?? [],
+                        autoPassedReason: undefined,
+                        unresolved: rule.assigneeType === 'self_select',
+                      }))).map((stage, idx) => {
+                      const approverLabel =
+                        stage.assigneeIds.length > 0
+                          ? stage.assigneeIds
+                              .map((id) => userMap.get(id)?.displayName ?? id)
+                              .join('、')
+                          : stage.unresolved
+                            ? '待选择或根据表单计算'
+                            : '未匹配到人员';
+                      const modeLabel =
+                        stage.kind === 'cc'
+                          ? '抄送'
+                          : stage.mode === 'all'
+                            ? '会签'
+                            : stage.mode === 'sequential'
+                              ? '依次审批'
+                              : '或签';
+                      return (
+                        <m.div
+                          key={stage.id}
+                          layout="position"
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{
+                            layout: MOTION_SPRING.gentle,
+                            duration: MOTION_DURATION.fast,
+                            delay: getStaggerDelay(idx, 24, 140),
+                            ease: MOTION_EASE.outExpo,
+                          }}
+                          data-testid={`preview-stage-${stage.id}`}
+                          className="relative flex items-center justify-between gap-2 text-sm"
+                        >
+                          <span
+                            className={cn(
+                              'absolute -left-5 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-background transition-colors duration-150',
+                              stage.kind === 'cc'
+                                ? 'bg-sky-500'
+                                : stage.autoPassedReason
+                                  ? 'bg-muted-foreground/40'
+                                  : 'bg-foreground/70',
+                            )}
+                          />
+                          <div className="min-w-0">
+                            <span className="font-medium">
+                              {stage.kind === 'cc'
+                                ? `抄送 · ${stage.name}`
+                                : `第 ${idx + 1} 级 · ${stage.name}`}
+                            </span>
+                            <Separator orientation="vertical" className="mx-2 inline-block h-3" />
+                            <span className="text-xs text-muted-foreground">
+                              {approverLabel}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {stage.autoPassedReason && (
+                              <Badge variant="secondary" className="text-[11px]">
+                                自动跳过
+                              </Badge>
+                            )}
+                            {stage.kind === 'handling' && (
+                              <Badge variant="secondary" className="text-[11px]">
+                                办理
+                              </Badge>
+                            )}
+                            <Badge variant="outline" className="text-[11px]">
+                              {modeLabel}
                             </Badge>
-                          )}
-                          {stage.kind === 'handling' && (
-                            <Badge variant="secondary" className="text-[11px]">
-                              办理
-                            </Badge>
-                          )}
-                          <Badge variant="outline" className="text-[11px]">
-                            {modeLabel}
-                          </Badge>
-                        </div>
-                      </div>
-                    );
-                  })}
+                          </div>
+                        </m.div>
+                      );
+                    })}
+                  </AnimatePresence>
                 </div>
               </CardContent>
             </Card>

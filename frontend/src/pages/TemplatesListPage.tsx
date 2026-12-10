@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Layers, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Copy, Layers, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/composite/EmptyState';
 import { FormDialog } from '@/components/composite/FormDialog';
+import { PresenceSlide, SegmentedFilter } from '@/components/motion/MotionPrimitives';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,6 +25,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { api, type AdminTemplate } from '@/lib/api';
+import { cn } from '@/lib/utils';
 
 const CATEGORIES = [
   { value: 'all', label: '全部分类' },
@@ -44,6 +46,7 @@ export function TemplatesListPage() {
   const [newCode, setNewCode] = useState('');
   const [newCategory, setNewCategory] = useState('通用');
   const [newDescription, setNewDescription] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
   const templatesQuery = useQuery({
@@ -177,6 +180,7 @@ export function TemplatesListPage() {
           className="gap-1.5"
           onClick={() => {
             setCreateError(null);
+            setShowAdvanced(false);
             setCreateOpen(true);
           }}
         >
@@ -186,20 +190,13 @@ export function TemplatesListPage() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {CATEGORIES.map((cat) => (
-            <Button
-              key={cat.value}
-              type="button"
-              size="sm"
-              variant={categoryFilter === cat.value ? 'secondary' : 'ghost'}
-              className="h-8 text-xs"
-              onClick={() => setCategoryFilter(cat.value)}
-            >
-              {cat.label}
-            </Button>
-          ))}
-        </div>
+        <SegmentedFilter
+          layoutId="templates-category-pill"
+          value={categoryFilter}
+          options={CATEGORIES}
+          onChange={setCategoryFilter}
+          ariaLabel="模板分类筛选"
+        />
         <div className="relative w-64">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
@@ -371,21 +368,40 @@ export function TemplatesListPage() {
               placeholder="适用场景说明"
             />
           </div>
-          <details className="rounded-md border bg-muted/20 px-3 py-2 text-xs">
-            <summary className="cursor-pointer font-medium text-muted-foreground">
-              高级选项（可选）
-            </summary>
-            <div className="mt-2 space-y-1.5">
-              <label className="text-xs font-medium">自定义标识（留空自动生成）</label>
-              <Input
-                value={newCode}
-                onChange={(e) => setNewCode(e.target.value)}
-                placeholder="例如：business_trip"
+          <div className="rounded-md border bg-muted/20 px-3 py-2 text-xs">
+            <button
+              type="button"
+              aria-expanded={showAdvanced}
+              onClick={() => setShowAdvanced((v) => !v)}
+              className="flex w-full cursor-pointer items-center justify-between font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground"
+            >
+              <span>高级选项（可选）</span>
+              <ChevronDown
+                className={cn(
+                  'h-3.5 w-3.5 transition-transform duration-200 ease-[var(--ease-out-expo)]',
+                  showAdvanced && 'rotate-180',
+                )}
               />
-            </div>
-          </details>
+            </button>
+            <PresenceSlide show={showAdvanced}>
+              <div className="mt-2 space-y-1.5 pt-1">
+                <label className="text-xs font-medium">自定义标识（留空自动生成）</label>
+                <Input
+                  value={newCode}
+                  onChange={(e) => setNewCode(e.target.value)}
+                  placeholder="例如：business_trip"
+                />
+              </div>
+            </PresenceSlide>
+          </div>
           {createError && (
-            <p className="text-xs text-destructive">{createError}</p>
+            <p
+              key={createError}
+              role="alert"
+              className="oa-motion-error-shake text-xs text-destructive"
+            >
+              {createError}
+            </p>
           )}
         </div>
       </FormDialog>

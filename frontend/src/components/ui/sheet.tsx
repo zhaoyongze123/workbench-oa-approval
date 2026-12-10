@@ -14,16 +14,16 @@ export function SheetContent({
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px]" />
+      <DialogPrimitive.Overlay className="oa-motion-overlay fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px]" />
       <DialogPrimitive.Content
         className={cn(
-          'fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-2xl flex-col border-l bg-background shadow-xl focus:outline-none',
+          'oa-motion-sheet-right fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-2xl flex-col border-l bg-background ring-1 ring-border/60 shadow-2xl focus:outline-none',
           className,
         )}
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 hover:opacity-100 focus:outline-none cursor-pointer">
+        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 transition-[opacity,background-color,transform] duration-150 ease-[var(--ease-out-expo)] hover:bg-accent hover:opacity-100 active:scale-90 focus:outline-none cursor-pointer">
           <X className="h-4 w-4" />
           <span className="sr-only">关闭</span>
         </DialogPrimitive.Close>

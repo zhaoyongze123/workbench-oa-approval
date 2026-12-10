@@ -14,7 +14,7 @@ export function DialogOverlay({
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>) {
   return (
     <DialogPrimitive.Overlay
-      className={cn('fixed inset-0 z-50 bg-foreground/20 backdrop-blur-[1px]', className)}
+      className={cn('oa-motion-overlay fixed inset-0 z-50 bg-foreground/20 backdrop-blur-[2px]', className)}
       {...props}
     />
   );
@@ -33,14 +33,14 @@ export function DialogContent({
       <DialogOverlay />
       <DialogPrimitive.Content
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-card text-card-foreground shadow-lg focus:outline-none',
+          'oa-motion-dialog fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-card text-card-foreground ring-1 ring-border/60 shadow-2xl focus:outline-none',
           className,
         )}
         {...props}
       >
         {children}
         {showCloseButton && (
-          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:outline-none cursor-pointer">
+          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 transition-[opacity,background-color,transform] duration-150 ease-[var(--ease-out-expo)] hover:bg-accent hover:opacity-100 active:scale-90 focus:outline-none cursor-pointer">
             <X className="h-4 w-4" />
             <span className="sr-only">关闭</span>
           </DialogPrimitive.Close>
