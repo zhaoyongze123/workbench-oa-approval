@@ -24,6 +24,7 @@ import {
   SettingsPublicController,
 } from './settings/settings.controller.js';
 import { SettingsService } from './settings/settings.service.js';
+import { AnalyticsActionsController } from './workbench/action-analytics.controller.js';
 import { AnalyticsController } from './analytics/analytics.controller.js';
 import { AnalyticsService } from './analytics/analytics.service.js';
 import { ApprovalAccessPolicy } from './approval/approval.policy.js';
@@ -81,6 +82,7 @@ export class AppModule implements NestModule {
             'oa:template:read': '查询模板摘要、配置与版本',
             'oa:template:design': '设计、校验和模拟审批模板草稿',
             'oa:template:publish': '发布及管理正式模板生效状态',
+            'oa:analytics:read': '读取经授权的OA业务统计',
           },
         }),
       ],
@@ -91,6 +93,7 @@ export class AppModule implements NestModule {
         WebApprovalController,
         UserAdminController,
         AnalyticsController,
+        AnalyticsActionsController,
         AttachmentController,
         SettingsController,
         SettingsPublicController,

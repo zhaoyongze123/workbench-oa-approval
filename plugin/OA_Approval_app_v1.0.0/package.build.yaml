@@ -37,3 +37,7 @@ skills:
       - oa.template.simulate
       - oa.template.validate
       - oa.template.versions
+  - key: oa-business-analysis
+    entry: oa-business-analysis/SKILL.md
+    actionIds:
+      - oa.analytics.query

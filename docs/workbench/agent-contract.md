@@ -13,6 +13,7 @@
 | oa.approval.search / oa.task.search | oa:read | 本人范围内审批元信息及本人待办分页，UTC创建时间筛选（审批摘要），稳定排序，不附全部表单或待办 | 可重试；默认20最大100；业务字段筛选暂不支持 |
 | oa.notification.search / oa.notification.mark-read | oa:read / oa:write | 本人可见站内信分页、指定或全部已读；混合越权整批拒绝 | 已读操作幂等；返回新增已读数 |
 | oa.approval.preview | oa:read | 本人可发起模板无副作用预测；假定全部同意，显式状态及未解析人员标志 | 不产生审批；不代表实际未来路径 |
+| oa.analytics.query | oa:analytics:read | CASL管理员 + 委托身份；UTC创建时间队列，最长366天；完整概览、时间或模板有界分组、可选数值字段统计 | 历史隐藏字段拒绝；分组截断及耗时样本数显式返回；人员分析及导出待开放 |
 | oa.context.get | oa:read | 无参数，仅本人平台身份、OA组织摘要及业务偏好；不含模拟头像/资料URL，不授予管理权限 | 查询可重试，no-store/private；未知参数400 |
 | oa.workbench.summary | oa:read | 无参数，仅本人todo/done/initiated/cc与可见未读计数，与Web共用摘要服务 | 查询可重试；未知参数400；无权/停用拒绝 |
 | oa.template.list | oa:read | 仅当前成员可发起的已发布模板 | 查询可重试 |
@@ -65,3 +66,7 @@ node scripts/export-contract.mjs --publish --skill --skill-key oa-template-desig
 
 ACE-4首批仅开放本人上下文读取，复用UserService.getSessionProfile与UserPreferencesService。组织写入、偏好写入、分析和受控设置仍未在Agent开放；真实Workbench发现和授权待联调。
 ACE-2后续已开放有界目录与模板发现；退回、催办、批量、附件等按Issue逐项验收。模板完整设计链与SDK/多Skill应用包仅完成本地验证，不能据此将六专项或真实Workbench联调判定完成。
+
+### 统计口径补充
+
+`oa.analytics.query` 基于审批发起时间筛选，状态及SLA是查询时点状态，不是历史时点快照；耗时指标基于有效时间戳的已同意/驳回实例，小时、nearest-rank百分位。Web统计共享同一概览及分组实现。Web CSV/JSON导出超过2000条明确拒绝并提示缩小范围，不再静默截断。历史隐藏字段采用跨版本保守拒绝；金额单位由业务字段定义，服务端不猜测。

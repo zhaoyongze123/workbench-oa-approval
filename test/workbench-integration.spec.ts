@@ -512,6 +512,21 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     expect(validateDetail(createRes.body), JSON.stringify(validateDetail.errors)).toBe(
       true,
     );
+    const analyticsQuery = (wb: string, scope = 'oa:analytics:read') => request(server)
+      .post('/api/actions/analytics/query')
+      .set('x-workbench-gateway-actor', signActionToken(wb, 'oa.analytics.query', 'POST', scope));
+    const statsRange = {
+      from: new Date(Date.now() - 86400000).toISOString(),
+      to: new Date(Date.now() + 86400000).toISOString(),
+      templateId: tpl.id,
+    };
+    await analyticsQuery('1001').send(statsRange).expect(403);
+    await analyticsQuery('1000', 'oa:read').send(statsRange).expect(403);
+    await analyticsQuery('1000').send({ ...statsRange, from: '2000-01-01T00:00:00.000Z' }).expect(400);
+    const stats = await analyticsQuery('1000').send(statsRange).expect(200);
+    expect(stats.body.overview.total).toBe(1);
+    expect(stats.body.period.cohort).toBe('instance_created_at');
+
     const instanceId = createRes.body.instance.id as string;
     expect('bpmnStateJson' in createRes.body.instance).toBe(false);
 

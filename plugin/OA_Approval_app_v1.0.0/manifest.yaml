@@ -146,6 +146,40 @@ actions:
       templateId: "{{input.templateId}}"
       formData: "{{input.formData}}"
       selectedApprovers: "{{input.selectedApprovers}}"
+  - key: oa.analytics.query
+    name: 统计审批数量、效率与趋势
+    description: 仅授权管理员，按审批发起UTC时间范围统计全量指标，最多366天；可选模板、业务数值字段及有界分组。
+    method: POST
+    url: "{{base}}/api/actions/analytics/query"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:analytics:read
+    input:
+      from:
+        type: string
+        required: true
+      to:
+        type: string
+        required: true
+      templateId:
+        type: string
+      metricField:
+        type: string
+      groupBy:
+        type: string
+        enum: [overview, day, week, month, template]
+        default: overview
+      limit:
+        type: integer
+        default: 20
+    body:
+      from: "{{input.from}}"
+      to: "{{input.to}}"
+      templateId: "{{input.templateId}}"
+      metricField: "{{input.metricField}}"
+      groupBy: "{{input.groupBy}}"
+      limit: "{{input.limit}}"
   - key: oa.template.list
     name: 查询审批模板列表
     description: 列出当前用户可用的审批模板及表单 JSON Schema，发起审批前应先读取模板与必填字段。
