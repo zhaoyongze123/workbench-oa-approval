@@ -131,6 +131,24 @@ describe('SQLite Query Budget & Index Plan Guardrails', () => {
       expect(todo.items.length).toBe(20);
       expect(todo.total).toBe(30);
       expect(todoQueries.length).toBeLessThanOrEqual(2);
+
+      executed.length = 0;
+      const summary = approvals.searchInstances(approver.id, { scope: 'todo', templateId: draft.id, limit: 10 });
+      expect(summary.total).toBe(30);
+      expect(summary.items).toHaveLength(10);
+      expect(summary.nextOffset).toBe(10);
+      expect(summary.items[0]).not.toHaveProperty('formData');
+      expect(executed.length).toBeLessThanOrEqual(2);
+      expect(executed.every((q) => !q.sql.includes('form_data_json') && !q.sql.includes('bpmn_state_json'))).toBe(true);
+      const next = approvals.searchInstances(approver.id, { scope: 'todo', limit: 10, offset: 10 });
+      expect(next.items.every((item) => !summary.items.some((first) => first.id === item.id))).toBe(true);
+
+      executed.length = 0;
+      const tasks = approvals.searchMyTodoTasks(approver.id, { limit: 5 });
+      expect(tasks.total).toBe(30);
+      expect(tasks.items).toHaveLength(5);
+      expect(tasks.nextOffset).toBe(5);
+      expect(executed.length).toBeLessThanOrEqual(2);
     } finally {
       dbCtx.sqlite.prepare = origPrepare;
     }

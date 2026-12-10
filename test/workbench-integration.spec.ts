@@ -211,8 +211,17 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
       });
     }
     expect(contract['x-workbench-scopes'].map((s) => s.code).sort()).toEqual([
+      'oa:analytics:read',
+      'oa:audit:read',
+      'oa:org:admin:read',
+      'oa:org:admin:role',
+      'oa:org:admin:status',
+      'oa:org:admin:write',
       'oa:org:read',
       'oa:read',
+      'oa:settings:read',
+      'oa:settings:write',
+      'oa:system:read',
       'oa:template:design',
       'oa:template:publish',
       'oa:template:read',
@@ -400,12 +409,32 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     expect((await contextRequest('1001').expect(200)).body.preferences).toEqual(
       customPreferences,
     );
+    const preferencesRequest = (userId: string, scope = 'oa:write') =>
+      request(server)
+        .post('/api/actions/personal/preferences/update')
+        .set('x-workbench-gateway-actor', signActionToken(userId, 'oa.preferences.update', 'POST', scope));
+    const beforePatch = (await contextRequest('1001').expect(200)).body.preferencesDigest as string;
+    const patchInput = { expectedDigest: beforePatch, patch: { notifications: { reminder: false } } };
+    await request(server).post('/api/actions/personal/preferences/update').send(patchInput).expect(401);
+    await preferencesRequest('1001', 'oa:read').send(patchInput).expect(403);
+    await preferencesRequest('1001').send({ ...patchInput, userId: '1002' }).expect(400);
+    await preferencesRequest('1001').send({ ...patchInput, patch: {} }).expect(400);
+    await preferencesRequest('1001').send({ ...patchInput, patch: { favoriteTemplateIds: ['unknown-template'] } }).expect(403);
+    await preferencesRequest('1002').send(patchInput).expect(409);
+    const patched = await preferencesRequest('1001').send(patchInput).expect(200);
+    expect(patched.body.preferences).toEqual({
+      ...customPreferences,
+      notifications: { ...customPreferences.notifications, reminder: false },
+    });
+    await preferencesRequest('1001').send(patchInput).expect(409);
+    expect((await contextRequest('1001').expect(200)).body.preferences).toEqual(patched.body.preferences);
     const otherContext = await contextRequest('1002').expect(200);
     expect(otherContext.body.user.workbenchUserId).toBe('1002');
     expect(otherContext.body.preferences.commonComments).not.toContain('本人意见');
     dbCtx.sqlite.prepare('UPDATE users SET is_active = 0 WHERE id = ?').run(mgr.id);
     try {
       await contextRequest('1002').expect(403);
+      await preferencesRequest('1002').send(patchInput).expect(403);
     } finally {
       dbCtx.sqlite.prepare('UPDATE users SET is_active = 1 WHERE id = ?').run(mgr.id);
     }
@@ -512,8 +541,89 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     expect(validateDetail(createRes.body), JSON.stringify(validateDetail.errors)).toBe(
       true,
     );
+    const analyticsQuery = (wb: string, scope = 'oa:analytics:read') => request(server)
+      .post('/api/actions/analytics/query')
+      .set('x-workbench-gateway-actor', signActionToken(wb, 'oa.analytics.query', 'POST', scope));
+    const statsRange = {
+      from: new Date(Date.now() - 86400000).toISOString(),
+      to: new Date(Date.now() + 86400000).toISOString(),
+      templateId: tpl.id,
+    };
+    await analyticsQuery('1001').send(statsRange).expect(403);
+    await analyticsQuery('1000', 'oa:read').send(statsRange).expect(403);
+    await analyticsQuery('1000').send({ ...statsRange, from: '2000-01-01T00:00:00.000Z' }).expect(400);
+    const stats = await analyticsQuery('1000').send(statsRange).expect(200);
+    expect(stats.body.overview.total).toBe(1);
+    expect(stats.body.period.cohort).toBe('instance_created_at');
+
+    const systemGet = (wb: string, endpoint: string, id: string, scope: string) => request(server)
+      .get('/api/actions/system/' + endpoint)
+      .set('x-workbench-gateway-actor', signActionToken(wb, id, 'GET', scope));
+    const systemUpdate = (wb: string, scope = 'oa:settings:write') => request(server)
+      .post('/api/actions/system/settings/update')
+      .set('x-workbench-gateway-actor', signActionToken(wb, 'oa.settings.update', 'POST', scope));
+    await systemGet('1001', 'settings', 'oa.settings.get', 'oa:settings:read').expect(403);
+    await systemGet('1000', 'settings', 'oa.settings.get', 'oa:read').expect(403);
+    const config = await systemGet('1000', 'settings', 'oa.settings.get', 'oa:settings:read').expect(200);
+    expect(config.body.settings.general.appName).toBeDefined();
+    await systemUpdate('1000').send({ mode: 'plan', category: 'security', patch: { auditRetentionDays: 7 } }).expect(400);
+    await systemUpdate('1001').send({ mode: 'plan', category: 'general', patch: { appName: 'Agent确认测试' } }).expect(403);
+    const plan = await systemUpdate('1000').send({ mode: 'plan', category: 'general', patch: { appName: 'Agent确认测试' } }).expect(200);
+    const change = { mode: 'confirm', category: 'general', patch: plan.body.patch, expectedDigest: plan.body.expectedDigest, confirmedChangeDigest: plan.body.changeDigest };
+    await systemUpdate('1000').send({ ...change, patch: { appName: '被篡改' } }).expect(409);
+    const confirmed = await systemUpdate('1000').send(change).expect(200);
+    expect(confirmed.body.settings.general.appName).toBe('Agent确认测试');
+    await systemUpdate('1000').send(change).expect(409);
+    const status = await systemGet('1000', 'status', 'oa.system.status', 'oa:system:read').expect(200);
+    expect(status.body.platformConnectivity).toBe('not_checked');
+    expect(status.body).not.toHaveProperty('workbench');
+
+    const accountSearch = (wb: string, scope = 'oa:org:admin:read') => request(server)
+      .post('/api/actions/account-admin/search')
+      .set('x-workbench-gateway-actor', signActionToken(wb, 'oa.admin.user.search', 'POST', scope));
+    await accountSearch('1001').send({}).expect(403);
+    await accountSearch('1000', 'oa:org:read').send({}).expect(403);
+    const accounts = await accountSearch('1000').send({ limit: 1 }).expect(200);
+    expect(accounts.body.items).toHaveLength(1);
+    expect(accounts.body.items[0]).not.toHaveProperty('email');
+
+    const section = await request(server).post('/api/actions/approvals/read')
+      .set('x-workbench-gateway-actor', signActionToken('1001', 'oa.approval.read', 'POST', 'oa:read'))
+      .send({ instanceId: createRes.body.instance.id, section: 'summary' }).expect(200);
+    expect(section.body.items).toHaveLength(1);
+    expect(section.body).not.toHaveProperty('auditLogs');
     const instanceId = createRes.body.instance.id as string;
     expect('bpmnStateJson' in createRes.body.instance).toBe(false);
+
+    const attachmentSearch = (wb: string, scope = 'oa:read') => request(server)
+      .post('/api/actions/approvals/attachments/search')
+      .set('x-workbench-gateway-actor', signActionToken(wb, 'oa.attachment.search', 'POST', scope));
+    await attachmentSearch('1001', 'oa:write').send({}).expect(403);
+    await attachmentSearch('1001').send({ userId: '1002' }).expect(400);
+    expect((await attachmentSearch('1001').send({ instanceId: createRes.body.instance.id }).expect(200)).body.total).toBe(0);
+
+    const notificationSearch = (wb: string, scope = 'oa:read') => request(server)
+      .post('/api/actions/approvals/notifications/search')
+      .set('x-workbench-gateway-actor', signActionToken(wb, 'oa.notification.search', 'POST', scope));
+    const notificationMark = (wb: string, scope = 'oa:write') => request(server)
+      .post('/api/actions/approvals/notifications/mark-read')
+      .set('x-workbench-gateway-actor', signActionToken(wb, 'oa.notification.mark-read', 'POST', scope));
+    const memberMessages = await notificationSearch('1002').send({ unreadOnly: true }).expect(200);
+    const messageId = memberMessages.body.items[0].id as string;
+    expect(memberMessages.body.items[0]).not.toHaveProperty('userId');
+    expect((await notificationSearch('1004').send({}).expect(200)).body.total).toBe(0);
+    await notificationSearch('1002', 'oa:write').send({}).expect(403);
+    await notificationMark('1002', 'oa:read').send({ ids: [messageId] }).expect(403);
+    await notificationMark('1004').send({ ids: [messageId] }).expect(404);
+    await notificationMark('1002').send({ all: true, ids: [messageId] }).expect(400);
+    expect((await notificationMark('1002').send({ ids: [messageId] }).expect(200)).body.updatedCount).toBe(1);
+    expect((await notificationMark('1002').send({ ids: [messageId] }).expect(200)).body.updatedCount).toBe(0);
+
+    const predicted = await request(server).post('/api/actions/approvals/preview')
+      .set('x-workbench-gateway-actor', signActionToken('1001', 'oa.approval.preview', 'POST', 'oa:read'))
+      .send({ templateId: tpl.id, formData: { title: '预测', amount: 1500 } }).expect(200);
+    expect(predicted.body.assumption).toBe('all_approved');
+    expect(predicted.body.stages).toBeDefined();
 
     const listRes = await request(server)
       .get('/api/actions/approvals?scope=todo')

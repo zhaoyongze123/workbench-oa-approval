@@ -12,6 +12,473 @@ actions:
     risk: read
     requiredScopes:
       - oa:read
+  - key: oa.approval.search
+    name: 查询本人可见审批摘要
+    description: 按范围、状态、模板、发起人、UTC创建时间分页查询审批摘要，不返回表单或所有待办。详情优先使用oa.approval.read，旧oa.approval.get兼容。指定模板后支持授权标量筛选和数值排序。
+    method: POST
+    url: "{{base}}/api/actions/approvals/search"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      scope:
+        type: string
+        enum: [all, initiated, todo, done, cc]
+        default: all
+      status:
+        type: string
+        enum: [pending, approved, rejected, withdrawn]
+      templateId:
+        type: string
+      requesterId:
+        type: string
+      createdFrom:
+        type: string
+      createdTo:
+        type: string
+      order:
+        type: string
+        enum: [asc, desc]
+        default: desc
+      filters:
+        type: array
+      sort:
+        type: array
+      dueBefore:
+        type: string
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    body:
+      scope: "{{input.scope}}"
+      status: "{{input.status}}"
+      templateId: "{{input.templateId}}"
+      requesterId: "{{input.requesterId}}"
+      createdFrom: "{{input.createdFrom}}"
+      createdTo: "{{input.createdTo}}"
+      order: "{{input.order}}"
+      filters: "{{input.filters}}"
+      sort: "{{input.sort}}"
+      dueBefore: "{{input.dueBefore}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
+  - key: oa.approval.read
+    name: 按分区读取审批详情
+    description: 只读指定审批分区，稳定分页；历史隐藏字段不可读取；后续预测不等于事实。
+    method: POST
+    url: "{{base}}/api/actions/approvals/read"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      instanceId:
+        type: string
+        required: true
+      section:
+        type: string
+        enum: [summary, form, tasks, comments, audit, attachments, upcoming]
+        required: true
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    body:
+      instanceId: "{{input.instanceId}}"
+      section: "{{input.section}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
+  - key: oa.task.search
+    name: 查询本人待办任务
+    description: 分页查询本人待办，可按真实审批单ID精确过滤。不得代查其他成员。
+    method: POST
+    url: "{{base}}/api/actions/approvals/tasks/search"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      instanceId:
+        type: string
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    body:
+      instanceId: "{{input.instanceId}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
+  - key: oa.notification.search
+    name: 查询本人站内信
+    description: 按分类及未读状态分页查询本人可见站内信，unreadCount为本人全部可见未读数。
+    method: POST
+    url: "{{base}}/api/actions/approvals/notifications/search"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      category:
+        type: string
+        enum: [all, task, result, cc, reminder]
+        default: all
+      unreadOnly:
+        type: boolean
+        default: false
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    body:
+      category: "{{input.category}}"
+      unreadOnly: "{{input.unreadOnly}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
+  - key: oa.notification.mark-read
+    name: 标记本人站内信已读
+    description: 传入all=true或1至100个真实消息ID（互斥），重复请求安全，指定批次任一不可见则整体拒绝。
+    method: POST
+    url: "{{base}}/api/actions/approvals/notifications/mark-read"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:write
+    input:
+      all:
+        type: boolean
+      ids:
+        type: array
+    body:
+      all: "{{input.all}}"
+      ids: "{{input.ids}}"
+  - key: oa.approval.preview
+    name: 发起前预测审批路径
+    description: 对本人可发起模板使用实际引擎模拟，假定节点均同意；不创建审批，结果不保证未来实际发生。
+    method: POST
+    url: "{{base}}/api/actions/approvals/preview"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      templateId:
+        type: string
+        required: true
+      formData:
+        type: object
+        required: true
+      selectedApprovers:
+        type: object
+    body:
+      templateId: "{{input.templateId}}"
+      formData: "{{input.formData}}"
+      selectedApprovers: "{{input.selectedApprovers}}"
+  - key: oa.analytics.query
+    name: 统计审批数量、效率与趋势
+    description: 仅授权管理员，按审批发起UTC时间范围统计全量指标，最多366天；可选模板、业务数值字段及有界分组。
+    method: POST
+    url: "{{base}}/api/actions/analytics/query"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:analytics:read
+    input:
+      from:
+        type: string
+        required: true
+      to:
+        type: string
+        required: true
+      templateId:
+        type: string
+      metricField:
+        type: string
+      groupBy:
+        type: string
+        enum: [overview, day, week, month, template]
+        default: overview
+      limit:
+        type: integer
+        default: 20
+    body:
+      from: "{{input.from}}"
+      to: "{{input.to}}"
+      templateId: "{{input.templateId}}"
+      metricField: "{{input.metricField}}"
+      groupBy: "{{input.groupBy}}"
+      limit: "{{input.limit}}"
+  - key: oa.settings.get
+    name: 读取业务配置
+    description: 仅授权管理员，读取白名单系统配置及摘要；data和security仅可读。
+    method: GET
+    url: "{{base}}/api/actions/system/settings"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:settings:read
+  - key: oa.settings.update
+    name: 计划并确认系统配置修改
+    description: 仅授权管理员；先plan获得前后差异及摘要，用户明确确认后使用confirm和原patch及两个摘要，不可修改data/security。
+    method: POST
+    url: "{{base}}/api/actions/system/settings/update"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:settings:write
+    input:
+      mode:
+        type: string
+        required: true
+        enum: [plan, confirm]
+      category:
+        type: string
+        required: true
+        enum: [general, approval, notification, file]
+      patch:
+        type: object
+        required: true
+      expectedDigest:
+        type: string
+      confirmedChangeDigest:
+        type: string
+    body:
+      mode: "{{input.mode}}"
+      category: "{{input.category}}"
+      patch: "{{input.patch}}"
+      expectedDigest: "{{input.expectedDigest}}"
+      confirmedChangeDigest: "{{input.confirmedChangeDigest}}"
+  - key: oa.audit.search
+    name: 查询授权审计事件
+    description: 仅授权管理员，按对象、操作、执行者和UTC时间分页查询元信息；不返回敏感快照。
+    method: POST
+    url: "{{base}}/api/actions/system/audit/search"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:audit:read
+    input:
+      targetType:
+        type: string
+      targetId:
+        type: string
+      actorId:
+        type: string
+      action:
+        type: string
+      from:
+        type: string
+      to:
+        type: string
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    body:
+      targetType: "{{input.targetType}}"
+      targetId: "{{input.targetId}}"
+      actorId: "{{input.actorId}}"
+      action: "{{input.action}}"
+      from: "{{input.from}}"
+      to: "{{input.to}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
+  - key: oa.system.status
+    name: 查询脱敏系统状态
+    description: 仅授权管理员，读取本地数据库可读性、版本、运行时间、对象数和最近同步记录，不测试平台连通性。
+    method: GET
+    url: "{{base}}/api/actions/system/status"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:system:read
+  - key: oa.attachment.search
+    name: 查询授权附件元数据
+    description: 分页查询本人上传的可见附件，或指定本人可访问审批单的附件；隐藏字段不可查询，不返回下载链接、内容或存储路径。
+    method: POST
+    url: "{{base}}/api/actions/approvals/attachments/search"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      instanceId:
+        type: string
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    body:
+      instanceId: "{{input.instanceId}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
+  - key: oa.admin.user.search
+    name: 查询账号摘要
+    description: 仅授权管理员，分页或指定真实OA本地账号读取必要业务信息。
+    method: POST
+    url: "{{base}}/api/actions/account-admin/search"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:org:admin:read
+    input:
+      search:
+        type: string
+      role:
+        type: string
+        enum: [admin, member]
+      status:
+        type: string
+        enum: [active, disabled]
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    body:
+      search: "{{input.search}}"
+      role: "{{input.role}}"
+      status: "{{input.status}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
+  - key: oa.admin.user.get
+    name: 读取账号与业务计数
+    description: 仅授权管理员，分页或指定真实OA本地账号读取必要业务信息。
+    method: POST
+    url: "{{base}}/api/actions/account-admin/get"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:org:admin:read
+    input:
+      userId:
+        type: string
+        required: true
+    body:
+      userId: "{{input.userId}}"
+  - key: oa.admin.user.role
+    name: 确认管理员角色变更
+    description: 仅授权管理员，先plan核对影响并获取摘要，用户确认后提交原参数和摘要。
+    method: POST
+    url: "{{base}}/api/actions/account-admin/role"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:org:admin:role
+    input:
+      mode:
+        type: string
+        required: true
+        enum: [plan, confirm]
+      userId:
+        type: string
+        required: true
+      role:
+        type: string
+        required: true
+        enum: [admin, member]
+      expectedDigest:
+        type: string
+      confirmedChangeDigest:
+        type: string
+    body:
+      mode: "{{input.mode}}"
+      userId: "{{input.userId}}"
+      role: "{{input.role}}"
+      expectedDigest: "{{input.expectedDigest}}"
+      confirmedChangeDigest: "{{input.confirmedChangeDigest}}"
+  - key: oa.admin.user.status
+    name: 确认账号启停与待办转交
+    description: 仅授权管理员，先plan核对影响并获取摘要，用户确认后提交原参数和摘要。
+    method: POST
+    url: "{{base}}/api/actions/account-admin/status"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:org:admin:status
+    input:
+      mode:
+        type: string
+        required: true
+        enum: [plan, confirm]
+      userId:
+        type: string
+        required: true
+      isActive:
+        type: boolean
+        required: true
+      reassignToUserId:
+        type: string
+      expectedDigest:
+        type: string
+      confirmedChangeDigest:
+        type: string
+    body:
+      mode: "{{input.mode}}"
+      userId: "{{input.userId}}"
+      isActive: "{{input.isActive}}"
+      reassignToUserId: "{{input.reassignToUserId}}"
+      expectedDigest: "{{input.expectedDigest}}"
+      confirmedChangeDigest: "{{input.confirmedChangeDigest}}"
+  - key: oa.admin.organization.change
+    name: 计划并确认组织变更
+    description: 独立授权管理员；部门、组创建更新删除、用户归属与成员修改；先计划并确认原参数及摘要。
+    method: POST
+    url: "{{base}}/api/actions/account-admin/organization/change"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:org:admin:write
+    input:
+      mode:
+        type: string
+        enum: [plan, confirm]
+        required: true
+      change:
+        type: object
+        required: true
+      expectedDigest:
+        type: string
+      confirmedChangeDigest:
+        type: string
+    body:
+      mode: "{{input.mode}}"
+      change: "{{input.change}}"
+      expectedDigest: "{{input.expectedDigest}}"
+      confirmedChangeDigest: "{{input.confirmedChangeDigest}}"
+  - key: oa.preferences.update
+    name: 修改本人部分业务偏好
+    description: 使用oa.context.get返回的preferencesDigest，局部更新本人通知偏好、常用审批意见、默认工作台或收藏模板；新增收藏必须有发起权限，不修改身份或组织。冲突时重新读取，不盲目重试。
+    method: POST
+    url: "{{base}}/api/actions/personal/preferences/update"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:write
+    input:
+      expectedDigest:
+        type: string
+        required: true
+      patch:
+        type: object
+        required: true
+    body:
+      expectedDigest: "{{input.expectedDigest}}"
+      patch: "{{input.patch}}"
   - key: oa.template.list
     name: 查询审批模板列表
     description: 列出当前用户可用的审批模板及表单 JSON Schema，发起审批前应先读取模板与必填字段。
@@ -258,8 +725,11 @@ actions:
       content:
         type: string
         required: true
+      idempotencyKey:
+        type: string
     body:
       content: "{{input.content}}"
+      idempotencyKey: "{{input.idempotencyKey}}"
   - key: oa.directory.search
     name: 按条件批量查找有效人员、部门和用户组
     description: 按条件批量查找有效人员、部门和用户组。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。

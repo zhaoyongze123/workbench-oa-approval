@@ -24,6 +24,10 @@ import {
   SettingsPublicController,
 } from './settings/settings.controller.js';
 import { SettingsService } from './settings/settings.service.js';
+import { OA_SCOPE_NAMES } from './workbench/scope-names.js';
+import { AccountAdminActionsController } from './workbench/action-account-admin.controller.js';
+import { SystemActionsController } from './workbench/action-system.controller.js';
+import { AnalyticsActionsController } from './workbench/action-analytics.controller.js';
 import { AnalyticsController } from './analytics/analytics.controller.js';
 import { AnalyticsService } from './analytics/analytics.service.js';
 import { ApprovalAccessPolicy } from './approval/approval.policy.js';
@@ -73,15 +77,7 @@ export class AppModule implements NestModule {
         WorkbenchModule.forRoot({
           ...config.workbench,
           contractOnly: true,
-          scopeNames: {
-            'oa:read': '读取审批模板、审批单与待办任务',
-            'oa:write': '发起、审批、转交、撤回与评论审批单',
-            'users.sync': '同步成员资料',
-            'oa:org:read': '搜索审批所需人员、部门与用户组',
-            'oa:template:read': '查询模板摘要、配置与版本',
-            'oa:template:design': '设计、校验和模拟审批模板草稿',
-            'oa:template:publish': '发布及管理正式模板生效状态',
-          },
+          scopeNames: OA_SCOPE_NAMES,
         }),
       ],
       controllers: [
@@ -91,6 +87,9 @@ export class AppModule implements NestModule {
         WebApprovalController,
         UserAdminController,
         AnalyticsController,
+        AnalyticsActionsController,
+        SystemActionsController,
+        AccountAdminActionsController,
         AttachmentController,
         SettingsController,
         SettingsPublicController,

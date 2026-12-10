@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -17,6 +17,7 @@ import {
   userGroups,
   users,
 } from '../db/schema.js';
+import type { OrganizationChange } from './organization-change.schemas.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
 
 export interface ListUsersQuery {
@@ -31,6 +32,8 @@ export interface DisableUserPolicy {
   pendingTaskPolicy?: 'reassign' | 'cancel';
   reassignToUserId?: string;
 }
+
+type AccountChange = { kind: 'role'; role: 'admin' | 'member' } | { kind: 'status'; isActive: boolean; reassignToUserId?: string };
 
 @Injectable()
 export class UserAdminService {
@@ -56,9 +59,9 @@ export class UserAdminService {
       conditions.push(eq(users.role, query.role));
     }
     if (query.status === 'active') {
-      conditions.push(eq(users.isActive, 1));
+      conditions.push(and(eq(users.isActive, 1), eq(users.platformActive, 1)));
     } else if (query.status === 'disabled') {
-      conditions.push(eq(users.isActive, 0));
+      conditions.push(or(eq(users.isActive, 0), eq(users.platformActive, 0)));
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -67,7 +70,7 @@ export class UserAdminService {
       .select()
       .from(users)
       .where(whereClause)
-      .orderBy(desc(users.updatedAt))
+      .orderBy(desc(users.updatedAt), asc(users.id))
       .limit(limit)
       .offset(offset)
       .all();
@@ -260,6 +263,61 @@ export class UserAdminService {
     };
   }
 
+  // The plan includes actual task IDs and instance versions in the digest, not the public response.
+  planAccountChange(actorId: string, targetUserId: string, change: AccountChange) {
+    const target = this.dbCtx.db.select().from(users).where(eq(users.id, targetUserId)).get();
+    if (!target) throw new NotFoundException('用户不存在');
+    if (actorId === targetUserId && (change.kind === 'role' ? change.role !== 'admin' : !change.isActive)) {
+      throw new BadRequestException('不允许降低当前登录管理员自身权限');
+    }
+    const activeAdmins = this.countActiveAdmins();
+    const reducingAdmin = target.role === 'admin' && target.isActive === 1 && target.platformActive === 1 &&
+      (change.kind === 'role' ? change.role !== 'admin' : !change.isActive);
+    if (reducingAdmin && activeAdmins <= 1) throw new ConflictException('系统至少需要保留一名活跃管理员');
+
+    const pending = this.dbCtx.db.select({
+      id: approvalTasks.id, instanceId: approvalTasks.instanceId, stageId: approvalTasks.stageId,
+      activationId: approvalTasks.activationId, lockVersion: approvalInstances.lockVersion,
+      instanceStatus: approvalInstances.status,
+    }).from(approvalTasks).innerJoin(approvalInstances, eq(approvalInstances.id, approvalTasks.instanceId))
+      .where(and(eq(approvalTasks.assigneeId, targetUserId), eq(approvalTasks.status, 'pending')))
+      .orderBy(asc(approvalTasks.id)).limit(101).all();
+    if (pending.length > 100) throw new BadRequestException('待办超过100条，请先在工作台分批处置');
+    const disabling = change.kind === 'status' && !change.isActive;
+    let successor: { id: string; updatedAt: string } | null = null;
+    if (disabling && pending.length > 0) {
+      if (!change.reassignToUserId || change.reassignToUserId === targetUserId) {
+        throw new BadRequestException('仍有待办，必须指定有效承接人；不支持直接取消运行中任务');
+      }
+      const row = this.dbCtx.db.select().from(users).where(eq(users.id, change.reassignToUserId)).get();
+      if (!row || row.isActive !== 1 || row.platformActive !== 1) throw new BadRequestException('承接人不存在或已停用');
+      successor = { id: row.id, updatedAt: row.updatedAt };
+    }
+    if (change.kind === 'status' && change.reassignToUserId && (!disabling || pending.length === 0)) {
+      throw new BadRequestException('没有需要转交的待办');
+    }
+    const before = { role: target.role, isActive: target.isActive === 1, platformActive: target.platformActive === 1 };
+    const after = { ...before, ...(change.kind === 'role' ? { role: change.role } : { isActive: change.isActive }) };
+    const expectedDigest = createHash('sha256').update(JSON.stringify([target.id, target.updatedAt, before, activeAdmins, pending, successor])).digest('hex');
+    const normalized = change.kind === 'role' ? { kind: change.kind, role: change.role } : { kind: change.kind, isActive: change.isActive, reassignToUserId: change.reassignToUserId ?? null };
+    const changeDigest = createHash('sha256').update(JSON.stringify([actorId, targetUserId, expectedDigest, normalized])).digest('hex');
+    return { targetUserId, before, after, pendingTaskCount: pending.length, affectedInstanceCount: new Set(pending.map(t => t.instanceId)).size, successorId: successor?.id ?? null, expectedDigest, changeDigest };
+  }
+
+  confirmAccountChange(actorId: string, targetUserId: string, change: AccountChange, expectedDigest: string, confirmedChangeDigest: string) {
+    return this.dbCtx.sqlite.transaction(() => {
+      const plan = this.planAccountChange(actorId, targetUserId, change);
+      if (plan.expectedDigest !== expectedDigest || plan.changeDigest !== confirmedChangeDigest) {
+        throw new ConflictException('账号或待办状态已变化，请重新计划并确认');
+      }
+      if (change.kind === 'role') {
+        return this.updateUserRole(actorId, targetUserId, change.role);
+      }
+      return this.updateUserStatus(actorId, targetUserId, change.isActive, change.reassignToUserId
+        ? { pendingTaskPolicy: 'reassign', reassignToUserId: change.reassignToUserId } : undefined);
+    }).immediate();
+  }
+
   private countActiveAdmins(): number {
     const row = this.dbCtx.db
       .select({ count: sql<number>`count(*)` })
@@ -342,7 +400,7 @@ export class UserAdminService {
       );
     });
 
-    tx();
+    tx.immediate();
     return this.getUserDetail(targetUserId).user;
   }
 
@@ -404,7 +462,22 @@ export class UserAdminService {
             if (!successor || successor.isActive === 0 || successor.platformActive === 0) {
               throw new BadRequestException('待办承接人不存在或已停用');
             }
+            // Every impacted instance gets a new CAS version before replacing tasks.
+            // An in-flight decision based on the old version must fail instead of resurrecting work.
+            for (const id of new Set(pendingTasks.map((task) => task.instanceId))) {
+              const instance = this.dbCtx.db.select().from(approvalInstances).where(eq(approvalInstances.id, id)).get();
+              if (!instance || instance.status !== 'pending') throw new ConflictException('待办与审批状态不一致');
+              const result = this.dbCtx.db.update(approvalInstances)
+                .set({ lockVersion: instance.lockVersion + 1, updatedAt: now })
+                .where(and(eq(approvalInstances.id, id), eq(approvalInstances.lockVersion, instance.lockVersion))).run();
+              if (result.changes !== 1) throw new ConflictException('审批状态已变化');
+            }
             for (const task of pendingTasks) {
+              const duplicate = this.dbCtx.db.select({ id: approvalTasks.id }).from(approvalTasks).where(and(
+                eq(approvalTasks.instanceId, task.instanceId), eq(approvalTasks.stageId, task.stageId),
+                eq(approvalTasks.assigneeId, successor.id), eq(approvalTasks.status, 'pending'),
+              )).get();
+              if (duplicate) throw new ConflictException('承接人已有同环节待办，请先单独处理');
               this.dbCtx.db
                 .update(approvalTasks)
                 .set({
@@ -423,6 +496,7 @@ export class UserAdminService {
                   stageId: task.stageId,
                   assigneeId: successor.id,
                   taskType: task.taskType,
+                  activationId: task.activationId,
                   stepOrder: task.stepOrder,
                   dueAt: task.dueAt,
                   status: 'pending',
@@ -432,20 +506,7 @@ export class UserAdminService {
                 .run();
             }
           } else {
-            this.dbCtx.db
-              .update(approvalTasks)
-              .set({
-                status: 'canceled',
-                handledAt: now,
-                comment: '原处理人停用，管理员取消待办',
-              })
-              .where(
-                and(
-                  eq(approvalTasks.assigneeId, targetUserId),
-                  eq(approvalTasks.status, 'pending'),
-                ),
-              )
-              .run();
+            throw new BadRequestException('不能直接取消运行中待办，否则可能使审批流程停滞；请转交有效承接人');
           }
           handledPendingCount = pendingTasks.length;
         }
@@ -474,7 +535,7 @@ export class UserAdminService {
       );
     });
 
-    tx();
+    tx.immediate();
     return this.getUserDetail(targetUserId).user;
   }
 
@@ -488,6 +549,7 @@ export class UserAdminService {
     },
   ) {
     const uniqueIds = Array.from(new Set(input.userIds));
+    return this.dbCtx.sqlite.transaction(() => {
     for (const uid of uniqueIds) {
       if (input.action === 'enable') {
         this.updateUserStatus(actorId, uid, true);
@@ -503,6 +565,142 @@ export class UserAdminService {
       }
     }
     return { updatedCount: uniqueIds.length };
+    }).immediate();
+  }
+
+  // Current published versions and versions used by pending approvals must retain their group references.
+  private groupReferenceCount(groupId: string) {
+    const row = this.dbCtx.sqlite.prepare(`
+      SELECT count(*) AS count FROM approval_templates t
+      WHERE (t.status = 'published' AND (
+        EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(t.launch_policy_json) THEN t.launch_policy_json ELSE '{}' END, '$.allowedGroupIds') g WHERE g.value = ?)
+        OR NOT json_valid(t.launch_policy_json)
+      )) OR EXISTS (
+        SELECT 1 FROM approval_template_versions v
+        WHERE v.template_id = t.id
+          AND ((t.status = 'published' AND v.version_no = t.latest_version_no)
+            OR EXISTS (SELECT 1 FROM approval_instances i WHERE i.template_version_id = v.id AND i.status = 'pending'))
+          AND (NOT json_valid(v.flow_rules_json) OR EXISTS (
+            SELECT 1 FROM json_tree(CASE WHEN json_valid(v.flow_rules_json) THEN v.flow_rules_json ELSE '{}' END) j
+            WHERE j.key = 'assigneeGroupIds' AND j.type = 'array'
+              AND EXISTS (SELECT 1 FROM json_each(j.value) g WHERE g.value = ?)
+          ))
+      )
+    `).get(groupId, groupId) as { count: number };
+    return row.count;
+  }
+
+  private groupMemberSnapshot(groupId: string) {
+    const rows = this.dbCtx.db.select({ id: userGroupMembers.userId, active: users.isActive, platformActive: users.platformActive })
+      .from(userGroupMembers).innerJoin(users, eq(users.id, userGroupMembers.userId))
+      .where(eq(userGroupMembers.groupId, groupId)).orderBy(asc(userGroupMembers.userId)).limit(101).all();
+    if (rows.length > 100) throw new BadRequestException('用户组超过100名成员，请在工作台管理');
+    return rows;
+  }
+
+  private validateGroupMembers(ids: string[]) {
+    if (ids.length === 0) return [];
+    const rows = this.dbCtx.db.select({ id: users.id, active: users.isActive, platformActive: users.platformActive })
+      .from(users).where(inArray(users.id, ids)).orderBy(asc(users.id)).all();
+    if (rows.length !== new Set(ids).size) throw new BadRequestException('成员不存在');
+    return rows;
+  }
+
+  planOrganizationChange(actorId: string, change: OrganizationChange) {
+    const kind = change.kind;
+    let before: Record<string, unknown>;
+    let after: Record<string, unknown>;
+    let dependencies: unknown;
+    let referencedTemplateCount = 0;
+    let affectedMemberCount: number;
+    if (change.kind === 'group.create' || change.kind === 'group.update' || change.kind === 'group.delete') {
+      const existing = 'id' in change ? this.dbCtx.db.select().from(userGroups).where(eq(userGroups.id, change.id)).get() : undefined;
+      if ('id' in change && !existing) throw new NotFoundException('用户组不存在');
+      const oldMembers = existing ? this.groupMemberSnapshot(existing.id) : [];
+      const patch = 'patch' in change ? change.patch : undefined;
+      const nextMembers = patch?.memberIds === undefined ? oldMembers : this.validateGroupMembers(patch.memberIds);
+      const nextName = patch?.name ?? existing?.name;
+      if (nextName) {
+        const duplicate = this.dbCtx.db.select({ id: userGroups.id }).from(userGroups).where(eq(userGroups.name, nextName)).get();
+        if (duplicate && duplicate.id !== existing?.id) throw new ConflictException('用户组名称已存在');
+      }
+      referencedTemplateCount = existing ? this.groupReferenceCount(existing.id) : 0;
+      if (change.kind === 'group.delete' && referencedTemplateCount > 0) throw new ConflictException('用户组仍被已发布模板或运行中审批引用');
+      if (patch?.memberIds && referencedTemplateCount > 0 && !nextMembers.some(u => u.active === 1 && u.platformActive === 1)) {
+        throw new ConflictException('被引用的用户组必须保留活跃成员');
+      }
+      before = existing ? { ...existing, memberIds: oldMembers.map(u => u.id) } : {};
+      after = change.kind === 'group.delete' ? {} : { name: nextName, description: patch?.description ?? existing?.description ?? '', memberIds: nextMembers.map(u => u.id) };
+      affectedMemberCount = new Set([...oldMembers, ...nextMembers].map(u => u.id)).size;
+      dependencies = [oldMembers, nextMembers, referencedTemplateCount];
+    } else if (change.kind === 'user.assign') {
+      const user = this.dbCtx.db.select().from(users).where(eq(users.id, change.id)).get();
+      if (!user) throw new NotFoundException('用户不存在');
+      const managerId = change.patch.managerId === undefined ? user.managerId : change.patch.managerId;
+      const departmentId = change.patch.departmentId === undefined ? user.departmentId : change.patch.departmentId;
+      const department = departmentId ? this.dbCtx.db.select().from(departments).where(eq(departments.id, departmentId)).get() : null;
+      if (departmentId && !department) throw new NotFoundException('部门不存在');
+      const chain: Array<{ id: string; managerId: string | null; updatedAt: string }> = [];
+      let cursor = managerId;
+      const seen = new Set([user.id]);
+      while (cursor) {
+        if (seen.has(cursor) || chain.length >= 100) throw new BadRequestException('汇报关系存在循环或超出检查上限');
+        seen.add(cursor);
+        const row = this.dbCtx.db.select({ id: users.id, managerId: users.managerId, updatedAt: users.updatedAt }).from(users).where(eq(users.id, cursor)).get();
+        if (!row) throw new NotFoundException('主管不存在');
+        chain.push(row); cursor = row.managerId;
+      }
+      before = { id: user.id, managerId: user.managerId, departmentId: user.departmentId, updatedAt: user.updatedAt };
+      after = { managerId, departmentId }; dependencies = [chain, department]; affectedMemberCount = 1;
+    } else {
+      const existing = 'id' in change ? this.dbCtx.db.select().from(departments).where(eq(departments.id, change.id)).get() : undefined;
+      if ('id' in change && !existing) throw new NotFoundException('部门不存在');
+      const patch = 'patch' in change ? change.patch : undefined;
+      const nextName = patch?.name ?? existing?.name;
+      const parentId = patch?.parentId === undefined ? existing?.parentId ?? null : patch.parentId;
+      const headUserId = patch?.headUserId === undefined ? existing?.headUserId ?? null : patch.headUserId;
+      if (nextName) {
+        const duplicate = this.dbCtx.db.select({ id: departments.id }).from(departments).where(eq(departments.name, nextName)).get();
+        if (duplicate && duplicate.id !== existing?.id) throw new ConflictException('部门名称已存在');
+      }
+      const chain: Array<typeof departments.$inferSelect> = [];
+      let cursor = parentId;
+      const seen = new Set(existing ? [existing.id] : []);
+      while (cursor) {
+        if (seen.has(cursor) || chain.length >= 100) throw new BadRequestException('部门层级存在循环或超出检查上限');
+        seen.add(cursor);
+        const row = this.dbCtx.db.select().from(departments).where(eq(departments.id, cursor)).get();
+        if (!row) throw new NotFoundException('上级部门不存在');
+        chain.push(row); cursor = row.parentId;
+      }
+      const head = headUserId ? this.validateGroupMembers([headUserId]) : [];
+      const count = existing ? this.dbCtx.db.select({ count: sql<number>`count(*)` }).from(users)
+        .where(or(eq(users.departmentId, existing.id), and(sql`${users.departmentId} IS NULL`, eq(users.department, existing.name)))).get()?.count ?? 0 : 0;
+      const children = existing ? this.dbCtx.db.select({ count: sql<number>`count(*)` }).from(departments).where(eq(departments.parentId, existing.id)).get()?.count ?? 0 : 0;
+      if (change.kind === 'department.delete' && (count > 0 || children > 0)) throw new ConflictException('部门仍有成员或子部门');
+      before = existing ? { ...existing } : {};
+      after = change.kind === 'department.delete' ? {} : { name: nextName, parentId, headUserId };
+      affectedMemberCount = count; dependencies = [chain, head, count, children];
+    }
+    const expectedDigest = createHash('sha256').update(JSON.stringify([kind, before, dependencies])).digest('hex');
+    const changeDigest = createHash('sha256').update(JSON.stringify([actorId, change, expectedDigest, after])).digest('hex');
+    return { kind, before, after, affectedMemberCount, referencedTemplateCount, expectedDigest, changeDigest };
+  }
+
+  confirmOrganizationChange(actorId: string, change: OrganizationChange, expectedDigest: string, confirmedChangeDigest: string) {
+    return this.dbCtx.sqlite.transaction(() => {
+      const plan = this.planOrganizationChange(actorId, change);
+      if (plan.expectedDigest !== expectedDigest || plan.changeDigest !== confirmedChangeDigest) throw new ConflictException('组织状态已变化，请重新计划并确认');
+      switch (change.kind) {
+        case 'department.create': return { id: this.createDepartment(actorId, change.patch).id, deleted: false };
+        case 'department.update': return { id: this.updateDepartment(actorId, change.id, change.patch).id, deleted: false };
+        case 'department.delete': this.deleteDepartment(actorId, change.id); return { id: change.id, deleted: true };
+        case 'group.create': return { id: this.createUserGroup(actorId, change.patch).id, deleted: false };
+        case 'group.update': return { id: this.updateUserGroup(actorId, change.id, change.patch).id, deleted: false };
+        case 'group.delete': this.deleteUserGroup(actorId, change.id); return { id: change.id, deleted: true };
+        case 'user.assign': this.updateUserOrg(actorId, change.id, change.patch); return { id: change.id, deleted: false };
+      }
+    }).immediate();
   }
 
   listUserGroups() {
@@ -553,6 +751,8 @@ export class UserAdminService {
     const id = randomUUID();
 
     const tx = this.dbCtx.sqlite.transaction(() => {
+      if (this.dbCtx.db.select({ id: userGroups.id }).from(userGroups).where(eq(userGroups.name, name)).get()) throw new ConflictException('用户组名称已存在');
+      this.validateGroupMembers(input.memberIds ?? []);
       this.dbCtx.db
         .insert(userGroups)
         .values({
@@ -576,9 +776,9 @@ export class UserAdminService {
           .onConflictDoNothing()
           .run();
       }
-      this.writeAudit(actorId, 'user_group', id, 'create_group', {}, { name });
+      this.writeAudit(actorId, 'user_group', id, 'create_group', {}, { name, description: input.description?.trim() ?? '', memberIds: [...new Set(input.memberIds ?? [])].sort() });
     });
-    tx();
+    tx.immediate();
     return this.listUserGroups().find((g) => g.id === id)!;
   }
 
@@ -594,6 +794,16 @@ export class UserAdminService {
         .where(eq(userGroups.id, groupId))
         .get();
       if (!existing) throw new NotFoundException('用户组不存在');
+      const oldMembers = this.dbCtx.db.select({ userId: userGroupMembers.userId }).from(userGroupMembers).where(eq(userGroupMembers.groupId, groupId)).orderBy(asc(userGroupMembers.userId)).all().map(u => u.userId);
+      if (input.name !== undefined && !input.name.trim()) throw new BadRequestException('用户组名称不能为空');
+      if (input.name !== undefined) {
+        const duplicate = this.dbCtx.db.select({ id: userGroups.id }).from(userGroups).where(eq(userGroups.name, input.name.trim())).get();
+        if (duplicate && duplicate.id !== groupId) throw new ConflictException('用户组名称已存在');
+      }
+      if (input.memberIds) {
+        const members = this.validateGroupMembers(input.memberIds);
+        if (this.groupReferenceCount(groupId) > 0 && !members.some(u => u.active === 1 && u.platformActive === 1)) throw new ConflictException('被引用的用户组必须保留活跃成员');
+      }
 
       const now = new Date().toISOString();
       this.dbCtx.db
@@ -632,11 +842,11 @@ export class UserAdminService {
         'user_group',
         groupId,
         'update_group',
-        { name: existing.name },
-        { name: input.name ?? existing.name },
+        { name: existing.name, description: existing.description, memberIds: oldMembers },
+        { name: input.name?.trim() ?? existing.name, description: input.description?.trim() ?? existing.description, memberIds: input.memberIds ? [...new Set(input.memberIds)].sort() : oldMembers },
       );
     });
-    tx();
+    tx.immediate();
     return this.listUserGroups().find((g) => g.id === groupId)!;
   }
 
@@ -648,6 +858,7 @@ export class UserAdminService {
         .where(eq(userGroups.id, groupId))
         .get();
       if (!existing) throw new NotFoundException('用户组不存在');
+      if (this.groupReferenceCount(groupId) > 0) throw new ConflictException('用户组仍被已发布模板或运行中审批引用');
 
       this.dbCtx.db
         .delete(userGroupMembers)
@@ -666,7 +877,7 @@ export class UserAdminService {
         {},
       );
     });
-    tx();
+    tx.immediate();
     return { ok: true };
   }
 
@@ -1028,7 +1239,7 @@ export class UserAdminService {
     const member = this.dbCtx.db
       .select({ id: users.id })
       .from(users)
-      .where(eq(users.departmentId, deptId))
+      .where(or(eq(users.departmentId, deptId), and(sql`${users.departmentId} IS NULL`, eq(users.department, existing.name))))
       .get();
     if (member) {
       throw new BadRequestException('该部门下仍有成员，请先调整成员归属后再删除');

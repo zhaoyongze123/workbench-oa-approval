@@ -6,6 +6,7 @@ import {
   Get,
   Headers,
   Header,
+  HttpCode,
   Param,
   Post,
   Query,
@@ -13,6 +14,12 @@ import {
 import type { Actor } from '@basilos-ai/workbench-sdk';
 import { ExposeApi, WorkbenchActor } from '@basilos-ai/workbench-sdk/nestjs';
 import {
+  approvalPreviewActionSchema,
+  approvalReadSchema,
+  notificationSearchSchema,
+  notificationMarkReadSchema,
+  searchApprovalActionSchema,
+  searchTaskActionSchema,
   summaryActionSchema,
   listActionSchema,
   createActionSchema,
@@ -22,6 +29,8 @@ import {
   returnActionSchema,
   batchApproveActionSchema,
 } from './action-schemas.js';
+import { AttachmentService } from '../attachment/attachment.service.js';
+import { attachmentSearchSchema } from './attachment-action-definitions.js';
 import { ApprovalService } from '../approval/approval.service.js';
 import { TemplateService } from '../approval/template.service.js';
 import { UserService } from './user.service.js';
@@ -32,6 +41,7 @@ export class ApprovalActionsController {
     private readonly approvals: ApprovalService,
     private readonly templates: TemplateService,
     private readonly users: UserService,
+    private readonly attachments: AttachmentService,
   ) {}
 
   private resolveActorUser(actor: Actor) {
@@ -82,6 +92,88 @@ export class ApprovalActionsController {
       ...this.approvals.listInstances(user.id, parsed),
       todoTasks: this.approvals.listMyTodoTasks(user.id),
     };
+  }
+
+  @Post('search')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({ id: 'oa.approval.search', scope: 'oa:read', identities: ['user_delegated'] })
+  search(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    const user = this.resolveActorUser(actor);
+    const input = searchApprovalActionSchema.parse(body);
+    return this.approvals.searchInstances(user.id, {
+      ...input,
+      createdFrom: input.createdFrom ? new Date(input.createdFrom).toISOString() : undefined,
+      createdTo: input.createdTo ? new Date(input.createdTo).toISOString() : undefined,
+      dueBefore: input.dueBefore ? new Date(input.dueBefore).toISOString() : undefined,
+    });
+  }
+
+  @Post('read')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({ id: 'oa.approval.read', scope: 'oa:read', identities: ['user_delegated'] })
+  read(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    return this.approvals.readInstanceSection(this.resolveActorUser(actor).id, approvalReadSchema.parse(body));
+  }
+
+  @Post('tasks/search')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({ id: 'oa.task.search', scope: 'oa:read', identities: ['user_delegated'] })
+  searchTasks(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    const user = this.resolveActorUser(actor);
+    return this.approvals.searchMyTodoTasks(user.id, searchTaskActionSchema.parse(body));
+  }
+
+  @Post('notifications/search')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({ id: 'oa.notification.search', scope: 'oa:read', identities: ['user_delegated'] })
+  searchNotifications(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    const user = this.resolveActorUser(actor);
+    const input = notificationSearchSchema.parse(body);
+    const page = this.approvals.listNotificationsPaged(user.id, input);
+    const items = page.notifications.map(({ id, instanceId, type, title, content, isRead, createdAt }) =>
+      ({ id, instanceId, type, title, content, isRead: isRead === 1, createdAt }),
+    );
+    return {
+      items, total: page.total, unreadCount: page.unreadCount, limit: page.limit, offset: page.offset,
+      nextOffset: page.offset + items.length < page.total ? page.offset + items.length : null,
+    };
+  }
+
+  @Post('notifications/mark-read')
+  @HttpCode(200)
+  @ExposeApi({ id: 'oa.notification.mark-read', scope: 'oa:write', identities: ['user_delegated'] })
+  markNotificationsRead(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    const user = this.resolveActorUser(actor);
+    const input = notificationMarkReadSchema.parse(body);
+    return this.approvals.markNotificationsRead(user.id, input.all === true ? undefined : input.ids);
+  }
+
+  @Post('preview')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({ id: 'oa.approval.preview', scope: 'oa:read', identities: ['user_delegated'] })
+  async preview(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    const user = this.resolveActorUser(actor);
+    const input = approvalPreviewActionSchema.parse(body);
+    const result = await this.approvals.previewFlow(user.id, input);
+    return {
+      ...result,
+      hasUnresolvedApprovers: result.stages.some((stage) => stage.unresolved === true),
+      assumption: 'all_approved' as const,
+    };
+  }
+
+  @Post('attachments/search')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({ id: 'oa.attachment.search', scope: 'oa:read', identities: ['user_delegated'] })
+  searchAttachments(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    const user = this.resolveActorUser(actor);
+    return this.attachments.searchMetadata(user.id, attachmentSearchSchema.parse(body));
   }
 
   @Get(':id')
@@ -230,6 +322,6 @@ export class ApprovalActionsController {
   ) {
     const user = this.resolveActorUser(actor);
     const parsed = commentActionSchema.parse(body);
-    return this.approvals.addComment(user.id, id, parsed.content, 'gateway');
+    return this.approvals.addComment(user.id, id, parsed.content, 'gateway', parsed.idempotencyKey);
   }
 }
