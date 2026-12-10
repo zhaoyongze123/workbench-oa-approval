@@ -1,3 +1,4 @@
+import { assertActionReadBudget } from '../common/action-response-budget.js';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -118,6 +119,8 @@ export class TemplateDesignService {
   }
 
   private requireValid(report: TemplateValidationReport, allowInvalidDraft: boolean) {
+    // Check response budget before any mutation is committed, including validation errors.
+    assertActionReadBudget(report, '校验报告超出预算，请缩小单次设计变更', 96 * 1024);
     if (!report.valid && !allowInvalidDraft)
       throw new BadRequestException({
         code: 'TEMPLATE_DESIGN_INVALID',

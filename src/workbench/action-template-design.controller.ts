@@ -1,3 +1,4 @@
+import { assertActionReadBudget } from '../common/action-response-budget.js';
 import {
   Body,
   Controller,
@@ -61,8 +62,8 @@ export class TemplateDesignActionsController {
     scope: 'oa:template:design',
     identities: ['user_delegated'],
   })
-  validate(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
-    return this.designs.validate(this.resolveActor(actor), body);
+  async validate(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    return assertActionReadBudget(await this.designs.validate(this.resolveActor(actor), body), '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 
   @Post('simulate')
@@ -73,8 +74,8 @@ export class TemplateDesignActionsController {
     scope: 'oa:template:design',
     identities: ['user_delegated'],
   })
-  simulate(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
-    return this.designs.simulate(this.resolveActor(actor), body);
+  async simulate(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    return assertActionReadBudget(await this.designs.simulate(this.resolveActor(actor), body), '模拟结果超出预算，请减少场景数或 maxSteps');
   }
 
   @Post('diff')
@@ -85,8 +86,8 @@ export class TemplateDesignActionsController {
     scope: 'oa:template:design',
     identities: ['user_delegated'],
   })
-  diff(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
-    return this.designs.diff(this.resolveActor(actor), body);
+  async diff(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    return assertActionReadBudget(await this.designs.diff(this.resolveActor(actor), body), '差异超出预算，请按更小变更批次比较');
   }
 
   @Post('publish')
@@ -144,7 +145,7 @@ export class TemplateDesignActionsController {
     identities: ['user_delegated'],
   })
   versions(@WorkbenchActor() actor: Actor, @Query() query: unknown) {
-    return this.designs.versions(this.resolveActor(actor), query);
+    return assertActionReadBudget(this.designs.versions(this.resolveActor(actor), query), '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
   @Get('capabilities')
   @Header('Cache-Control', 'no-store, private')
@@ -154,6 +155,6 @@ export class TemplateDesignActionsController {
     identities: ['user_delegated'],
   })
   getCapabilities(@WorkbenchActor() actor: Actor, @Query() query: unknown) {
-    return this.capabilities.get(this.resolveActor(actor), query);
+    return assertActionReadBudget(this.capabilities.get(this.resolveActor(actor), query), '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 }

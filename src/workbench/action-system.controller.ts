@@ -1,3 +1,4 @@
+import { assertActionReadBudget } from '../common/action-response-budget.js';
 import { Body, Controller, ForbiddenException, Get, Header, HttpCode, Post, Query } from '@nestjs/common';
 import type { Actor } from '@basilos-ai/workbench-sdk';
 import { ExposeApi, WorkbenchActor } from '@basilos-ai/workbench-sdk/nestjs';
@@ -25,7 +26,7 @@ export class SystemActionsController {
   getSettings(@WorkbenchActor() actor: Actor, @Query() query: unknown) {
     this.authorized(actor, 'Settings');
     z.object({}).strict().parse(query);
-    return this.settings.getConfiguration();
+    return assertActionReadBudget(this.settings.getConfiguration(), '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 
   @Post('settings/update')
@@ -48,10 +49,10 @@ export class SystemActionsController {
   auditSearch(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
     const user = this.authorized(actor, 'AuditLog');
     const input = auditSearchActionSchema.parse(body);
-    return this.settings.searchAuditMetadata({
+    return assertActionReadBudget(this.settings.searchAuditMetadata({
       ...input, ...(input.confirmationDigest ? { actorId: user.id } : {}), from: input.from ? new Date(input.from).toISOString() : undefined,
       to: input.to ? new Date(input.to).toISOString() : undefined,
-    });
+    }), '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 
   @Get('status')
@@ -61,10 +62,10 @@ export class SystemActionsController {
     this.authorized(actor, 'Settings');
     z.object({}).strict().parse(query);
     const result = this.settings.getSystemStatus();
-    return {
+    return assertActionReadBudget({
       localDatabaseReadable: true as const, version: result.version, uptimeSeconds: result.uptimeSeconds,
       counts: result.counts, lastSyncedAt: result.workbench.lastSyncedAt,
       configuredScopes: result.workbench.registeredScopes, platformConnectivity: 'not_checked' as const,
-    };
+    }, '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 }

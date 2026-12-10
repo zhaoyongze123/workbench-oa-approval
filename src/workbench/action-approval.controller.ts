@@ -1,3 +1,4 @@
+import { assertActionReadBudget, boundedApprovalMutation } from '../common/action-response-budget.js';
 import {
   Body,
   BadRequestException,
@@ -65,7 +66,7 @@ export class ApprovalActionsController {
   })
   listTemplates(@WorkbenchActor() actor: Actor) {
     const user = this.resolveActorUser(actor);
-    return { templates: this.templates.listPublishedTemplates(user.id, user.role) };
+    return assertActionReadBudget({ templates: this.templates.listPublishedTemplates(user.id, user.role) }, '旧模板列表超出预算，请使用 oa.template.search 和 oa.template.get');
   }
 
   @Get('summary')
@@ -90,10 +91,10 @@ export class ApprovalActionsController {
   list(@WorkbenchActor() actor: Actor, @Query() query: unknown) {
     const user = this.resolveActorUser(actor);
     const parsed = listActionSchema.parse(query);
-    return {
+    return assertActionReadBudget({
       ...this.approvals.listInstances(user.id, parsed),
       todoTasks: this.approvals.listMyTodoTasks(user.id, parsed.limit ?? 20, parsed.offset ?? 0),
-    };
+    }, '旧审批列表超出预算，请使用 oa.approval.search');
   }
 
   @Post('search')
@@ -103,12 +104,12 @@ export class ApprovalActionsController {
   search(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
     const user = this.resolveActorUser(actor);
     const input = searchApprovalActionSchema.parse(body);
-    return this.approvals.searchInstances(user.id, {
+    return assertActionReadBudget(this.approvals.searchInstances(user.id, {
       ...input,
       createdFrom: input.createdFrom ? new Date(input.createdFrom).toISOString() : undefined,
       createdTo: input.createdTo ? new Date(input.createdTo).toISOString() : undefined,
       dueBefore: input.dueBefore ? new Date(input.dueBefore).toISOString() : undefined,
-    });
+    }), '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 
   @Post('read')
@@ -133,7 +134,7 @@ export class ApprovalActionsController {
   @ExposeApi({ id: 'oa.task.search', scope: 'oa:read', identities: ['user_delegated'] })
   searchTasks(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
     const user = this.resolveActorUser(actor);
-    return this.approvals.searchMyTodoTasks(user.id, searchTaskActionSchema.parse(body));
+    return assertActionReadBudget(this.approvals.searchMyTodoTasks(user.id, searchTaskActionSchema.parse(body)), '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 
   @Post('notifications/search')
@@ -147,10 +148,10 @@ export class ApprovalActionsController {
     const items = page.notifications.map(({ id, instanceId, type, title, content, isRead, createdAt }) =>
       ({ id, instanceId, type, title, content, isRead: isRead === 1, createdAt }),
     );
-    return {
+    return assertActionReadBudget({
       items, total: page.total, unreadCount: page.unreadCount, limit: page.limit, offset: page.offset,
       nextOffset: page.offset + items.length < page.total ? page.offset + items.length : null,
-    };
+    }, '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 
   @Post('notifications/mark-read')
@@ -170,11 +171,11 @@ export class ApprovalActionsController {
     const user = this.resolveActorUser(actor);
     const input = approvalPreviewActionSchema.parse(body);
     const result = await this.approvals.previewFlow(user.id, input);
-    return {
+    return assertActionReadBudget({
       ...result,
       hasUnresolvedApprovers: result.stages.some((stage) => stage.unresolved === true),
       assumption: 'all_approved' as const,
-    };
+    }, '流程预览超出预算，请缩小流程设计范围');
   }
 
   @Post('attachments/search')
@@ -183,7 +184,7 @@ export class ApprovalActionsController {
   @ExposeApi({ id: 'oa.attachment.search', scope: 'oa:read', identities: ['user_delegated'] })
   searchAttachments(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
     const user = this.resolveActorUser(actor);
-    return this.attachments.searchMetadata(user.id, attachmentSearchSchema.parse(body));
+    return assertActionReadBudget(this.attachments.searchMetadata(user.id, attachmentSearchSchema.parse(body)), '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 
   @Get(':id')
@@ -194,7 +195,7 @@ export class ApprovalActionsController {
   })
   get(@WorkbenchActor() actor: Actor, @Param('id') id: string) {
     const user = this.resolveActorUser(actor);
-    return this.approvals.getInstance(user.id, id);
+    return assertActionReadBudget(this.approvals.getInstance(user.id, id), '完整审批详情超出预算，请使用 oa.approval.read 分区读取');
   }
 
   @Post()
@@ -203,7 +204,7 @@ export class ApprovalActionsController {
     scope: 'oa:write',
     identities: ['user_delegated'],
   })
-  create(
+  async create(
     @WorkbenchActor() actor: Actor,
     @Body() body: unknown,
     @Headers('idempotency-key') headerKey?: string,
@@ -217,11 +218,11 @@ export class ApprovalActionsController {
       ...input,
       idempotencyKey: input.idempotencyKey ?? headerKey,
     });
-    return this.approvals.createInstance(user.id, {
+    return boundedApprovalMutation(await this.approvals.createInstance(user.id, {
       ...parsed,
       idempotencyKey: parsed.idempotencyKey ?? headerKey,
       channel: 'gateway',
-    });
+    }));
   }
 
   @Post('batch-approve')
@@ -247,14 +248,14 @@ export class ApprovalActionsController {
     scope: 'oa:write',
     identities: ['user_delegated'],
   })
-  decide(@WorkbenchActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
+  async decide(@WorkbenchActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
     const user = this.resolveActorUser(actor);
     const parsed = decideActionSchema.parse(body);
-    return this.approvals.decideTask(user.id, {
+    return boundedApprovalMutation(await this.approvals.decideTask(user.id, {
       instanceId: id,
       ...parsed,
       channel: 'gateway',
-    });
+    }));
   }
 
   @Post(':id/transfer')
@@ -270,11 +271,11 @@ export class ApprovalActionsController {
   ) {
     const user = this.resolveActorUser(actor);
     const parsed = transferActionSchema.parse(body);
-    return this.approvals.transferTask(user.id, {
+    return boundedApprovalMutation(this.approvals.transferTask(user.id, {
       instanceId: id,
       ...parsed,
       channel: 'gateway',
-    });
+    }));
   }
 
   @Post(':id/withdraw')
@@ -285,7 +286,7 @@ export class ApprovalActionsController {
   })
   withdraw(@WorkbenchActor() actor: Actor, @Param('id') id: string) {
     const user = this.resolveActorUser(actor);
-    return this.approvals.withdrawInstance(user.id, id, 'gateway');
+    return boundedApprovalMutation(this.approvals.withdrawInstance(user.id, id, 'gateway'));
   }
 
   @Post(':id/return')
@@ -294,18 +295,18 @@ export class ApprovalActionsController {
     scope: 'oa:write',
     identities: ['user_delegated'],
   })
-  returnTask(
+  async returnTask(
     @WorkbenchActor() actor: Actor,
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
     const user = this.resolveActorUser(actor);
     const parsed = returnActionSchema.parse(body);
-    return this.approvals.returnTask(user.id, {
+    return boundedApprovalMutation(await this.approvals.returnTask(user.id, {
       instanceId: id,
       ...parsed,
       channel: 'gateway',
-    });
+    }));
   }
 
   @Post(':id/remind')
@@ -333,6 +334,6 @@ export class ApprovalActionsController {
   ) {
     const user = this.resolveActorUser(actor);
     const parsed = commentActionSchema.parse(body);
-    return this.approvals.addComment(user.id, id, parsed.content, 'gateway', parsed.idempotencyKey);
+    return boundedApprovalMutation(this.approvals.addComment(user.id, id, parsed.content, 'gateway', parsed.idempotencyKey));
   }
 }

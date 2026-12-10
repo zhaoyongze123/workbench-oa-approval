@@ -1,3 +1,4 @@
+import { assertActionReadBudget } from '../common/action-response-budget.js';
 import { Body, Controller, ForbiddenException, Get, Header, HttpCode, Post, Query } from '@nestjs/common';
 import type { Actor } from '@basilos-ai/workbench-sdk';
 import { ExposeApi, WorkbenchActor } from '@basilos-ai/workbench-sdk/nestjs';
@@ -30,12 +31,12 @@ export class PersonalActionsController {
         actor.getUserDisplayName() ?? undefined,
       ),
     );
-    return {
+    return assertActionReadBudget({
       user: this.users.getSessionProfile(user.id),
       ...this.preferences.snapshot(user.id),
       globalNotificationsEnabled:
         this.settings.getAllSettings().notification.inAppEnabled,
-    };
+    }, '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 
   @Post('preferences/update')

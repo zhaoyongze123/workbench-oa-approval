@@ -1,3 +1,4 @@
+import { assertActionReadBudget } from '../common/action-response-budget.js';
 import { BadRequestException, Body, Controller, ForbiddenException, Header, HttpCode, Post } from '@nestjs/common';
 import type { Actor } from '@basilos-ai/workbench-sdk';
 import { ExposeApi, WorkbenchActor } from '@basilos-ai/workbench-sdk/nestjs';
@@ -31,9 +32,9 @@ export class AccountAdminActionsController {
   search(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
     this.authorize(actor);
     const page = this.admin.listUsers(adminUserSearchSchema.parse(body));
-    return { items: page.items.map(u => ({ ...project(u), pendingTaskCount: u.pendingTaskCount })),
+    return assertActionReadBudget({ items: page.items.map(u => ({ ...project(u), pendingTaskCount: u.pendingTaskCount })),
       total: page.total, limit: page.limit, offset: page.offset,
-      nextOffset: page.offset + page.items.length < page.total ? page.offset + page.items.length : null };
+      nextOffset: page.offset + page.items.length < page.total ? page.offset + page.items.length : null }, '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 
   @Post('get')
@@ -43,7 +44,7 @@ export class AccountAdminActionsController {
   get(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
     this.authorize(actor);
     const detail = this.admin.getUserDetail(adminUserGetSchema.parse(body).userId);
-    return { user: project(detail.user), stats: detail.stats };
+    return assertActionReadBudget({ user: project(detail.user), stats: detail.stats }, '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 
   private execute(actorId: string, input: ReturnType<typeof adminRoleSchema.parse> | ReturnType<typeof adminStatusSchema.parse>) {
@@ -51,7 +52,7 @@ export class AccountAdminActionsController {
       { kind: 'status' as const, isActive: input.isActive, reassignToUserId: input.reassignToUserId };
     if (input.mode === 'plan') {
       if (input.expectedDigest || input.confirmedChangeDigest) throw new BadRequestException('计划阶段不接受确认摘要');
-      return { mode: 'plan' as const, ...this.admin.planAccountChange(actorId, input.userId, change) };
+      return assertActionReadBudget({ mode: 'plan' as const, ...this.admin.planAccountChange(actorId, input.userId, change) }, '账号计划超出预算');
     }
     if (!input.expectedDigest || !input.confirmedChangeDigest) throw new BadRequestException('必须提供已确认的计划摘要');
     return { mode: 'confirm' as const, user: project(this.admin.confirmAccountChange(actorId, input.userId, change, input.expectedDigest, input.confirmedChangeDigest)) };
@@ -66,7 +67,7 @@ export class AccountAdminActionsController {
     const input = organizationAdminSchema.parse(body);
     if (input.mode === 'plan') {
       if (input.expectedDigest || input.confirmedChangeDigest) throw new BadRequestException('计划阶段不接受确认摘要');
-      return { mode: 'plan' as const, ...this.admin.planOrganizationChange(actorId, input.change) };
+      return assertActionReadBudget({ mode: 'plan' as const, ...this.admin.planOrganizationChange(actorId, input.change) }, '组织计划超出预算');
     }
     if (!input.expectedDigest || !input.confirmedChangeDigest) throw new BadRequestException('必须提供确认摘要');
     return { mode: 'confirm' as const, ...this.admin.confirmOrganizationChange(actorId, input.change, input.expectedDigest, input.confirmedChangeDigest) };

@@ -1,3 +1,4 @@
+import { assertActionReadBudget } from '../common/action-response-budget.js';
 import { Body, Controller, ForbiddenException, Header, HttpCode, Post } from '@nestjs/common';
 import type { Actor } from '@basilos-ai/workbench-sdk';
 import { ExposeApi, WorkbenchActor } from '@basilos-ai/workbench-sdk/nestjs';
@@ -29,7 +30,7 @@ export class AnalyticsActionsController {
   @ExposeApi({ id: 'oa.analytics.capabilities', scope: 'oa:analytics:read', identities: ['user_delegated'] })
   capabilities(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
     this.authorize(actor);
-    return this.analytics.capabilities(analyticsCapabilitiesSchema.parse(body).templateId);
+    return assertActionReadBudget(this.analytics.capabilities(analyticsCapabilitiesSchema.parse(body).templateId), '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 
   @Post('export')
@@ -39,7 +40,7 @@ export class AnalyticsActionsController {
   export(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
     this.authorize(actor);
     const input = analyticsExportSchema.parse(body);
-    return this.analytics.exportReport({ ...input, from: new Date(input.from).toISOString(), to: new Date(input.to).toISOString() }, input.format);
+    return assertActionReadBudget(this.analytics.exportReport({ ...input, from: new Date(input.from).toISOString(), to: new Date(input.to).toISOString() }, input.format), '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 
   @Post('query')
@@ -49,6 +50,6 @@ export class AnalyticsActionsController {
   query(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
     this.authorize(actor);
     const input = analyticsQuerySchema.parse(body);
-    return this.analytics.query({ ...input, from: new Date(input.from).toISOString(), to: new Date(input.to).toISOString() });
+    return assertActionReadBudget(this.analytics.query({ ...input, from: new Date(input.from).toISOString(), to: new Date(input.to).toISOString() }), '响应超出上下文预算，请缩小分页或选择更小分区后重新读取');
   }
 }
