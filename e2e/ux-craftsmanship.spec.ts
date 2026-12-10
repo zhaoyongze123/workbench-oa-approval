@@ -73,7 +73,7 @@ test.describe('UX craftsmanship: navigation and recovery', () => {
     let releaseFailure = () => {};
     const pending = new Promise<void>((resolve) => { releaseFailure = resolve; });
     await page.route('**/api/me/preferences', async (route) => {
-      if (route.request().method() !== 'PUT') { await route.continue(); return; }
+      if (route.request().method() !== 'PATCH') { await route.continue(); return; }
       await pending;
       await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: '模拟收藏失败' }) });
     });

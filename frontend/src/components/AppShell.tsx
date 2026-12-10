@@ -89,6 +89,7 @@ export function AppShell() {
     }
   };
   const requestExternal = (action: () => void) => {
+    if (!risk.dirty && !busy) { performExternal(action); return; }
     setPendingExternal(() => action);
   };
   const navigationType = useNavigationType();

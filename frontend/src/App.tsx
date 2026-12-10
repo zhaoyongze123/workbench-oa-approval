@@ -185,7 +185,8 @@ function IdentityCacheBoundary({ children }: { children: ReactNode }) {
     );
   }
 
-  return <div key={identity.userId ?? currentUserId ?? 'identity-loading'}>{children}</div>;
+  if (!currentUserId || identity.userId !== currentUserId) return <div role="status" className="p-8 text-center text-sm text-muted-foreground">正在确认账号…</div>;
+  return <div key={currentUserId}>{children}</div>;
 }
 
 function AdminGuard({

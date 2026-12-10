@@ -50,6 +50,13 @@ describe('UserPreferencesService', () => {
       expectedDigest: changed.preferencesDigest,
       patch: { notifications: { reminder: true } },
     })).toEqual(changed);
+    const beforeWeb = service.snapshot('u_req');
+    expect(() => service.patchWeb('u_req', { expectedDigest: beforeWeb.preferencesDigest, patch: { favoriteTemplateIds: ['forbidden'] } }, () => { throw new Error('forbidden'); })).toThrow('forbidden');
+    expect(service.snapshot('u_req')).toEqual(beforeWeb);
+    const web = service.patchWeb('u_req', { expectedDigest: beforeWeb.preferencesDigest, patch: { favoriteTemplateIds: ['tpl_1', 'tpl_2'] } }, (id) => expect(id).toBe('tpl_2'));
+    expect(web.preferences.favoriteTemplateIds).toEqual(['tpl_1', 'tpl_2']);
+    expect(web.preferences.notifications).toEqual(beforeWeb.preferences.notifications);
+    expect(() => service.patch('u_req', { expectedDigest: beforeWeb.preferencesDigest, patch: { defaultWorkbench: 'all' } })).toThrow();
     expect(service.get('u_mgr').defaultWorkbench).toBe('todo');
     expect(context.db.select().from(userPreferences).where(eq(userPreferences.userId, 'u_mgr')).get()).toBeUndefined();
   });

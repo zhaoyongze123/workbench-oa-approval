@@ -22,7 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
-import { api, type DirectoryUser, type PublishedTemplate } from '@/lib/api';
+import { api, type DirectoryUser, type PublishedTemplate, type PersonalPreferencesSnapshot } from '@/lib/api';
 import { MOTION_DURATION, MOTION_EASE, MOTION_SPRING, getStaggerDelay } from '@/lib/motion';
 import { buildStageTitleMap, formatStageTitle } from '@/lib/stage-formatter';
 import { cn } from '@/lib/utils';
@@ -142,13 +142,19 @@ export function NewApprovalPage() {
     mutationFn: (favoriteTemplateIds: string[]) => {
       const current = preferencesQuery.data?.preferences;
       if (!current) throw new Error('个人偏好尚未加载');
-      return api.updatePersonalPreferences({ ...current, favoriteTemplateIds });
+      return api.patchPersonalPreferences({ expectedDigest: preferencesQuery.data!.preferencesDigest, patch: { favoriteTemplateIds } });
     },
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
+      if (queryClient.getQueryData<{ user: { localUserId: string } }>(['me'])?.user.localUserId === currentUserId) {
+        queryClient.setQueryData<PersonalPreferencesSnapshot>(['me-preferences', currentUserId], old => old ? { ...old, ...saved } : old);
+      }
       await queryClient.invalidateQueries({ queryKey: ['me-preferences', currentUserId] });
       toast.success('模板收藏已更新');
     },
-    onError: (error) => toast.error(`更新模板收藏失败：${error.message}`),
+    onError: async (error) => {
+      toast.error(`更新模板收藏失败：${error.message}，正在核对最新状态`);
+      await queryClient.invalidateQueries({ queryKey: ['me-preferences', currentUserId] });
+    },
   });
 
   // Pending variables are a reversible projection, not an authoritative cache write.

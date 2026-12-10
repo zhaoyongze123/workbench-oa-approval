@@ -20,13 +20,25 @@ const notificationPatchSchema = z.object({
   reminder: z.boolean().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, '至少提供一项通知偏好');
 
+const commonPatch = z.object({
+  notifications: notificationPatchSchema.optional(),
+  commonComments: z.array(z.string().trim().min(1).max(120)).max(8).optional(),
+  defaultWorkbench: z.enum(['todo', 'all', 'initiated']).optional(),
+}).strict();
+const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
+const notEmpty = (value: object) => Object.keys(value).length > 0;
+
 export const personalPreferencesPatchSchema = z.object({
-  expectedDigest: z.string().regex(/^[a-f0-9]{64}$/),
-  patch: z.object({
-    notifications: notificationPatchSchema.optional(),
-    commonComments: z.array(z.string().trim().min(1).max(120)).max(8).optional(),
-    defaultWorkbench: z.enum(['todo', 'all', 'initiated']).optional(),
-  }).strict().refine((value) => Object.keys(value).length > 0, '至少提供一项偏好'),
+  expectedDigest: digestSchema,
+  patch: commonPatch.refine(notEmpty, '至少提供一项偏好'),
+}).strict();
+
+/** Browser only: ACE remains unable to mutate resource favorites. */
+export const webPreferencesPatchSchema = z.object({
+  expectedDigest: digestSchema,
+  patch: commonPatch.extend({
+    favoriteTemplateIds: z.array(z.string().min(1)).max(100).refine(ids => new Set(ids).size === ids.length, '收藏模板不能重复').optional(),
+  }).strict().refine(notEmpty, '至少提供一项偏好'),
 }).strict();
 
 const DEFAULT_PERSONAL_PREFERENCES: PersonalPreferences = {
@@ -67,7 +79,14 @@ export class UserPreferencesService {
   }
 
   patch(userId: string, input: z.infer<typeof personalPreferencesPatchSchema>) {
-    const parsed = personalPreferencesPatchSchema.parse(input);
+    return this.applyPatch(userId, personalPreferencesPatchSchema.parse(input));
+  }
+
+  patchWeb(userId: string, input: z.infer<typeof webPreferencesPatchSchema>, assertCanFavorite: (id: string) => void) {
+    return this.applyPatch(userId, webPreferencesPatchSchema.parse(input), assertCanFavorite);
+  }
+
+  private applyPatch(userId: string, parsed: z.infer<typeof webPreferencesPatchSchema>, assertCanFavorite?: (id: string) => void) {
     return this.dbCtx.sqlite.transaction(() => {
       const current = this.snapshot(userId);
       if (current.preferencesDigest !== parsed.expectedDigest) {
@@ -75,6 +94,10 @@ export class UserPreferencesService {
           code: 'PREFERENCES_CONFLICT',
           message: '本人偏好已变化，请重新读取后确认修改',
         });
+      }
+      if (parsed.patch.favoriteTemplateIds) {
+        const existing = new Set(current.preferences.favoriteTemplateIds);
+        for (const id of parsed.patch.favoriteTemplateIds) if (!existing.has(id)) assertCanFavorite?.(id);
       }
       const next = {
         ...current.preferences,

@@ -1,3 +1,4 @@
+import { diffPreferences, applyPreferencesPatch } from '@/lib/preferences-patch';
 import { useDirtyNavigation, useExternalNavigation } from '@/lib/view-state';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -19,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { api, type PersonalPreferences } from '@/lib/api';
+import { api, ApiError, type PersonalPreferences, type PersonalPreferencesSnapshot } from '@/lib/api';
 
 const NOTIFICATION_LABELS = [
   ['task', '待办与流转'],
@@ -33,6 +34,8 @@ export function PersonalCenterPage() {
   const requestExternal = useExternalNavigation();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [draftState, setDraftState] = useState<PersonalPreferences | null>(null);
+  const [baseline, setBaseline] = useState<PersonalPreferencesSnapshot | null>(null);
+  const [conflict, setConflict] = useState(false);
   const [commentsDraft, setCommentsDraft] = useState<string | null>(null);
   const sessionQuery = useQuery({ queryKey: ['me-session'], queryFn: api.meSession });
   const preferencesQuery = useQuery({
@@ -42,24 +45,38 @@ export function PersonalCenterPage() {
   });
 
   const saveMutation = useMutation({
-    mutationFn: api.updatePersonalPreferences,
-    onSuccess: async () => {
+    mutationFn: api.patchPersonalPreferences,
+    onSuccess: async (saved) => {
       toast.success('个人偏好已保存');
+      const userId = sessionQuery.data?.user.id;
+      if (queryClient.getQueryData<{ user: { localUserId: string } }>(['me'])?.user.localUserId === userId) {
+        queryClient.setQueryData<PersonalPreferencesSnapshot>(['me-preferences', userId], old => old ? { ...old, ...saved } : old);
+      }
       setDraftState(null);
       setCommentsDraft(null);
+      setBaseline(null);
+      setConflict(false);
       await queryClient.invalidateQueries({
         queryKey: ['me-preferences', sessionQuery.data?.user.id],
       });
     },
-    onError: (error) => toast.error(`保存个人偏好失败：${error.message}`),
+    onError: async (error) => {
+      setConflict(true);
+      await preferencesQuery.refetch();
+      toast.error(error instanceof ApiError && error.status === 409 ? '偏好已被其他会话更新，请核对后继续编辑。' : `保存个人偏好失败：${error.message}。请核对最新状态后重试。`);
+    },
   });
 
   const preferences = preferencesQuery.data?.preferences;
-  const draft = draftState ?? preferences;
+  const draft = draftState ?? baseline?.preferences ?? preferences;
   const globalNotificationsEnabled =
     preferencesQuery.data?.globalNotificationsEnabled ?? true;
+  const beginEdit = () => {
+    if (!baseline && preferencesQuery.data) setBaseline(preferencesQuery.data);
+  };
   const update = (patch: Partial<PersonalPreferences>) => {
-    if (!draft) return;
+    if (!draft || saveMutation.isPending) return;
+    beginEdit();
     setDraftState({ ...draft, ...patch });
   };
   const commentsValue = commentsDraft ?? draft?.commonComments.join('\n') ?? '';
@@ -68,13 +85,25 @@ export function PersonalCenterPage() {
     .map((item) => item.trim())
     .filter(Boolean)
     .slice(0, 8);
-  const hasUnsavedChanges = Boolean(
-    preferences &&
-    draft &&
-    (JSON.stringify(preferences) !== JSON.stringify(draft) ||
-      commentsValue !== draft.commonComments.join('\n')),
-  );
-  useDirtyNavigation(hasUnsavedChanges);
+  const original = baseline?.preferences ?? preferences;
+  const editPatch = original && draft ? diffPreferences(original, { ...draft, commonComments: normalizedComments }) : {};
+  const hasUnsavedChanges = Object.keys(editPatch).length > 0;
+  useDirtyNavigation(hasUnsavedChanges, saveMutation.isPending);
+  const remoteChanged = Boolean(baseline && preferencesQuery.data && baseline.preferencesDigest !== preferencesQuery.data.preferencesDigest);
+  const rebase = () => {
+    const latest = preferencesQuery.data;
+    if (!latest) return;
+    setDraftState(applyPreferencesPatch(latest.preferences, editPatch));
+    setBaseline(latest);
+    setConflict(false);
+    if (!editPatch.commonComments) setCommentsDraft(null);
+  };
+  const discard = () => {
+    setDraftState(null);
+    setCommentsDraft(null);
+    setBaseline(null);
+    setConflict(false);
+  };
 
   const submitLogout = () => {
     const session = sessionQuery.data;
@@ -219,6 +248,15 @@ export function PersonalCenterPage() {
             </TabsContent>
 
             <TabsContent value="preferences">
+              {(conflict || remoteChanged) && (
+                <div role="alert" className="mb-3 space-y-2 rounded-md border border-destructive/30 p-3 text-sm">
+                  <p>偏好可能已在其他会话更新。当前编辑已保留，请核对最新偏好；继续编辑仅重新应用你修改过的字段，不会自动提交。</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" disabled={preferencesQuery.isFetching || preferencesQuery.isError} onClick={rebase}>基于最新版本保留我的修改</Button>
+                    <Button size="sm" variant="ghost" onClick={discard}>放弃本次修改</Button>
+                  </div>
+                </div>
+              )}
               <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base">个人业务偏好</CardTitle>
@@ -265,6 +303,7 @@ export function PersonalCenterPage() {
                       </label>
                       <Select
                         value={draft.defaultWorkbench}
+                        disabled={saveMutation.isPending}
                         onValueChange={(value) =>
                           update({
                             defaultWorkbench:
@@ -289,7 +328,8 @@ export function PersonalCenterPage() {
                       <Textarea
                         id="common-comments"
                         value={commentsValue}
-                        onChange={(event) => setCommentsDraft(event.target.value)}
+                        disabled={saveMutation.isPending}
+                        onChange={(event) => { beginEdit(); setCommentsDraft(event.target.value); }}
                         placeholder="每行一条，最多 8 条"
                       />
                     </div>
@@ -313,11 +353,12 @@ export function PersonalCenterPage() {
               </Card>
               <div className="sticky bottom-0 z-10 flex justify-end border-t bg-background/95 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
                 <Button
-                  disabled={!hasUnsavedChanges || saveMutation.isPending}
+                  disabled={!hasUnsavedChanges || saveMutation.isPending || conflict || remoteChanged}
                   aria-busy={saveMutation.isPending}
-                  onClick={() =>
-                    saveMutation.mutate({ ...draft, commonComments: normalizedComments })
-                  }
+                  onClick={() => {
+                    const expectedDigest = baseline?.preferencesDigest ?? preferencesQuery.data?.preferencesDigest;
+                    if (expectedDigest && hasUnsavedChanges && !conflict && !remoteChanged) saveMutation.mutate({ expectedDigest, patch: editPatch });
+                  }}
                 >
                   {saveMutation.isPending ? '保存中…' : '保存偏好'}
                 </Button>
