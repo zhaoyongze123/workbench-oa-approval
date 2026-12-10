@@ -122,3 +122,26 @@ test('collapsed navigation tooltip opens on focus and closes on Escape', async (
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await expect(nav).toBeFocused();
 });
+
+ test('identity switch is cancelled without losing the editor', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('dev-user-switch').click();
+  await page.getByRole('option', { name: /李四/ }).click();
+  await page.getByRole('link', { name: '个人中心' }).click();
+  const input = page.getByLabel('常用审批意见');
+  await input.fill('身份切换前尚未保存的意见');
+  await page.getByTestId('dev-user-switch').click();
+  await page.getByRole('option', { name: /张伟/ }).click();
+  const confirm = page.getByRole('dialog', { name: '离开当前页面？' });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button', { name: '取消' }).click();
+  await expect(input).toHaveValue('身份切换前尚未保存的意见');
+  await expect(page.getByTestId('dev-user-switch')).toContainText('李四');
+  await page.getByTestId('dev-user-switch').click();
+  await page.getByRole('option', { name: /张伟/ }).click();
+  await confirm.getByRole('button', { name: '放弃修改并离开' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByTestId('dev-user-switch')).toContainText('张伟');
+  await page.getByRole('link', { name: '个人中心' }).click();
+  await expect(input).not.toHaveValue('身份切换前尚未保存的意见');
+});

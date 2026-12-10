@@ -507,7 +507,9 @@ test.describe('审批详情真实后端与浏览器验收', () => {
     await expect(managerDetail.getByTestId('approve-btn')).toBeVisible();
     await managerDetail.getByTestId('approve-btn').click();
     await expect(managerDetail.getByTestId('approve-btn')).not.toBeVisible();
-    await page.keyboard.press('Escape');
+    // A focused tooltip can consume Escape before the parent drawer.
+    await managerDetail.getByRole('button', { name: '关闭' }).first().click();
+    await expect(managerDetail).not.toBeVisible();
 
     // Process the repeated-return request once more through the confirmation UI, then finish handling.
     await switchDevUser(page, /王芳/);

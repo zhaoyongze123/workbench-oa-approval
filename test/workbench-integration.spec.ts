@@ -434,6 +434,7 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
       .set('x-workbench-user-id', '1001')
       .set('x-workbench-identity-mode', 'user');
     await webPatch('put').send(customPreferences).expect(428);
+    await webPatch('put').set('If-Match', '"' + beforePatch + '"').send(customPreferences).expect(409);
     await webPatch('patch').send({ expectedDigest: beforePatch, patch: { defaultWorkbench: 'all' } }).expect(409);
     const webSaved = await webPatch('patch').send({ expectedDigest: patched.body.preferencesDigest, patch: { defaultWorkbench: 'all' } }).expect(200);
     expect(webSaved.body.preferences.notifications.reminder).toBe(false);

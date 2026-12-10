@@ -1,7 +1,7 @@
 import { ViewStateContext, DirtyNavigationContext, createViewStateStore, type NavigationRisk } from '@/lib/view-state';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useIsMutating, useQuery } from '@tanstack/react-query';
+import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BarChart3,
   Bell,
@@ -66,10 +66,12 @@ export function AppShell() {
     const aggregate = { dirty: values.some(v => v.dirty), busy: values.some(v => v.busy) };
     setRisk(prev => prev.dirty === aggregate.dirty && prev.busy === aggregate.busy ? prev : aggregate);
   }, []);
+  const queryClient = useQueryClient();
   const mutationCount = useIsMutating();
   const busy = risk.busy || mutationCount > 0;
+  // Consult live state rather than a previous render after a successful mutation.
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
-    (risk.dirty || busy) &&
+    ([...risks.current.values()].some(v => v.dirty || v.busy) || queryClient.isMutating() > 0) &&
     (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search));
   useEffect(() => {
     if (!risk.dirty && !busy) return;
@@ -162,6 +164,7 @@ export function AppShell() {
     };
     element.scrollTop = target;
     restore();
+    const restoreDeadline = window.setTimeout(stopRestoring, 3000);
     const observer = new ResizeObserver(restore);
     if (restoring && element.firstElementChild) observer.observe(element.firstElementChild);
     element.addEventListener('scroll', remember, { passive: true });
@@ -170,6 +173,7 @@ export function AppShell() {
     element.addEventListener('pointerdown', stopRestoring);
     element.addEventListener('keydown', stopRestoring);
     return () => {
+      window.clearTimeout(restoreDeadline);
       observer.disconnect();
       element.removeEventListener('scroll', remember);
       element.removeEventListener('wheel', stopRestoring);

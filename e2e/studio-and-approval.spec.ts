@@ -72,8 +72,13 @@ test.describe('Studio v2 & 6-Template Runtime E2E', () => {
       fullPage: true,
     });
 
-    // 2. Requester submits Contract Review (parallel legal + finance)
+    // Intentionally abandon the unsaved design demonstration before testing the published template.
     await switchDevUser(page, /李四/);
+    const discardDesign = page.getByRole('dialog', { name: '离开当前页面？' });
+    await expect(discardDesign).toBeVisible();
+    await discardDesign.getByRole('button', { name: '放弃修改并离开' }).click();
+    await expect(page).toHaveURL('/');
+    // 2. Requester submits Contract Review (parallel legal + finance)
     await page.getByRole('navigation').getByRole('link', { name: '发起审批' }).click();
     await expect(page.getByTestId('tpl-card-contract_review')).toBeVisible();
     await page.getByTestId('tpl-card-contract_review').click();
