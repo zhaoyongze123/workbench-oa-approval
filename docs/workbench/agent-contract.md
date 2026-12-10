@@ -10,7 +10,8 @@
 
 | Action | Scope | 参数与权限 | 重复与异常处理 |
 | --- | --- | --- | --- |
-| oa.context.get | oa:read | 无参数，仅本人平台身份、OA组织摘要及业务偏好；不含模拟头像/资料URL，不授予管理权限 | 查询可重试，no-store/private；未知参数400 |
+| oa.preferences.update | oa:write | 本人通知、常用意见、默认工作台局部更新；绑定 context 返回的 preferencesDigest，收藏模板保持不变 | 过期摘要409，无写入；未知结果重新读取；不接受用户ID |
+| oa.context.get | oa:read | 无参数，仅本人平台身份、OA组织摘要及业务偏好，附加本人偏好摘要 preferencesDigest；不含模拟头像/资料URL，不授予管理权限 | 查询可重试，no-store/private；未知参数400 |
 | oa.workbench.summary | oa:read | 无参数，仅本人todo/done/initiated/cc与可见未读计数，与Web共用摘要服务 | 查询可重试；未知参数400；无权/停用拒绝 |
 | oa.template.list | oa:read | 仅当前成员可发起的已发布模板 | 查询可重试 |
 | oa.approval.list | oa:read | all/initiated/todo/done/cc、status/search/limit/offset；服务端过滤可见性 | 查询可重试 |

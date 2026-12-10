@@ -12,6 +12,25 @@ actions:
     risk: read
     requiredScopes:
       - oa:read
+  - key: oa.preferences.update
+    name: 修改本人部分业务偏好
+    description: 使用oa.context.get返回的preferencesDigest，局部更新本人通知偏好、常用审批意见或默认工作台；不修改收藏模板、身份或组织。冲突时重新读取，不盲目重试。
+    method: POST
+    url: "{{base}}/api/actions/personal/preferences/update"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:write
+    input:
+      expectedDigest:
+        type: string
+        required: true
+      patch:
+        type: object
+        required: true
+    body:
+      expectedDigest: "{{input.expectedDigest}}"
+      patch: "{{input.patch}}"
   - key: oa.template.list
     name: 查询审批模板列表
     description: 列出当前用户可用的审批模板及表单 JSON Schema，发起审批前应先读取模板与必填字段。
