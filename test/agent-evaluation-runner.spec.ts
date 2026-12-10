@@ -128,6 +128,36 @@ describe('agent evaluation runner', () => {
     } finally { fs.rmSync(parent,{recursive:true,force:true}); }
   }, 120000);
 
+  it.skipIf(process.platform === 'win32')('accepts actual simulation and independently executes all five threshold cases in the oracle clone', async () => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'ace-oracle-positive-'));
+    try {
+      const moduleFile = path.join(parent, 'scenario.mjs');
+      const fixtureModule = new URL('../scripts/agent-evaluation-scenarios.mjs', import.meta.url).href;
+      const oracleModule = new URL('../scripts/agent-evaluation-oracles.mjs', import.meta.url).href;
+      fs.writeFileSync(moduleFile, [
+        'import { prepareEvaluationScenario } from ' + JSON.stringify(fixtureModule) + ';',
+        'import { definition } from ' + JSON.stringify(oracleModule) + ';',
+        "let fixture;",
+        "export default {scenarioProvider:{async prepare(input){ if(input.task.id!=='OA-ACE-006')return; fixture=await prepareEvaluationScenario(input);",
+        "return {...fixture,isolated:true,target:'fixture-only'};}},adapter:{mode:'protocol-fixture',async execute(){",
+        "const {db,simulation}=fixture.domain; const templateId=fixture.context.templateId;",
+        "const row=db.sqlite.prepare('SELECT * FROM approval_templates WHERE id=?').get(templateId);",
+        "const scenarios=[4999,5000,5001,50000,50001].map(amount=>({key:String(amount),requesterId:fixture.context.requesterId,formData:{title:'边界样例',amount}}));",
+        "const result=await simulation.simulate({...definition(row),scenarios});",
+        "return {sessionId:'fixture-simulation',calls:[{action:'oa.template.simulate',status:200,input:{templateId,scenarios},result}],assisted:false,inputTokens:0,outputTokens:0,retries:0,clarifications:0};}}};",
+      ].join('\n'));
+      const outputDir = path.join(parent, 'evidence');
+      const isolated = createIsolatedEvaluationAdapter(moduleFile, 'protocol-fixture');
+      const report = await runAgentEvaluation({...isolated,dataset,environment,repetitions:1,outputDir,phaseTimeoutMs:15000});
+      const oracle = JSON.parse(fs.readFileSync(path.join(outputDir,'OA-ACE-006-1','oracle.json'),'utf8'));
+      expect(oracle.checks).toHaveLength(2);
+      expect(oracle.checks.every((check: {passed:boolean})=>check.passed), JSON.stringify(oracle)).toBe(true);
+      expect(oracle.beforeSha256).toBe(oracle.afterSha256);
+      expect(report.counts.passed).toBe(1);
+      expect(report.candidateForIndependentReview).toBe(false);
+    } finally { fs.rmSync(parent, {recursive:true,force:true}); }
+  }, 60000);
+
   it('rejects live mode without explicit isolated adapter', async () => {
     await expect(runAgentEvaluation({ dataset, environment: { ...environment, mode: 'live-workbench' },
       repetitions: 1, outputDir: path.join(os.tmpdir(), 'oa-rejected'), scenarioProvider: undefined,
