@@ -69,6 +69,21 @@ export interface PersonalPreferences {
   favoriteTemplateIds: string[];
 }
 
+export interface PersonalPreferencesSnapshot {
+  preferences: PersonalPreferences;
+  preferencesDigest: string;
+  globalNotificationsEnabled: boolean;
+}
+
+export type PersonalPreferencesPatch = Partial<Omit<PersonalPreferences, 'notifications'>> & {
+  notifications?: Partial<PersonalPreferences['notifications']>;
+};
+
+export interface PreferencesUpdate {
+  expectedDigest: string;
+  patch: PersonalPreferencesPatch;
+}
+
 export interface DirectoryUser {
   id: string;
   workbenchUserId: string;
@@ -565,10 +580,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   me: () => request<{ user: UserProfile }>('/api/me'),
   meSession: () => request<{ user: CurrentSessionProfile; devMode: boolean; logoutUrl: string }>('/api/me/session'),
-  getPersonalPreferences: () => request<{ preferences: PersonalPreferences; globalNotificationsEnabled: boolean }>('/api/me/preferences'),
-  updatePersonalPreferences: (preferences: PersonalPreferences) => request<{ preferences: PersonalPreferences }>('/api/me/preferences', {
-    method: 'PUT',
-    body: JSON.stringify(preferences),
+  getPersonalPreferences: () => request<PersonalPreferencesSnapshot>('/api/me/preferences'),
+  patchPersonalPreferences: (input: PreferencesUpdate) => request<Omit<PersonalPreferencesSnapshot, 'globalNotificationsEnabled'>>('/api/me/preferences', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
   }),
   meAbilities: () =>
     request<{

@@ -131,6 +131,56 @@ describe('SQLite Query Budget & Index Plan Guardrails', () => {
       expect(todo.items.length).toBe(20);
       expect(todo.total).toBe(30);
       expect(todoQueries.length).toBeLessThanOrEqual(2);
+
+      executed.length = 0;
+      const summary = approvals.searchInstances(approver.id, { scope: 'todo', templateId: draft.id, limit: 10 });
+      expect(summary.total).toBe(30);
+      expect(summary.items).toHaveLength(10);
+      expect(summary.nextOffset).toBe(10);
+      expect(summary.items[0]).not.toHaveProperty('formData');
+      expect(executed.length).toBeLessThanOrEqual(2);
+      expect(executed.every((q) => !q.sql.includes('form_data_json') && !q.sql.includes('bpmn_state_json'))).toBe(true);
+      const next = approvals.searchInstances(approver.id, { scope: 'todo', limit: 10, offset: 10 });
+      expect(next.items.every((item) => !summary.items.some((first) => first.id === item.id))).toBe(true);
+
+      executed.length = 0;
+      const tasks = approvals.searchMyTodoTasks(approver.id, { limit: 5 });
+      expect(tasks.total).toBe(30);
+      expect(tasks.items).toHaveLength(5);
+      expect(tasks.nextOffset).toBe(5);
+      expect(executed.length).toBeLessThanOrEqual(2);
+
+      // Synthetic relational scale fixtures (not full BPMN execution). Real workflow
+      // correctness was exercised by the 30 instances above.
+      const seed = origPrepare('SELECT template_version_id, bpmn_state_json, created_at FROM approval_instances WHERE template_id = ? LIMIT 1').get(draft.id) as { template_version_id: string; bpmn_state_json: string; created_at: string };
+      const insertInstance = origPrepare('INSERT INTO approval_instances (id, template_id, template_version_id, requester_id, status, current_stage_id, form_data_json, bpmn_state_json, lock_version, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,0,?,?)');
+      const insertTask = origPrepare("INSERT INTO approval_tasks (id,instance_id,stage_id,assignee_id,status,created_at) VALUES (?,?,?,?,'pending',?)");
+      let populated = 30;
+      for (const scale of [100, 1000, 10000]) {
+        dbCtx.sqlite.transaction(() => {
+          for (let i = populated; i < scale; i++) {
+            const id = 'budget-scale-' + i;
+            insertInstance.run(id, draft.id, seed.template_version_id, requester.id, 'pending', 'stage_1', JSON.stringify({ title: 'x'.repeat(4096) }), seed.bpmn_state_json, seed.created_at, seed.created_at);
+            insertTask.run('budget-task-' + i, id, 'stage_1', approver.id, seed.created_at);
+          }
+        })();
+        populated = scale;
+        executed.length = 0;
+        const result = approvals.searchInstances(approver.id, { scope: 'todo', limit: 20 });
+        expect(result.total).toBe(scale);
+        expect(result.items).toHaveLength(20);
+        expect(executed.length).toBeLessThanOrEqual(2);
+        expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(16384);
+        expect(executed.every(query => !query.sql.includes('form_data_json') && !query.sql.includes('bpmn_state_json'))).toBe(true);
+        executed.length = 0;
+        const page = approvals.searchMyTodoTasks(approver.id, { limit: 20 });
+        expect(page.total).toBe(scale);
+        expect(page.items).toHaveLength(20);
+        expect(executed.length).toBeLessThanOrEqual(2);
+        const detail = await approvals.readInstanceSection(approver.id, { instanceId: result.items[0].id, section: 'summary', limit: 20, offset: 0 });
+        expect(Buffer.byteLength(JSON.stringify(detail))).toBeLessThan(4096);
+        expect(executed.every(query => !query.sql.includes('form_data_json') && !query.sql.includes('bpmn_state_json'))).toBe(true);
+      }
     } finally {
       dbCtx.sqlite.prepare = origPrepare;
     }

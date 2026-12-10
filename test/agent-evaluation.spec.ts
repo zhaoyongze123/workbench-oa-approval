@@ -67,6 +67,20 @@ describe('Agent评估证据记账（fixture不代表真实Agent验收）', () =>
     expect(() => validateDataset(modified)).toThrow('缺少任务类别');
   });
 
+  it('keeps extension evaluation separate from the frozen 15-case denominator', () => {
+    const extension = JSON.parse(fs.readFileSync(new URL('./fixtures/agent-evaluation/tasks.extension.v1.json', import.meta.url), 'utf8'));
+    const frozen = validateDataset(dataset);
+    expect(frozen.cases).toHaveLength(15);
+    expect(validateDataset(extension).cases).toHaveLength(6);
+    const input = runs();
+    input.datasetVersion = extension.version;
+    input.datasetSha256 = createHash('sha256').update(JSON.stringify(validateDataset(extension))).digest('hex');
+    input.trials = [];
+    expect(evaluateRuns(extension, input)).toMatchObject({ suiteKind: 'extension', expected: 12, notRun: 12, candidateForIndependentReview: false });
+    expect(() => validateDataset({ ...dataset, cases: [...dataset.cases, ...extension.cases] })).toThrow();
+    expect(evaluateRuns(dataset, runs()).expected).toBe(30);
+  });
+
   it('即使fixture全部通过也不能成为真实平台候选；遗漏轮次保留在分母', () => {
     const input = runs();
     expect(evaluateRuns(dataset, input).candidateForIndependentReview).toBe(false);

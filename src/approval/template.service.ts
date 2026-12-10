@@ -263,11 +263,19 @@ export class TemplateService {
     return this.getTemplateById(id);
   }
 
+  assertCurrentAdmin(actorId: string) {
+    const actor = this.dbCtx.db.select({ role: users.role, active: users.isActive, platform: users.platformActive })
+      .from(users).where(eq(users.id, actorId)).get();
+    if (!actor || actor.role !== 'admin' || actor.active !== 1 || actor.platform !== 1) {
+      throw new ForbiddenException('管理员权限已变化');
+    }
+  }
+
   async publishTemplate(
     actorRole: string,
     templateId: string,
     expectedLockVersion: number,
-    auditContext?: { actorId: string; channel: 'gateway' | 'web' },
+    auditContext?: { actorId: string; channel: 'gateway' | 'web'; confirmationDigest?: string },
   ) {
     this.policy.assertCanManageTemplate(actorRole);
     // 发布必须绑定调用方读取到的版本，禁止服务端回填当前版本掩盖并发修改。
@@ -391,6 +399,7 @@ export class TemplateService {
     await assertSafeBpmnXml(bpmnXml);
 
     const runTx = this.dbCtx.sqlite.transaction(() => {
+      if (auditContext) this.assertCurrentAdmin(auditContext.actorId);
       if (parsedV2) {
         const validation = this.designValidation.validateCurrentResources(parsedV2);
         if (!validation.canPublish)
@@ -477,7 +486,7 @@ export class TemplateService {
         this.dbCtx.db
           .insert(permissionAuditLogs)
           .values({
-            id: randomUUID(),
+            id: auditContext.confirmationDigest ? 'confirm:' + auditContext.confirmationDigest : randomUUID(),
             actorId: auditContext.actorId,
             targetType: 'template',
             targetId: latest.id,
@@ -498,7 +507,7 @@ export class TemplateService {
       };
     });
 
-    return runTx();
+    return runTx.immediate();
   }
 
   getTemplateById(templateId: string) {
@@ -634,13 +643,14 @@ export class TemplateService {
     templateId: string,
     expectedLockVersion: number,
     patch: { enabled?: boolean; launchPolicy?: TemplateLaunchPolicy },
-    auditContext?: { actorId: string; channel: 'gateway' | 'web' },
+    auditContext?: { actorId: string; channel: 'gateway' | 'web'; confirmationDigest?: string },
   ) {
     this.policy.assertCanManageTemplate(actorRole);
     const policy = patch.launchPolicy
       ? TemplateLaunchPolicySchema.parse(patch.launchPolicy)
       : undefined;
     return this.dbCtx.sqlite.transaction(() => {
+      if (auditContext) this.assertCurrentAdmin(auditContext.actorId);
       const before = this.getTemplateById(templateId);
       if (before.lockVersion !== expectedLockVersion)
         throw new ConflictException('模板已变化，请重新读取并确认生效设置');
@@ -693,7 +703,7 @@ export class TemplateService {
         this.dbCtx.db
           .insert(permissionAuditLogs)
           .values({
-            id: randomUUID(),
+            id: auditContext.confirmationDigest ? 'confirm:' + auditContext.confirmationDigest : randomUUID(),
             actorId: auditContext.actorId,
             targetType: 'template',
             targetId: templateId,
@@ -713,14 +723,14 @@ export class TemplateService {
           })
           .run();
       return after;
-    })();
+    }).immediate();
   }
 
-  setLaunchPolicy(actorRole: string, templateId: string, policy: TemplateLaunchPolicy) {
+  setLaunchPolicy(actorRole: string, templateId: string, policy: TemplateLaunchPolicy, auditContext?: { actorId: string; channel: 'gateway' | 'web'; confirmationDigest?: string }) {
     const current = this.getTemplateById(templateId);
     return this.configureTemplate(actorRole, templateId, current.lockVersion, {
       launchPolicy: policy,
-    });
+    }, auditContext);
   }
 
   listAllTemplatesForAdmin(actorRole: string) {
@@ -758,11 +768,11 @@ export class TemplateService {
       });
   }
 
-  setTemplateEnabled(actorRole: string, templateId: string, enabled: boolean) {
+  setTemplateEnabled(actorRole: string, templateId: string, enabled: boolean, auditContext?: { actorId: string; channel: 'gateway' | 'web'; confirmationDigest?: string }) {
     const current = this.getTemplateById(templateId);
     return this.configureTemplate(actorRole, templateId, current.lockVersion, {
       enabled,
-    });
+    }, auditContext);
   }
 
   duplicateTemplate(actorRole: string, templateId: string) {

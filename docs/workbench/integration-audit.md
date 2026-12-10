@@ -48,3 +48,11 @@ node scripts/build-workbench-sdk-beta9.mjs /tmp/oa-workbench-sdk-integration
 本地验证未执行 Docker image build；执行环境的 Docker daemon 不可用。Docker 构建状态应如实记录为未执行，不代表构建成功。
 
 CI 的 frontend-and-e2e job 另行构建 Storybook；启动浏览器前安装 `fonts-noto-cjk` 并用 `fc-list` 明确要求 `Noto Sans CJK SC:lang=zh-cn`，始终上传合成 Playwright 证据（`test-results/`、`playwright-report/`，保留 7 天）。
+
+## 2026-12-10 最新 SDK 与真实联调复核
+
+- 只读 GitHub 查询确认官方 `workbench-sdk` `main` 为 `106aaecfd8789a0d504b06e990456be4c8d9af87`（2026-12-10），Node SDK 源码版本 `0.1.0-beta.10`。本地 SDK checkout 实际停在 `feat/9-python-sdk` / `dbc7302`，Node 包还是 beta.7；它不是 OA 依赖来源。OA checkout 为 `9a2f52b`，实际依赖仍是仓库内 beta.9 tarball。官方 compare 显示 beta.10 相对本次 beta.9 审计基线的 Node 改动是新增本地文件选择器、iframe 主题/语言读取和侧栏入口注册；fieldnotes 源码未改，只更新依赖锁。
+- beta.10 没有提供 OA 当前所需的 Agent Session 创建、消息发送/流式响应或 Action 轨迹接口；`CONTRACT.md` 仍只明确用户确认的一次性授权码、`authorization_code` 兑换和 `asUserWithCode(code)`。beta.9 OA tarball 已有 `asUserWithCode`、`readUserContext`、`publishContract` 和 `publishSkill` 声明。beta.10 的 `file-picker` 只从浏览器读取用户选择的 File/目录，不上传文件、不定义服务端文件协议。fieldnotes 示例展示的 Studio 元数据/文件 URL、按用户权限复核和有界下载，再将文本作为 Workbench Chat JSON 附件发送；它不等于通用 OA Session 接口。
+- **本次保留 beta.9，不因版本号单独升级。** OA 当前使用的 Node/NestJS 网关验签、Action/Scope、浏览器用户和契约发布入口在 beta.10 中没有发现破坏性变更；新增文件选择能力与 OA 现有附件链路不同，OA 已有自己的授权上传接口和原生文件输入。GitHub Packages 版本查询在当前可见 API 中返回 Package not found，未能确认 beta.10 可安装发布包；官方 README 也说明源码版本可用不代表发布成功。因此现在升级需要新增 beta.10 固定 SHA、依赖锁、可复现打包与 tarball，并复跑 package gate、集成和容器构建验证；若产品确需 SDK 文件选择或侧栏功能，再按此范围升级。Node 运行时要求 `>=22.12` 与 OA `>=22.13` 相容，Nest peer 范围也相容，但这不是集成已验证。
+- **真实平台联调当前阻塞。** 此 checkout 没有 `.env`、`.env.local` 或实际 staging 配置；`deploy/staging.env.example` 的 Application ID 和 bootstrap admin ID 为空。当前执行环境的 `WORKBENCH_URL`、`WORKBENCH_API_AUDIENCE`、`WORKBENCH_APPLICATION_ID`、client ID/secret 及 `_FILE` 凭据和 `OA_EVAL_ENABLE_LIVE` 均未设置。示例主机不能证明是隔离测试租户；没有可核验的测试租户、Workbench 测试用户/Scope grant、Session API 合同或适配器。当前观察到的 Node/Playwright 进程属于本地测试运行，不能当作平台会话。Docker daemon 不可用，不能据此声称容器运行验收成功。
+- 可执行接入顺序：由平台侧提供并确认隔离测试租户、应用 ID/audience/issuer、测试成员及最小 Action Scope 授权；提供官方 Session 创建、消息/流式与文件协议及测试身份授权流程后，编写受信任 `live-workbench` adapter，向 runner 注入测试配置并将 OA 合成场景指向独立临时数据库，检查独立 oracle、权限/撤权轨迹和隔离清理。若只需验证 OA Action，仍须先用该隔离租户完成一次性用户授权及真实 gateway 请求；这不能替代 Agent Session 任务评估。不得将样例域名、协议 fixture、3108 演示库或本地 Action 直调记作真实 Agent 验收。

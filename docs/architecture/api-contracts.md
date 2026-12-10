@@ -60,3 +60,9 @@ Agent 全业务扩展的能力范围、拟议 Action/Scope、共享设计模型�
 新增模板设计入口复用TemplateService、统一TemplateValidationService、实际BPMN模拟器和设计器共享模型，具体运行时参数见 `src/approval/template-design.schemas.ts`。完整保存是替换，局部修改采用成熟RFC6902库全批校验后CAS；流程未知属性不允许被Zod静默剔除。发布强制读取版本和内容绑定确认摘要；历史发布保存原始form/UI/flow/元数据完整快照，旧版本缺快照必须显式仅表单恢复。生效范围和启停独立计划/确认，不随草稿恢复变化。
 
 退回基于实际引擎激活快照而非前缀重放，确认请求携带读取版本与预计重开节点集合；并行候选展示全部受影响节点。0009只新增快照列/表与索引，不重写旧发布流程。缺少历史激活证据时拒绝猜测退回路径。
+
+### Browser preference concurrency
+
+`GET /api/me/preferences` returns `preferencesDigest` from the same snapshot as ACE `oa.context.get`. New UI writes use `PATCH /api/me/preferences` with `{expectedDigest, patch}`, validated and committed inside the same immediate SQLite transaction as the ACE action. Both Browser PATCH and ACE support favoriteTemplateIds; newly added favorites require current launch access, existing stale favorites may be retained or removed. HTTP 409 preserves local edits; re-read, explicitly rebase, then retry. Compatibility Web PUT requires a quoted If-Match digest and shares the same transaction; missing/invalid preconditions return 428. No current UI calls PUT. No DB migration.
+
+浏览器完整偏好 PUT 同样需要 `If-Match: "<preferencesDigest>"`，缺失或无效返回 428，摘要过期返回 409；新前端使用 PATCH。两者复用 ACE 同一事务与收藏授权检查。

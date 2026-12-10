@@ -14,6 +14,15 @@ skills:
       - oa.approval.withdraw
       - oa.approval.comment
       - oa.context.get
+      - oa.preferences.update
+      - oa.approval.search
+      - oa.approval.read
+      - oa.approval.recover
+      - oa.task.search
+      - oa.notification.search
+      - oa.notification.mark-read
+      - oa.approval.preview
+      - oa.attachment.search
       - oa.workbench.summary
   - key: oa-template-design
     entry: oa-template-design/SKILL.md
@@ -32,3 +41,24 @@ skills:
       - oa.template.simulate
       - oa.template.validate
       - oa.template.versions
+  - key: oa-business-analysis
+    entry: oa-business-analysis/SKILL.md
+    actionIds:
+      - oa.analytics.query
+      - oa.analytics.capabilities
+      - oa.analytics.export
+  - key: oa-system-administration
+    entry: oa-system-administration/SKILL.md
+    actionIds:
+      - oa.settings.get
+      - oa.settings.update
+      - oa.audit.search
+      - oa.system.status
+  - key: oa-account-administration
+    entry: oa-account-administration/SKILL.md
+    actionIds:
+      - oa.admin.user.search
+      - oa.admin.user.get
+      - oa.admin.user.role
+      - oa.admin.user.status
+      - oa.admin.organization.change

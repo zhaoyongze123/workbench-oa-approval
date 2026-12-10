@@ -500,14 +500,17 @@ test.describe('审批详情真实后端与浏览器验收', () => {
     const adminDetail = await openInstance(page, adminTitle, 'initiated');
     await expect(adminDetail.getByRole('heading', { name: '申请信息' })).toBeVisible();
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'admin-owned-detail.png') });
-    await page.keyboard.press('Escape');
+    await adminDetail.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(adminDetail).not.toBeVisible();
 
     await switchDevUser(page, /张伟/);
     const managerDetail = await openInstance(page, pendingTitle);
     await expect(managerDetail.getByTestId('approve-btn')).toBeVisible();
     await managerDetail.getByTestId('approve-btn').click();
     await expect(managerDetail.getByTestId('approve-btn')).not.toBeVisible();
-    await page.keyboard.press('Escape');
+    // A focused tooltip can consume Escape before the parent drawer.
+    await managerDetail.getByRole('button', { name: '关闭' }).first().click();
+    await expect(managerDetail).not.toBeVisible();
 
     // Process the repeated-return request once more through the confirmation UI, then finish handling.
     await switchDevUser(page, /王芳/);
@@ -528,12 +531,14 @@ test.describe('审批详情真实后端与浏览器验收', () => {
     const reapprove = await openInstance(page, roundtripTitle);
     await reapprove.getByTestId('approve-btn').click();
     await expect(reapprove.getByTestId('approve-btn')).not.toBeVisible();
-    await page.keyboard.press('Escape');
+    await reapprove.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(reapprove).not.toBeVisible();
     await switchDevUser(page, /王芳/);
     const finalReview = await openInstance(page, roundtripTitle);
     await finalReview.getByTestId('approve-btn').click();
     await expect(finalReview.getByTestId('approve-btn')).not.toBeVisible();
-    await page.keyboard.press('Escape');
+    await finalReview.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(finalReview).not.toBeVisible();
     await switchDevUser(page, /张伟/);
     const handling = await openInstance(page, roundtripTitle);
     await expect(handling.getByText('行政办理', { exact: true }).first()).toBeVisible();
@@ -549,7 +554,8 @@ test.describe('审批详情真实后端与浏览器验收', () => {
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, 'completed-multiple-rounds-and-cc.png'),
     });
-    await page.keyboard.press('Escape');
+    await handling.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(handling).not.toBeVisible();
 
     await switchDevUser(page, /张伟/);
     const rejectDetail = await openInstance(page, rejectedTitle);
@@ -563,7 +569,8 @@ test.describe('审批详情真实后端与浏览器验收', () => {
     await expect(rejectConfirm).not.toBeVisible();
     await expect(rejectDetail.getByText('已驳回', { exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'rejected-detail.png') });
-    await page.keyboard.press('Escape');
+    await rejectDetail.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(rejectDetail).not.toBeVisible();
 
     await switchDevUser(page, /李四/);
     const withdrawDetail = await openInstance(page, withdrawnTitle, 'initiated');

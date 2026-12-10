@@ -1,3 +1,5 @@
+import { useDirtyNavigation } from '@/lib/view-state';
+import { useSessionViewState } from '@/lib/view-state';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search, ShieldCheck, SlidersHorizontal } from 'lucide-react';
@@ -35,11 +37,11 @@ import { cn } from '@/lib/utils';
 
 export function PermissionsAdminPage() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<'templates' | 'audit'>('templates');
-  const [auditSearch, setAuditSearch] = useState('');
-  const [auditType, setAuditType] = useState('all');
-  const [auditPage, setAuditPage] = useState(1);
-  const [auditPageSize, setAuditPageSize] = useState(20);
+  const [tab, setTab] = useSessionViewState<'templates' | 'audit'>('permissionsadmin:tab', 'templates');
+  const [auditSearch, setAuditSearch] = useSessionViewState('permissionsadmin:auditSearch', '');
+  const [auditType, setAuditType] = useSessionViewState('permissionsadmin:auditType', 'all');
+  const [auditPage, setAuditPage] = useSessionViewState('permissionsadmin:auditPage', 1);
+  const [auditPageSize, setAuditPageSize] = useSessionViewState('permissionsadmin:auditPageSize', 20);
 
   const [editingTpl, setEditingTpl] = useState<AdminTemplate | null>(null);
   const [policyMode, setPolicyMode] = useState<'all' | 'restricted'>('all');
@@ -91,6 +93,7 @@ export function PermissionsAdminPage() {
     [usersQuery.data, groupsQuery.data, templatesQuery.data],
   );
 
+  useDirtyNavigation(Boolean(editingTpl));
   const policyMutation = useMutation({
     mutationFn: ({
       templateId,
@@ -327,9 +330,11 @@ export function PermissionsAdminPage() {
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
+                aria-pressed={policyMode === 'all'}
+                disabled={policyMutation.isPending}
                 onClick={() => setPolicyMode('all')}
                 className={cn(
-                  'rounded-lg border p-3 text-left transition-colors cursor-pointer',
+                  'rounded-lg border p-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed',
                   policyMode === 'all'
                     ? 'border-primary bg-accent/60'
                     : 'hover:bg-muted/40',
@@ -342,9 +347,11 @@ export function PermissionsAdminPage() {
               </button>
               <button
                 type="button"
+                aria-pressed={policyMode === 'restricted'}
+                disabled={policyMutation.isPending}
                 onClick={() => setPolicyMode('restricted')}
                 className={cn(
-                  'rounded-lg border p-3 text-left transition-colors cursor-pointer',
+                  'rounded-lg border p-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed',
                   policyMode === 'restricted'
                     ? 'border-primary bg-accent/60'
                     : 'hover:bg-muted/40',

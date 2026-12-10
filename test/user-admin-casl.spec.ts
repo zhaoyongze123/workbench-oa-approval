@@ -207,6 +207,14 @@ describe('B1: User Management, User Groups, Bootstrap Protection & CASL', () => 
         userAdmin.updateUserStatus(bootAdmin.id, superAdmin.id, false),
       ).toThrow(BadRequestException);
 
+      expect(() => userAdmin.updateUserStatus(bootAdmin.id, superAdmin.id, false, { pendingTaskPolicy: 'cancel' })).toThrow(BadRequestException);
+      const original = approvals.getInstance(superAdmin.id, created.instance.id);
+      const change = { kind: 'status' as const, isActive: false, reassignToUserId: backupApprover.id };
+      const plan = userAdmin.planAccountChange(bootAdmin.id, superAdmin.id, change);
+      expect(plan.pendingTaskCount).toBeGreaterThan(0);
+      expect(() => userAdmin.confirmAccountChange(bootAdmin.id, superAdmin.id, change, plan.expectedDigest, '0'.repeat(64))).toThrow(ConflictException);
+      expect(users.getById(superAdmin.id)?.isActive).toBe(1);
+
       // With reassign policy -> transfers pending task to backupApprover
       userAdmin.updateUserStatus(bootAdmin.id, superAdmin.id, false, {
         pendingTaskPolicy: 'reassign',
@@ -225,6 +233,10 @@ describe('B1: User Management, User Groups, Bootstrap Protection & CASL', () => 
         ),
       ).toBe(true);
 
+      expect(detailAfterDisable.instance.lockVersion).toBe(original.instance.lockVersion + 1);
+      expect(approvals.listNotificationsPaged(backupApprover.id, { category: 'task' }).notifications
+        .filter(n => n.instanceId === created.instance.id && n.type === 'task_transferred')).toHaveLength(1);
+      expect(detailAfterDisable.auditLogs.some(log => log.action === 'task_transferred' && log.actorId === bootAdmin.id)).toBe(true);
       // Re-enable superAdmin
       userAdmin.updateUserStatus(bootAdmin.id, superAdmin.id, true);
 
@@ -234,6 +246,10 @@ describe('B1: User Management, User Groups, Bootstrap Protection & CASL', () => 
         description: '合同复核人员',
         memberIds: [superAdmin.id, backupApprover.id],
       });
+      const groupChange = { kind: 'group.update' as const, id: group.id, patch: { description: '新描述' } };
+      const groupPlan = userAdmin.planOrganizationChange(bootAdmin.id, groupChange);
+      userAdmin.updateUserGroup(bootAdmin.id, group.id, { description: '并发修改' });
+      expect(() => userAdmin.confirmOrganizationChange(bootAdmin.id, groupChange, groupPlan.expectedDigest, groupPlan.changeDigest)).toThrow(ConflictException);
       await users.applyWorkbenchUpdate('wb_backup', {
         active: false,
         version: '3',

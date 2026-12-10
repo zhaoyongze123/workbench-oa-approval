@@ -1,3 +1,11 @@
+import { approvalQueryActionDefinitions } from './approval-query-action-definitions.js';
+import { collaborationActionDefinitions } from './collaboration-action-definitions.js';
+import { analyticsActionDefinitions } from './analytics-action-definitions.js';
+import { systemActionDefinitions } from './system-action-definitions.js';
+import { attachmentActionDefinitions } from './attachment-action-definitions.js';
+import { accountAdminActionDefinitions } from './account-admin-action-definitions.js';
+import { organizationActionDefinitions } from './organization-action-definitions.js';
+import { personalActionDefinitions } from './personal-action-definitions.js';
 import { buildActionPaths } from './action-definition.js';
 import { discoveryActionDefinitions } from './discovery-action-definitions.js';
 import { templateDesignActionDefinitions } from './template-design-action-definitions.js';
@@ -11,6 +19,7 @@ import {
   commentActionSchema,
   returnActionSchema,
   batchApproveActionSchema,
+  remindActionSchema,
 } from './action-schemas.js';
 
 const object = { type: 'object', additionalProperties: true };
@@ -75,6 +84,9 @@ const detail = {
   required: ['instance', 'tasks', 'comments', 'auditLogs'],
   properties: {
     instance: instanceSchema,
+    responseTruncated: { type: 'boolean' },
+    omittedSections: { type: 'array', items: text },
+    followUpAction: { type: 'string', enum: ['oa.approval.read'] },
     tasks: taskArray,
     comments: {
       type: 'array',
@@ -159,6 +171,7 @@ export function buildOaOpenApiContract(
       '400': errorResponse,
       '401': errorResponse,
       '403': errorResponse,
+      '413': errorResponse,
       '404': errorResponse,
       '409': errorResponse,
       '503': errorResponse,
@@ -242,12 +255,14 @@ export function buildOaOpenApiContract(
                     },
                   },
                 },
+                preferencesDigest: { type: 'string', pattern: '^[a-f0-9]{64}$' },
                 globalNotificationsEnabled: { type: 'boolean' },
               },
             }),
             '400': errorResponse,
             '401': errorResponse,
             '403': errorResponse,
+      '413': errorResponse,
             '503': errorResponse,
           },
         },
@@ -263,6 +278,7 @@ export function buildOaOpenApiContract(
           }),
           '401': errorResponse,
           '403': errorResponse,
+      '413': errorResponse,
           '503': errorResponse,
         },
       }),
@@ -289,6 +305,7 @@ export function buildOaOpenApiContract(
           '400': errorResponse,
           '401': errorResponse,
           '403': errorResponse,
+      '413': errorResponse,
           '503': errorResponse,
         },
       }),
@@ -322,6 +339,7 @@ export function buildOaOpenApiContract(
           '400': errorResponse,
           '401': errorResponse,
           '403': errorResponse,
+      '413': errorResponse,
           '503': errorResponse,
         },
       }),
@@ -349,6 +367,7 @@ export function buildOaOpenApiContract(
     '/api/actions/approvals/batch-approve': {
       post: operation('oa.approval.batch-approve', '批量同意待办审批', 'post', {
         requestBody: body(batchApproveActionSchema),
+        responses: { '201': json({ type: 'object', required: ['results', 'succeededCount', 'failedCount'], properties: { results: { type: 'array', items: { type: 'object', required: ['instanceId', 'taskId', 'ok'], properties: { instanceId: text, taskId: text, ok: { type: 'boolean' }, error: text } } }, succeededCount: { type: 'integer' }, failedCount: { type: 'integer' } } }), '400': errorResponse, '401': errorResponse, '403': errorResponse, '409': errorResponse, '503': errorResponse },
       }),
     },
     '/api/actions/approvals/{id}/return': {
@@ -360,6 +379,8 @@ export function buildOaOpenApiContract(
     '/api/actions/approvals/{id}/remind': {
       post: operation('oa.approval.remind', '发起人催办当前待办', 'post', {
         parameters: [id],
+        requestBody: { ...body(remindActionSchema), required: false },
+        responses: { '201': json({ type: 'object', required: ['ok', 'remindedUserIds'], properties: { ok: { type: 'boolean' }, remindedUserIds: { type: 'array', items: text } } }), '400': errorResponse, '401': errorResponse, '403': errorResponse, '404': errorResponse, '409': errorResponse, '503': errorResponse },
       }),
     },
     '/api/actions/approvals/{id}/comments': {
@@ -414,6 +435,14 @@ export function buildOaOpenApiContract(
     },
   };
   const extended = buildActionPaths(registry, {
+    ...personalActionDefinitions,
+    ...organizationActionDefinitions,
+    ...accountAdminActionDefinitions,
+    ...attachmentActionDefinitions,
+    ...systemActionDefinitions,
+    ...analyticsActionDefinitions,
+    ...collaborationActionDefinitions,
+    ...approvalQueryActionDefinitions,
     ...discoveryActionDefinitions,
     ...templateDesignActionDefinitions,
   });

@@ -100,7 +100,7 @@ describe('B3: Analytics Aggregation, Hidden Field Guard & Export', () => {
       decision: 'approved',
     });
 
-    await approvals.createInstance(emp.id, {
+    const inst2 = await approvals.createInstance(emp.id, {
       templateId: tpl.id,
       formData: { amount: 2500, secretNote: 'secret' },
       channel: 'gateway',
@@ -128,6 +128,59 @@ describe('B3: Analytics Aggregation, Hidden Field Guard & Export', () => {
         metricField: 'secretNote',
       }),
     ).toThrow(ForbiddenException);
+
+    // 固定日期的跨期业务指标、SLA、渠道与人员口径保持一致。
+    dbCtx.sqlite.prepare('UPDATE approval_instances SET created_at = ?, updated_at = ? WHERE id = ?').run(
+      '2020-01-01T00:00:00.000Z', '2020-01-01T03:00:00.000Z', inst1.instance.id,
+    );
+    dbCtx.sqlite.prepare('UPDATE approval_instances SET created_at = ? WHERE id = ?').run(
+      '2021-01-01T00:00:00.000Z', inst2.instance.id,
+    );
+    const recent = analytics.query({
+      from: '2021-01-01T00:00:00.000Z', to: '2021-12-31T23:59:59.999Z',
+      templateId: tpl.id, metricField: 'amount', groupBy: 'day', limit: 1,
+    });
+    expect(recent.overview.total).toBe(1);
+    expect(recent.overview.webCount).toBe(0);
+    expect(recent.overview.gatewayCount).toBe(1);
+    expect(recent.businessMetric?.sum).toBe(2500);
+    expect(recent.durationSampleCount).toBe(0);
+    expect(recent.groups).toHaveLength(1);
+    expect(recent.truncated).toBe(false);
+    expect(analytics.capabilities(tpl.id).numericFields.map(field => field.key)).toEqual(['amount']);
+    const userGroups = analytics.query({ from: '2020-01-01T00:00:00.000Z', to: '2021-12-31T23:59:59.999Z', groupBy: 'user', templateId: tpl.id, limit: 10 });
+    expect(userGroups.groups).toContainEqual(expect.objectContaining({ userId: admin.id, handledCount: 1, pendingCount: 1 }));
+    const stageGroups = analytics.query({ from: '2020-01-01T00:00:00.000Z', to: '2021-12-31T23:59:59.999Z', groupBy: 'stage', templateId: tpl.id, limit: 10 });
+    expect(stageGroups.groups).toContainEqual(expect.objectContaining({ templateId: tpl.id, stageId: 'stage_1', handledCount: 1 }));
+    const report = analytics.exportReport({ from: '2021-01-01T00:00:00.000Z', to: '2021-12-31T23:59:59.999Z', groupBy: 'overview', templateId: tpl.id, limit: 10 }, 'json');
+    expect(JSON.parse(report.content).overview.total).toBe(1);
+    expect(report.delivery).toBe('inline'); expect(report.content).not.toContain('secretNote');
+    const full = analytics.query({
+      from: '2019-01-01T00:00:00.000Z', to: '2022-01-01T00:00:00.000Z',
+      groupBy: 'day', limit: 1,
+    });
+    expect(full.overview.total).toBe(2);
+    expect(full.overview.avgDurationHours).toBe(3);
+    expect(full.overview.p95DurationHours).toBe(3);
+    expect(full.durationSampleCount).toBe(1);
+    expect(full.truncated).toBe(true);
+
+    // 新版本取消隐藏也不能绕过历史版本保护。
+    const current = templates.getTemplateById(tpl.id);
+    const revised = templates.saveDraft(admin.role, {
+      templateId: tpl.id, expectedLockVersion: current.lockVersion,
+      code: current.code, name: current.name, formSchema: current.formSchema,
+      flowDefinition: {
+        schemaVersion: 2,
+        nodes: [
+          { id: 'start_0', kind: 'start', data: { title: '发起' } },
+          { id: 'stage_1', kind: 'approval', data: { title: '审批', assigneeType: 'users', assigneeIds: [admin.id], mode: 'any', fieldPermissions: { amount: 'readonly', secretNote: 'readonly' } } },
+          { id: 'end_0', kind: 'end', data: { title: '结束' } },
+        ],
+      },
+    });
+    await templates.publishTemplate(admin.role, revised.id, revised.lockVersion);
+    expect(() => analytics.getDashboard({ templateId: tpl.id, metricField: 'secretNote' })).toThrow(ForbiddenException);
 
     // CSV & JSON export
     const csv = analytics.exportInstances({ format: 'csv' });

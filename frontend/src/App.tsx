@@ -14,9 +14,11 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import {
-  BrowserRouter,
+  createBrowserRouter,
+  createRoutesFromElements,
+  RouterProvider,
+  Outlet,
   Route,
-  Routes,
   useLocation,
   useNavigate,
 } from 'react-router-dom';
@@ -28,6 +30,7 @@ import { AccessDeniedState } from '@/components/composite/AccessDeniedState';
 import { buildAbilityFromPacked } from '@/lib/ability';
 import { ApiError, api, isSessionExpired, onSessionExpired } from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { NewApprovalPage } from '@/pages/NewApprovalPage';
 import { NotificationsPage } from '@/pages/NotificationsPage';
@@ -183,7 +186,8 @@ function IdentityCacheBoundary({ children }: { children: ReactNode }) {
     );
   }
 
-  return <div key={identity.userId ?? currentUserId ?? 'identity-loading'}>{children}</div>;
+  if (!currentUserId || identity.userId !== currentUserId) return <div role="status" className="p-8 text-center text-sm text-muted-foreground">正在确认账号…</div>;
+  return <div key={currentUserId}>{children}</div>;
 }
 
 function AdminGuard({
@@ -225,14 +229,16 @@ function AdminGuard({
   return <>{children}</>;
 }
 
-export function App() {
+function SessionRoute() {
   return (
-    <MotionRoot>
-      <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <SessionExpiredGate>
-            <IdentityCacheBoundary>
-              <Routes>
+    <SessionExpiredGate>
+      <IdentityCacheBoundary><Outlet /></IdentityCacheBoundary>
+    </SessionExpiredGate>
+  );
+}
+
+const router = createBrowserRouter(createRoutesFromElements(
+  <Route element={<SessionRoute />}>
                 <Route element={<AppShell />}>
                   <Route index element={<WorkbenchPage />} />
                   <Route path="new" element={<NewApprovalPage />} />
@@ -327,12 +333,18 @@ export function App() {
                     }
                   />
                 </Route>
-              </Routes>
-            </IdentityCacheBoundary>
-          </SessionExpiredGate>
-        </BrowserRouter>
+  </Route>
+));
+
+export function App() {
+  return (
+    <MotionRoot>
+      <TooltipProvider>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
         <Toaster position="top-right" richColors closeButton />
       </QueryClientProvider>
+      </TooltipProvider>
     </MotionRoot>
   );
 }

@@ -10,7 +10,21 @@
 
 | Action | Scope | 参数与权限 | 重复与异常处理 |
 | --- | --- | --- | --- |
-| oa.context.get | oa:read | 无参数，仅本人平台身份、OA组织摘要及业务偏好；不含模拟头像/资料URL，不授予管理权限 | 查询可重试，no-store/private；未知参数400 |
+| oa.approval.search / oa.task.search | oa:read | 本人范围内审批元信息及本人待办分页，UTC创建时间筛选（审批摘要），稳定排序，不附全部表单或待办 | 可重试；默认20最大100；指定模板时支持授权标量过滤及数值排序 |
+| oa.notification.search / oa.notification.mark-read | oa:read / oa:write | 本人可见站内信分页、指定或全部已读；混合越权整批拒绝 | 已读操作幂等；返回新增已读数 |
+| oa.approval.preview | oa:read | 本人可发起模板无副作用预测；假定全部同意，显式状态及未解析人员标志 | 不产生审批；不代表实际未来路径 |
+| oa.analytics.query | oa:analytics:read | CASL管理员 + 委托身份；UTC创建时间队列，最长366天；完整概览、时间或模板有界分组、可选数值字段统计 | 历史隐藏字段拒绝；分组截断及耗时样本数显式返回；支持人员/节点维度及有界聚合导出 |
+| oa.settings.get / oa.settings.update | oa:settings:read / oa:settings:write | 委托管理员；白名单读取，plan/confirm，摘要绑定执行者、原状态及变更 | 过期或篡改摘要409；data/security仅Agent只读 |
+| oa.audit.search | oa:audit:read | 委托管理员，精确过滤分页审计元信息，不含 before/after 快照 | 只读；稳定排序 |
+| oa.system.status | oa:system:read | 委托管理员，脱敏本地状态，不测试平台连通性 | 已配置Scope不等于用户已授权Scope |
+| oa.attachment.search | oa:read | 本人上传或本人可见审批单附件元信息分页；历史隐藏字段保守拒绝，SQL计数前授权 | 只读；不返回文件内容、路径或链接 |
+| oa.admin.user.search / oa.admin.user.get | oa:org:admin:read | 委托管理员，账号摘要及业务计数，不返回审计快照 | 有界查询 |
+| oa.admin.user.role / oa.admin.user.status | oa:org:admin:role / oa:org:admin:status | 独立Scope，计划确认，绑定原状态、待办和承接人；禁止直接取消运行中待办 | 摘要冲突409，需重新确认；不允许自降权或停用最后管理员 |
+| oa.admin.organization.change | oa:org:admin:write | 委托管理员；部门/组创建更新删除、用户归属，计划确认；引用保护 | 不包含角色/状态；摘要冲突需重新确认 |
+| oa.approval.read | oa:read | 按分区有界查询，历史字段保守过滤，审计元信息，受限预测不开放 | 只读，明确省略大字段及预测状态 |
+| oa.preferences.update | oa:write | 本人通知、常用意见、默认工作台、收藏模板局部更新；绑定 context 返回的 preferencesDigest，新增收藏必须有发起权限 | 过期摘要409，无写入；未知结果重新读取；不接受用户ID |
+| oa.analytics.capabilities / oa.analytics.export | oa:analytics:read | 委托管理员；口径、字段、人员/节点维度，聚合JSON/CSV报告 | 64KiB及分组预算，超限拒绝；无平台文件链接 |
+| oa.context.get | oa:read | 无参数，仅本人平台身份、OA组织摘要及业务偏好，附加本人偏好摘要 preferencesDigest；不含模拟头像/资料URL，不授予管理权限 | 查询可重试，no-store/private；未知参数400 |
 | oa.workbench.summary | oa:read | 无参数，仅本人todo/done/initiated/cc与可见未读计数，与Web共用摘要服务 | 查询可重试；未知参数400；无权/停用拒绝 |
 | oa.template.list | oa:read | 仅当前成员可发起的已发布模板 | 查询可重试 |
 | oa.approval.list | oa:read | all/initiated/todo/done/cc、status/search/limit/offset；服务端过滤可见性 | 查询可重试 |
@@ -60,5 +74,27 @@ node scripts/export-contract.mjs --publish --skill --skill-key oa-template-desig
 
 旧版本带自选审批人的幂等记录未包含该选人载荷哈希；新版本对此采用更完整的载荷哈希。这类旧请求重试可能返回409，需核对原单据后使用新的幂等键，不能直接重复提交。
 
-ACE-4首批仅开放本人上下文读取，复用UserService.getSessionProfile与UserPreferencesService。组织写入、偏好写入、分析和受控设置仍未在Agent开放；真实Workbench发现和授权待联调。
+ACE-4集成候选已开放本人上下文与偏好局部写入、组织管理、分析与受控设置；真实Workbench发现和授权待联调。
 ACE-2后续已开放有界目录与模板发现；退回、催办、批量、附件等按Issue逐项验收。模板完整设计链与SDK/多Skill应用包仅完成本地验证，不能据此将六专项或真实Workbench联调判定完成。
+
+### 统计口径补充
+
+`oa.analytics.query` 基于审批发起时间筛选，状态及SLA是查询时点状态，不是历史时点快照；耗时指标基于有效时间戳的已同意/驳回实例，小时、nearest-rank百分位。Web统计共享同一概览及分组实现。Web CSV/JSON导出超过2000条明确拒绝并提示缩小范围，不再静默截断。历史隐藏字段采用跨版本保守拒绝；金额单位由业务字段定义，服务端不猜测。
+
+### Web 与 Agent 个人偏好并发
+
+Web GET `/api/me/preferences` 与 `oa.context.get` 返回同一本人摘要。Web PATCH 与 Agent `oa.preferences.update` 复用同一事务、白名单、收藏发起权限及 CAS；兼容 PUT 必须携带强 If-Match（带双引号摘要），缺失返回 428，陈旧返回 409。旧客户端必须先读取再提交，不允许盲写。
+
+### 历史字段读取策略
+
+非发起人（包括管理员及抄送成员）按实例发布版本的历史隐藏字段并集保守过滤；损坏或未知权限版本拒绝表单、附件、筛选、聚合与预测。旧详情、列表、分区、附件、统计使用同一策略；转交回执以原执行者身份读取。历史催办不返回可能隐藏的标题，非发起人旧详情审计仅返回元信息。已关联附件不得由管理员直接删除。
+
+### 账号停用与组织一致性
+
+停用计划包含当前活跃直属下属、部门负责人、用户组和固定人员模板版本引用数量；摘要绑定实际依赖。停用前先迁移直属主管/部门负责人及被引用组的最后活跃成员；固定历史模板不自动改写，必须按计划提示影响并由管理员调整正式版本。待办承接保留 activationId、时限、顺序，在同一事务更新实例 CAS、旧/新任务、通知及审批/权限审计。按通知全局开关及承接人偏好投递；运行中待办禁止直接取消。
+
+### 审批写操作恢复
+
+`oa.approval.recover` 仅查询本人业务键和当前状态；不返回原始表单、评论、审计载荷。任务处置采用原任务 ID 为单次业务键，在同一事务写入确定性审计 ID 与请求哈希；相同载荷重放返回当前授权视图，不同载荷冲突。并发 CAS 失败后可查终态。旧历史记录和被清理的审计凭据可能无法证明具体操作，found=false 不是未执行证明。催办幂等键可选（旧客户端兼容），事务内重查冷却与待办；结果只计实际投递。批量同意逐任务恢复。撤回以实例终态为依据。
+
+分区读取七种 section 使用独立结构化 items 契约，最多100条且约32KiB（预留元信息空间），byteTruncated 表示字节预算截断，nextOffset 按实际返回条目推进。旧 list 的 todoTasks 改为与请求相同的独立待办分页，不再全量读取；两集合 total 仍以原实例集合为准，需准确待办数量时调用 `oa.task.search`。旧完整详情仅用于兼容，优先分区读取。

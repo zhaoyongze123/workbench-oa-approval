@@ -140,6 +140,9 @@ describe('Track-4: Attachment & File Management', () => {
         .expect(200);
       expect(inlineTxt.headers['content-disposition']).toMatch(/^inline;/);
       expect(inlineTxt.headers['x-content-type-options']).toBe('nosniff');
+      expect(inlineTxt.headers['content-type']).toMatch(/^text\/plain/);
+      expect(inlineTxt.headers['cache-control']).toBe('private, no-store');
+      expect(inlineTxt.headers['content-security-policy']).toContain('sandbox');
 
       const inlineDocx = await request(server)
         .get(`/api/attachments/${docxUpload.body.id}?inline=true`)
@@ -212,6 +215,9 @@ describe('Track-4: Attachment & File Management', () => {
         .expect(200);
       expect(adminList.body.stats.totalCount).toBe(2);
       expect(adminList.body.stats.orphanCount).toBe(1);
+      const paged = await request(server).get('/api/attachments?scope=all&pageSize=1&page=2').set('x-dev-user-id', admin.id).expect(200);
+      expect(paged.body.total).toBe(2);
+      expect(paged.body.items).toHaveLength(1);
 
       const orphanList = await request(server)
         .get('/api/attachments?scope=all&status=orphan')

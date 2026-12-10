@@ -1,3 +1,6 @@
+import { TemplateService } from '../src/approval/template.service.js';
+import { TemplateValidationService } from '../src/approval/template-validation.service.js';
+import { ApprovalAccessPolicy } from '../src/approval/approval.policy.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDatabase } from '../src/db/database.js';
@@ -26,7 +29,7 @@ describe('UserPreferencesService', () => {
         updatedAt: new Date().toISOString(),
       }).run();
     }
-    const service = new UserPreferencesService(context);
+    const service = new UserPreferencesService(context, new TemplateService(context, new ApprovalAccessPolicy(), new TemplateValidationService(context)));
     const updated = service.update('u_req', {
       notifications: { task: true, result: false, cc: true, reminder: false },
       commonComments: ['已核对'],
@@ -35,6 +38,25 @@ describe('UserPreferencesService', () => {
     });
 
     expect(service.get('u_req')).toEqual(updated);
+    const baseline = service.snapshot('u_req');
+    const patch = { expectedDigest: baseline.preferencesDigest, patch: { notifications: { reminder: true } } };
+    const changed = service.patch('u_req', patch);
+    expect(changed.preferences).toEqual({
+      ...updated,
+      notifications: { ...updated.notifications, reminder: true },
+    });
+    expect(changed.preferencesDigest).not.toBe(baseline.preferencesDigest);
+    expect(() => service.patch('u_req', patch)).toThrow();
+    expect(() => service.patch('u_mgr', { ...patch, expectedDigest: changed.preferencesDigest })).toThrow();
+    expect(service.snapshot('u_req')).toEqual(changed);
+    expect(service.patch('u_req', {
+      expectedDigest: changed.preferencesDigest,
+      patch: { notifications: { reminder: true } },
+    })).toEqual(changed);
+    const restored = service.patch('u_req', { expectedDigest: changed.preferencesDigest, patch: { notifications: { reminder: false } } });
+    expect(restored.preferences).toEqual(baseline.preferences);
+    expect(restored.preferencesDigest).not.toBe(baseline.preferencesDigest);
+    expect(() => service.patch('u_req', patch)).toThrow();
     expect(service.get('u_mgr').defaultWorkbench).toBe('todo');
     expect(context.db.select().from(userPreferences).where(eq(userPreferences.userId, 'u_mgr')).get()).toBeUndefined();
   });

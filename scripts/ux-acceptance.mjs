@@ -1,0 +1,12 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+if (args.some(arg => !['--headed', '--all'].includes(arg))) throw new Error('Use --headed or --all');
+const port = Number(process.env.OA_E2E_PORT ?? 3109);
+if (!Number.isInteger(port) || port < 1 || port > 65535 || port === 3108) throw new Error('3108 is reserved; choose an isolated port');
+const tests = args.includes('--all') ? [] : ['e2e/ux-craftsmanship.spec.ts', 'e2e/ux-acceptance.spec.ts', 'e2e/personal-center-92.spec.ts', 'e2e/form-studio-layout-dnd.spec.ts', 'e2e/track5-settings.spec.ts', 'e2e/admin-governance.spec.ts', 'e2e/approval-detail-ux.spec.ts', 'e2e/track4-attachments.spec.ts', 'e2e/studio-and-approval.spec.ts'];
+const result = spawnSync(process.execPath, [path.join(root, 'node_modules/@playwright/test/cli.js'), 'test', ...tests, ...(args.includes('--headed') ? ['--headed'] : [])], { cwd: root, stdio: 'inherit', env: { ...process.env, OA_E2E_PORT: String(port), OA_E2E_TRACE: '1', OA_E2E_PERF: '1' } });
+if (result.error) throw result.error;
+process.exitCode = result.status ?? 1;

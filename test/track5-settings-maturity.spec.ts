@@ -65,6 +65,16 @@ describe('Track-5: Admin Settings Maturity & Runtime Enforcement', () => {
         .send({ appName: '意谱智能审批中心' })
         .expect(200);
 
+      await request(server)
+        .patch('/api/admin/settings/general')
+        .set('x-dev-user-id', admin.id)
+        .send({ appName: '正常名称', unexpected: 'invalid' })
+        .expect(400);
+      await request(server)
+        .patch('/api/admin/settings/notification')
+        .set('x-dev-user-id', admin.id)
+        .send({ reminderCooldownHours: 73 })
+        .expect(400);
       const pubRes = await request(server)
         .get('/api/settings/public')
         .set('x-dev-user-id', requester.id)

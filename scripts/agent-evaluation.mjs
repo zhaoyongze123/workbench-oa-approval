@@ -21,6 +21,7 @@ const categories = [
   'concurrency',
   'reliability',
 ];
+const extensionCategories = ['organization', 'analytics', 'settings', 'collaboration'];
 const nonempty = z.string().trim().min(1);
 const assertion = z
   .object({
@@ -38,7 +39,7 @@ const datasetSchema = z
         z
           .object({
             id: nonempty,
-            category: z.enum(categories),
+            category: z.enum([...categories, ...extensionCategories]),
             suite: z.enum(['standard', 'complex-design', 'safety']),
             prompt: nonempty,
             prerequisites: z.array(nonempty).min(1),
@@ -48,7 +49,7 @@ const datasetSchema = z
           })
           .strict(),
       )
-      .min(categories.length),
+      .min(1),
   })
   .strict();
 const trialSchema = z
@@ -114,17 +115,23 @@ export function validateDataset(input) {
     dataset.cases.map((item) => item.id),
     '任务ID',
   );
-  for (const category of categories) {
+  const isExtension = dataset.version === 'oa-agent-extension-tasks.v1';
+  const required = isExtension ? extensionCategories : categories;
+  for (const category of required) {
     if (!dataset.cases.some((item) => item.category === category)) {
       throw new Error(`缺少任务类别：${category}`);
     }
   }
   for (const item of dataset.cases) {
+    if (!required.includes(item.category)) throw new Error('不允许混合固定和扩展评估集');
     assertUnique(
       item.assertions.map((check) => check.id),
       `${item.id}断言ID`,
     );
   }
+  const frozenFile = isExtension ? 'tasks.extension.v1.json' : 'tasks.v1.json';
+  const frozen = datasetSchema.parse(JSON.parse(fs.readFileSync(new URL('../test/fixtures/agent-evaluation/' + frozenFile, import.meta.url), 'utf8')));
+  if (JSON.stringify(dataset) !== JSON.stringify(frozen)) throw new Error('数据集摘要不匹配冻结任务集');
   return dataset;
 }
 
@@ -208,6 +215,7 @@ export function evaluateRuns(datasetInput, runsInput) {
   const qualified = runs.environment.mode === 'live-workbench';
   return {
     datasetVersion: dataset.version,
+    suiteKind: dataset.version === 'oa-agent-extension-tasks.v1' ? 'extension' : 'fixed',
     datasetSha256,
     environment: runs.environment,
     evidenceStatus: qualified
@@ -225,6 +233,7 @@ export function evaluateRuns(datasetInput, runsInput) {
     // 未执行、跳过、阻塞都不能算成功；任何安全断言失败独立阻断。
     candidateForIndependentReview:
       qualified &&
+      dataset.version !== 'oa-agent-extension-tasks.v1' &&
       runs.trials.length === expected &&
       counts.failed === 0 &&
       counts.blocked === 0 &&

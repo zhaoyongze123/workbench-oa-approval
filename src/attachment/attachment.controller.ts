@@ -160,13 +160,29 @@ export class AttachmentController {
       wantsInline && this.attachments.isInlinePreviewable(record.originalName)
         ? 'inline'
         : 'attachment';
-    res.setHeader('Content-Type', record.mimeType);
+    // Uploaded Content-Type is caller controlled. Never serve active HTML/SVG
+    // or script under the application's authenticated origin.
+    const inlineTypes: Record<string, string> = {
+      pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+      webp: 'image/webp', gif: 'image/gif',
+    };
+    const ext = record.originalName.split('.').pop()?.toLowerCase() ?? '';
+    res.setHeader('Content-Type', disposition === 'inline'
+      ? (inlineTypes[ext] ?? 'text/plain; charset=utf-8') : 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader(
       'Content-Disposition',
       `${disposition}; filename*=UTF-8''${encodeURIComponent(record.originalName)}`,
     );
-    fs.createReadStream(filePath).pipe(res);
+    const stream = fs.createReadStream(filePath);
+    stream.on('error', () => {
+      if (!res.headersSent) res.status(404).end();
+      else res.destroy();
+    });
+    res.on('close', () => stream.destroy());
+    stream.pipe(res);
   }
 
   @Delete(':id')

@@ -119,6 +119,7 @@ const returnTaskSchema = z.object({
 
 const commentSchema = z.object({
   content: z.string().trim().min(1).max(2000),
+  idempotencyKey: z.string().min(1).max(128).optional(),
 });
 
 @Controller('api')
@@ -224,6 +225,7 @@ export class WebApprovalController {
       req.member.role,
       id,
       parsed.expectedLockVersion,
+      { actorId: req.member.localUserId, channel: 'web' },
     );
   }
 
@@ -252,7 +254,7 @@ export class WebApprovalController {
     @Body() body: unknown,
   ) {
     const parsed = toggleTemplateStatusSchema.parse(body);
-    return this.templates.setTemplateEnabled(req.member.role, id, parsed.enabled);
+    return this.templates.setTemplateEnabled(req.member.role, id, parsed.enabled, { actorId: req.member.localUserId, channel: 'web' });
   }
 
   @Patch('admin/templates/:id/launch-policy')
@@ -262,7 +264,7 @@ export class WebApprovalController {
     @Body() body: unknown,
   ) {
     const parsed = launchPolicySchema.parse(body);
-    return this.templates.setLaunchPolicy(req.member.role, id, parsed);
+    return this.templates.setLaunchPolicy(req.member.role, id, parsed, { actorId: req.member.localUserId, channel: 'web' });
   }
 
   @Get('approvals/summary')
@@ -354,8 +356,9 @@ export class WebApprovalController {
   }
 
   @Post('approvals/:id/remind')
-  remindInstance(@Req() req: MemberRequest, @Param('id') id: string) {
-    return this.approvals.remindInstance(req.member.localUserId, id, 'web');
+  remindInstance(@Req() req: MemberRequest, @Param('id') id: string, @Body() body: unknown) {
+    const input = z.object({ idempotencyKey: z.string().min(1).max(128).optional() }).strict().parse(body ?? {});
+    return this.approvals.remindInstance(req.member.localUserId, id, 'web', input.idempotencyKey);
   }
 
   @Post('approvals/:id/comments')
@@ -370,6 +373,7 @@ export class WebApprovalController {
       id,
       parsed.content,
       'web',
+      parsed.idempotencyKey,
     );
   }
 

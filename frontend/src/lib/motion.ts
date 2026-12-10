@@ -130,3 +130,20 @@ export function shouldIgnoreShortcutTarget(
   if (!tagName) return false;
   return EDITABLE_TAGS.has(tagName.toUpperCase());
 }
+
+export type TopLoaderPhase = 'idle' | 'loading' | 'completing';
+
+/** One cancellable transition per phase; reactivation during completion resumes immediately. */
+export function getTopLoaderTransition(
+  phase: TopLoaderPhase,
+  active: boolean,
+): { phase: TopLoaderPhase; delayMs: number } | null {
+  if (active) {
+    if (phase === 'idle') return { phase: 'loading', delayMs: TOP_LOADER_DELAY_MS };
+    if (phase === 'completing') return { phase: 'loading', delayMs: 0 };
+    return null;
+  }
+  if (phase === 'loading') return { phase: 'completing', delayMs: 0 };
+  if (phase === 'completing') return { phase: 'idle', delayMs: 220 };
+  return null;
+}

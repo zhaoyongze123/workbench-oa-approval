@@ -73,7 +73,7 @@ function LoadingPreview() {
       role="status"
       className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground"
     >
-      <Loader2 className="size-4 animate-spin" />
+      <Loader2 className="size-4 motion-safe:animate-spin" />
       正在加载预览...
     </div>
   );
@@ -171,7 +171,7 @@ function FilePreviewSession({
                   disabled={index === 0}
                   onClick={() => onSelect(index - 1)}
                 >
-                  <ChevronLeft className="size-4" />
+                  <ChevronLeft data-oa-icon-motion="back" className="size-4" />
                 </Button>
                 <span className="px-1 text-xs tabular-nums text-muted-foreground">
                   附件 {index + 1} / {files.length}
@@ -184,7 +184,7 @@ function FilePreviewSession({
                   disabled={index === files.length - 1}
                   onClick={() => onSelect(index + 1)}
                 >
-                  <ChevronRight className="size-4" />
+                  <ChevronRight data-oa-icon-motion="forward" className="size-4" />
                 </Button>
               </>
             )}
@@ -220,6 +220,7 @@ function FilePreviewSession({
                   variant="ghost"
                   size="sm"
                   aria-label="适合宽度"
+                  aria-pressed={zoom === 'fit'}
                   onClick={() => setZoom('fit')}
                 >
                   适宽
@@ -228,6 +229,7 @@ function FilePreviewSession({
                   variant="ghost"
                   size="sm"
                   aria-label="实际大小"
+                  aria-pressed={zoom === 100}
                   onClick={() => setZoom(100)}
                 >
                   100%
@@ -244,7 +246,7 @@ function FilePreviewSession({
                   disabled={page <= 1}
                   onClick={() => setPage((value) => value - 1)}
                 >
-                  <ChevronLeft className="size-4" />
+                  <ChevronLeft data-oa-icon-motion="back" className="size-4" />
                 </Button>
                 {isPdf ? (
                   <>
@@ -283,7 +285,7 @@ function FilePreviewSession({
                   disabled={page >= count}
                   onClick={() => setPage((value) => value + 1)}
                 >
-                  <ChevronRight className="size-4" />
+                  <ChevronRight data-oa-icon-motion="forward" className="size-4" />
                 </Button>
               </div>
             )}
@@ -314,6 +316,7 @@ function FilePreviewSession({
               size="icon"
               className="size-8"
               aria-label={fullscreen ? '退出全屏' : '全屏预览'}
+              aria-pressed={fullscreen}
               onClick={() => setFullscreen((value) => !value)}
             >
               {fullscreen ? (
@@ -325,7 +328,7 @@ function FilePreviewSession({
             {file.id && (
               <Button asChild variant="outline" size="sm">
                 <a href={api.getAttachmentUrl(file.id)} target="_blank" rel="noreferrer">
-                  <Download className="size-4" />
+                  <Download data-oa-icon-motion="down" className="size-4" />
                   下载
                 </a>
               </Button>

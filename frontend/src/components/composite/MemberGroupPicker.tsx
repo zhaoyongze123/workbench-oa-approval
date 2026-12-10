@@ -104,7 +104,7 @@ export function MemberGroupPicker({
   };
 
   const renderUserList = () => (
-    <div className="max-h-56 space-y-1 overflow-y-auto rounded-md border bg-background p-1.5">
+    <div className="max-h-56 space-y-1 overflow-y-auto overscroll-contain rounded-md border bg-background p-1.5">
       {filteredUsers.length === 0 ? (
         <div className="py-6 text-center text-xs text-muted-foreground">
           {q ? '未找到匹配的成员' : '暂无可选成员'}
@@ -117,9 +117,10 @@ export function MemberGroupPicker({
               key={u.id}
               type="button"
               disabled={disabled}
+              aria-pressed={checked}
               onClick={() => toggleUser(u.id)}
               className={cn(
-                'flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs transition-colors cursor-pointer',
+                'flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 checked
                   ? 'bg-accent text-accent-foreground'
                   : 'hover:bg-muted/60',
@@ -149,7 +150,7 @@ export function MemberGroupPicker({
                     : 'border-input bg-background',
                 )}
               >
-                {checked && <Check className="h-3 w-3" />}
+                {checked && <Check className="oa-motion-check h-3 w-3" />}
               </span>
             </button>
           );
@@ -159,7 +160,7 @@ export function MemberGroupPicker({
   );
 
   const renderGroupList = () => (
-    <div className="max-h-56 space-y-1 overflow-y-auto rounded-md border bg-background p-1.5">
+    <div className="max-h-56 space-y-1 overflow-y-auto overscroll-contain rounded-md border bg-background p-1.5">
       {groups.length === 0 ? (
         <div className="px-3 py-6 text-center text-xs text-muted-foreground">
           {emptyGroupsHint}
@@ -176,9 +177,10 @@ export function MemberGroupPicker({
               key={g.id}
               type="button"
               disabled={disabled}
+              aria-pressed={checked}
               onClick={() => toggleGroup(g.id)}
               className={cn(
-                'flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs transition-colors cursor-pointer',
+                'flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 checked
                   ? 'bg-accent text-accent-foreground'
                   : 'hover:bg-muted/60',
@@ -204,7 +206,7 @@ export function MemberGroupPicker({
                     : 'border-input bg-background',
                 )}
               >
-                {checked && <Check className="h-3 w-3" />}
+                {checked && <Check className="oa-motion-check h-3 w-3" />}
               </span>
             </button>
           );
@@ -246,7 +248,7 @@ export function MemberGroupPicker({
                     aria-label={`移除 ${g?.name ?? gid}`}
                     disabled={disabled}
                     onClick={() => toggleGroup(gid)}
-                    className="rounded-sm p-0.5 hover:bg-muted cursor-pointer"
+                    className="rounded-sm p-0.5 hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <X data-oa-icon-motion="close" className="h-3 w-3" />
                   </button>
@@ -268,7 +270,7 @@ export function MemberGroupPicker({
                     aria-label={`移除 ${u?.displayName ?? uid}`}
                     disabled={disabled}
                     onClick={() => toggleUser(uid)}
-                    className="rounded-sm p-0.5 hover:bg-muted cursor-pointer"
+                    className="rounded-sm p-0.5 hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <X data-oa-icon-motion="close" className="h-3 w-3" />
                   </button>
@@ -285,6 +287,7 @@ export function MemberGroupPicker({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={searchPlaceholder}
+          aria-label={searchPlaceholder}
           disabled={disabled}
           className="h-8 pl-8 text-xs"
         />

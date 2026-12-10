@@ -70,7 +70,7 @@ export function buildActionPaths(
           content: { 'application/json': { schema: output.reference } },
         },
         ...Object.fromEntries(
-          [400, 401, 403, 404, 409, 422, 429, 503].map((status) => [status, error]),
+          [400, 401, 403, 404, 409, 413, 422, 429, 503].map((status) => [status, error]),
         ),
       },
     };

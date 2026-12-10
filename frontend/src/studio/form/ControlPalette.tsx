@@ -62,19 +62,21 @@ function PaletteItem({ meta, onAdd }: PaletteItemProps) {
   return (
     <div
       ref={setNodeRef}
-      {...listeners}
       {...attributes}
+      {...listeners}
       className={cn(
-        'group flex cursor-grab items-center justify-between rounded-md border bg-card px-2.5 py-2 text-xs transition-colors hover:border-primary/40 hover:bg-accent/50 active:cursor-grabbing',
+        'group flex cursor-grab items-center justify-between rounded-md border bg-card px-2.5 py-2 text-xs transition-colors hover:border-primary/40 hover:bg-accent/50 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         isDragging && 'opacity-50',
       )}
-      onClick={() => onAdd(meta.type)}
+      onClick={() => { if (!isDragging) onAdd(meta.type); }}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        if (e.key === 'Enter' && !isDragging) {
           e.preventDefault();
           onAdd(meta.type);
+        } else {
+          listeners?.onKeyDown?.(e);
         }
       }}
     >
@@ -82,7 +84,7 @@ function PaletteItem({ meta, onAdd }: PaletteItemProps) {
         <Icon className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary" />
         {meta.label}
       </span>
-      <Plus className="h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+      <Plus className="h-3 w-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
     </div>
   );
 }
@@ -132,7 +134,7 @@ export function ControlPalette({ onAddControl }: ControlPaletteProps) {
         </div>
       </div>
 
-      <div className="flex-1 space-y-5 overflow-y-auto p-3">
+      <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain p-3">
         {filteredCategories.length === 0 ? (
           <p className="py-6 text-center text-xs text-muted-foreground">
             无匹配控件

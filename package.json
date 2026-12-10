@@ -17,7 +17,9 @@
     "db:generate": "drizzle-kit generate",
     "app:zip": "npm run build && node scripts/build-app-zip.mjs --output /tmp/OA_Approval_app_v1.0.0.zip",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "ux:acceptance": "node scripts/ux-acceptance.mjs",
+    "ace:acceptance": "node scripts/ace-acceptance.mjs"
   },
   "dependencies": {
     "@basilos-ai/workbench-sdk": "file:basilos-ai-workbench-sdk-0.1.0-beta.9.tgz",

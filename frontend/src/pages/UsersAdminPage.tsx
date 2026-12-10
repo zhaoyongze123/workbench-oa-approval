@@ -1,3 +1,5 @@
+import { useDirtyNavigation } from '@/lib/view-state';
+import { useSessionViewState } from '@/lib/view-state';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -54,12 +56,12 @@ import { formatStageTitle } from '@/lib/stage-formatter';
 
 export function UsersAdminPage() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<'users' | 'groups' | 'departments'>('users');
-  const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'member'>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [tab, setTab] = useSessionViewState<'users' | 'groups' | 'departments'>('usersadmin:tab', 'users');
+  const [search, setSearch] = useSessionViewState('usersadmin:search', '');
+  const [roleFilter, setRoleFilter] = useSessionViewState<'all' | 'admin' | 'member'>('usersadmin:roleFilter', 'all');
+  const [statusFilter, setStatusFilter] = useSessionViewState<'all' | 'active' | 'disabled'>('usersadmin:statusFilter', 'all');
+  const [page, setPage] = useSessionViewState('usersadmin:page', 1);
+  const [pageSize, setPageSize] = useSessionViewState('usersadmin:pageSize', 10);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [detailUserId, setDetailUserId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -132,6 +134,7 @@ export function UsersAdminPage() {
     ]);
   };
 
+  useDirtyNavigation(groupDialogOpen || Boolean(orgOverride && orgOverride.userId === detailUserId) || Boolean(disableTarget));
   const roleMutation = useMutation({
     mutationFn: ({ id, role }: { id: string; role: 'admin' | 'member' }) =>
       api.updateUserRole(id, role),
@@ -491,6 +494,7 @@ export function UsersAdminPage() {
                       >
                         <TableCell onClick={(e) => e.stopPropagation()}>
                           <Checkbox
+                            aria-label={`选择 ${u.displayName}`}
                             checked={selectedIds.includes(u.id)}
                             onCheckedChange={(checked) =>
                               setSelectedIds((prev) =>
@@ -507,9 +511,9 @@ export function UsersAdminPage() {
                               {u.displayName.slice(0, 1)}
                             </div>
                             <div>
-                              <div className="font-medium text-foreground">
+                              <button type="button" className="cursor-pointer rounded-sm text-left font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={(event) => { event.stopPropagation(); setDetailUserId(u.id); }}>
                                 {u.displayName}
-                              </div>
+                              </button>
                               <div className="text-xs text-muted-foreground">
                                 {u.email || u.workbenchUserId}
                               </div>
@@ -919,7 +923,6 @@ export function UsersAdminPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="reassign">转交指定成员继续处理</SelectItem>
-                  <SelectItem value="cancel">取消该用户全部待办任务</SelectItem>
                 </SelectContent>
               </Select>
             </div>

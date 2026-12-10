@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useDirtyNavigation } from '@/lib/view-state';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Database, Download, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -96,18 +97,11 @@ function SettingsEditor({
     isDirty('file') ||
     isDirty('data') ||
     isDirty('security');
-
-  useEffect(() => {
-    if (!anyDirty) return;
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [anyDirty]);
+  useDirtyNavigation(anyDirty);
 
   const handleTabChange = (nextTab: string) => {
     const typed = nextTab as SettingsTab;
+    if (typed === tab) return;
     if (tabDirty(tab)) {
       setPendingTab(typed);
       return;
@@ -195,7 +189,7 @@ function SettingsEditor({
         )}
       </div>
 
-      <Tabs value={tab} onValueChange={handleTabChange}>
+      <Tabs activationMode="manual" value={tab} onValueChange={handleTabChange}>
         <TabsList>
           <TabsTrigger value="general">通用设置</TabsTrigger>
           <TabsTrigger value="approval">审批规则</TabsTrigger>

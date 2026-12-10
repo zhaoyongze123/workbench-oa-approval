@@ -57,6 +57,13 @@ test.describe('Studio v2 & 6-Template Runtime E2E', () => {
     await expect(page.getByText('发起合同')).toBeVisible();
     await expect(page.getByText('法务审核').first()).toBeVisible();
     await expect(page.getByText('财务审核').first()).toBeVisible();
+    const adder = page.getByTestId('adder-start_contract');
+    await adder.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: '选择流程节点类型' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: '选择流程节点类型' })).toHaveCount(0);
+    await expect(adder).toBeFocused();
     await page.getByTestId('adder-start_contract').click();
     await page.getByRole('button', { name: '抄送人' }).click();
     await expect(page.getByText('抄送：直属主管')).toBeVisible();
@@ -65,8 +72,13 @@ test.describe('Studio v2 & 6-Template Runtime E2E', () => {
       fullPage: true,
     });
 
-    // 2. Requester submits Contract Review (parallel legal + finance)
+    // Intentionally abandon the unsaved design demonstration before testing the published template.
     await switchDevUser(page, /李四/);
+    const discardDesign = page.getByRole('dialog', { name: '离开当前页面？' });
+    await expect(discardDesign).toBeVisible();
+    await discardDesign.getByRole('button', { name: '放弃修改并离开' }).click();
+    await expect(page).toHaveURL('/');
+    // 2. Requester submits Contract Review (parallel legal + finance)
     await page.getByRole('navigation').getByRole('link', { name: '发起审批' }).click();
     await expect(page.getByTestId('tpl-card-contract_review')).toBeVisible();
     await page.getByTestId('tpl-card-contract_review').click();

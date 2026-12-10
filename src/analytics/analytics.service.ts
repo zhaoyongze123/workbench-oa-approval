@@ -1,5 +1,5 @@
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
-import { and, eq, gte, lte, sql } from 'drizzle-orm';
+import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import type { DatabaseContext } from '../db/database.js';
 import {
   approvalInstances,
@@ -9,8 +9,8 @@ import {
   auditLogs,
   users,
 } from '../db/schema.js';
+import { historicalFieldVisibleSql } from '../approval/historical-field-policy.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
-import type { CompiledStageRuleV2 } from '../workflow/flow-model.js';
 
 export interface AnalyticsFilter {
   from?: string;
@@ -20,18 +20,10 @@ export interface AnalyticsFilter {
   metricField?: string;
 }
 
-function percentile(sorted: number[], p: number): number {
-  if (sorted.length === 0) return 0;
-  const idx = Math.min(
-    sorted.length - 1,
-    Math.max(0, Math.ceil((p / 100) * sorted.length) - 1),
-  );
-  return Number(sorted[idx].toFixed(2));
-}
-
 function escapeCsvCell(val: unknown): string {
-  const s = val === null || val === undefined ? '' : String(val);
-  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+  const raw = val === null || val === undefined ? '' : String(val);
+  const s = /^[\s]*[=+@-]|^[\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')) {
     return `"${s.replace(/"/g, '""')}"`;
   }
   return s;
@@ -55,7 +47,7 @@ export class AnalyticsService {
     return conds.length > 0 ? and(...conds) : undefined;
   }
 
-  getDashboard(filter: AnalyticsFilter = {}) {
+  getOverview(filter: AnalyticsFilter = {}) {
     const whereClause = this.buildInstanceFilters(filter);
     const nowIso = new Date().toISOString();
 
@@ -78,41 +70,25 @@ export class AnalyticsService {
     const withdrawn = Number(overviewRow?.withdrawn ?? 0);
     const completed = approved + rejected;
 
-    // Efficiency durations (hours) from completed instances
-    const completedTimestamps = this.dbCtx.db
-      .select({
-        createdAt: approvalInstances.createdAt,
-        updatedAt: approvalInstances.updatedAt,
-      })
-      .from(approvalInstances)
-      .where(
-        whereClause
-          ? and(
-              whereClause,
-              sql`${approvalInstances.status} IN ('approved', 'rejected')`,
-            )
-          : sql`${approvalInstances.status} IN ('approved', 'rejected')`,
-      )
-      .limit(5000)
-      .all();
-
-    const durationsHours = completedTimestamps
-      .map((r) => {
-        const ms =
-          new Date(r.updatedAt).getTime() - new Date(r.createdAt).getTime();
-        return Math.max(0, ms / (1000 * 60 * 60));
-      })
-      .sort((a, b) => a - b);
-
-    const avgDurationHours =
-      durationsHours.length > 0
-        ? Number(
-            (
-              durationsHours.reduce((sum, v) => sum + v, 0) /
-              durationsHours.length
-            ).toFixed(2),
-          )
-        : 0;
+    // Exact SQL aggregation and nearest-rank percentiles; no 5000-row sample cap.
+    const duration = sql<number>`max(0, (julianday(${approvalInstances.updatedAt}) - julianday(${approvalInstances.createdAt})) * 24.0)`;
+    const durationWhere = and(
+      whereClause,
+      sql`${approvalInstances.status} IN ('approved', 'rejected')`,
+      sql`julianday(${approvalInstances.createdAt}) is not null and julianday(${approvalInstances.updatedAt}) is not null`,
+    );
+    const durationRow = this.dbCtx.db.select({
+      count: sql<number>`count(*)`,
+      avg: sql<number>`coalesce(avg(${duration}), 0)`,
+    }).from(approvalInstances).where(durationWhere).get();
+    const durationSampleCount = Number(durationRow?.count ?? 0);
+    const percentile = (p: number) => {
+      if (!durationSampleCount) return 0;
+      const row = this.dbCtx.db.select({ value: duration }).from(approvalInstances)
+        .where(durationWhere).orderBy(asc(duration), asc(approvalInstances.id))
+        .limit(1).offset(Math.ceil(durationSampleCount * p / 100) - 1).get();
+      return Number(Number(row?.value ?? 0).toFixed(2));
+    };
 
     // Overdue pending tasks & reminders
     const overdueRow = this.dbCtx.db
@@ -121,6 +97,8 @@ export class AnalyticsService {
         totalReminders: sql<number>`coalesce(sum(${approvalTasks.remindCount}), 0)`,
       })
       .from(approvalTasks)
+      .innerJoin(approvalInstances, eq(approvalInstances.id, approvalTasks.instanceId))
+      .where(whereClause)
       .get();
 
     // Channel ratio (web vs gateway)
@@ -130,7 +108,8 @@ export class AnalyticsService {
         count: sql<number>`count(*)`,
       })
       .from(auditLogs)
-      .where(eq(auditLogs.action, 'instance_created'))
+      .innerJoin(approvalInstances, eq(approvalInstances.id, auditLogs.instanceId))
+      .where(and(whereClause, eq(auditLogs.action, 'instance_created')))
       .groupBy(auditLogs.channel)
       .all();
     let webCount = 0;
@@ -140,6 +119,28 @@ export class AnalyticsService {
       else webCount += Number(c.count);
     }
 
+    return {
+      overview: {
+        total, completed, approved, rejected, pending, withdrawn,
+        completionRate: total > 0 ? Number(((completed / total) * 100).toFixed(1)) : 0,
+        approvalRate: completed > 0 ? Number(((approved / completed) * 100).toFixed(1)) : 0,
+        avgDurationHours: Number(Number(durationRow?.avg ?? 0).toFixed(2)),
+        medianDurationHours: percentile(50),
+        p95DurationHours: percentile(95),
+        overduePendingCount: Number(overdueRow?.overduePendingCount ?? 0),
+        totalReminders: Number(overdueRow?.totalReminders ?? 0),
+        webCount, gatewayCount,
+      },
+      durationSampleCount,
+      durationExcludedCount: completed - durationSampleCount,
+      businessMetric: filter.templateId && filter.metricField
+        ? this.computeBusinessMetric(filter.templateId, filter.metricField, filter)
+        : null,
+    };
+  }
+
+  private getTrends(filter: AnalyticsFilter, limit = -1) {
+    const whereClause = this.buildInstanceFilters(filter);
     // Time trends
     const gran = filter.granularity ?? 'day';
     const bucketExpr =
@@ -149,7 +150,7 @@ export class AnalyticsService {
           ? sql<string>`strftime('%Y-W%W', ${approvalInstances.createdAt})`
           : sql<string>`substr(${approvalInstances.createdAt}, 1, 10)`;
 
-    const trends = this.dbCtx.db
+    return this.dbCtx.db
       .select({
         bucket: bucketExpr,
         total: sql<number>`count(*)`,
@@ -161,6 +162,7 @@ export class AnalyticsService {
       .where(whereClause)
       .groupBy(bucketExpr)
       .orderBy(bucketExpr)
+      .limit(limit)
       .all()
       .map((r) => ({
         bucket: String(r.bucket ?? ''),
@@ -170,8 +172,11 @@ export class AnalyticsService {
         pending: Number(r.pending ?? 0),
       }));
 
-    // Template breakdown
-    const templateRows = this.dbCtx.db
+  }
+
+  private getTemplateBreakdown(filter: AnalyticsFilter, limit = -1) {
+    const whereClause = this.buildInstanceFilters(filter);
+    return this.dbCtx.db
       .select({
         templateId: approvalTemplates.id,
         code: approvalTemplates.code,
@@ -190,7 +195,10 @@ export class AnalyticsService {
             )
           : eq(approvalInstances.templateId, approvalTemplates.id),
       )
+      .where(filter.templateId ? eq(approvalTemplates.id, filter.templateId) : undefined)
       .groupBy(approvalTemplates.id)
+      .orderBy(desc(sql`count(${approvalInstances.id})`), asc(approvalTemplates.id))
+      .limit(limit)
       .all()
       .map((r) => {
         const t = Number(r.total ?? 0);
@@ -211,6 +219,98 @@ export class AnalyticsService {
         };
       });
 
+  }
+
+  capabilities(templateId?: string) {
+    const fields: Array<{ key: string; title: string }> = [];
+    if (templateId) {
+      const latest = this.dbCtx.db.select({ schema: approvalTemplateVersions.formSchemaJson })
+        .from(approvalTemplateVersions).innerJoin(approvalTemplates, and(eq(approvalTemplates.id, approvalTemplateVersions.templateId), eq(approvalTemplates.latestVersionNo, approvalTemplateVersions.versionNo)))
+        .where(eq(approvalTemplates.id, templateId)).get();
+      if (!latest) throw new BadRequestException('模板不存在或尚未发布');
+      const properties = (JSON.parse(latest.schema) as { properties?: Record<string, { type?: string; title?: string }> }).properties ?? {};
+      for (const [key, property] of Object.entries(properties).sort(([a], [b]) => a.localeCompare(b))) {
+        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) || !['integer','number'].includes(property.type ?? '')) continue;
+        if (!this.isMetricRestricted(templateId, key)) fields.push({ key, title: property.title ?? key });
+      }
+    }
+    return {
+      timezone: 'UTC', cohort: 'instance_created_at', maxDays: 366, maxGroups: 100,
+      groupBy: ['overview', 'day', 'week', 'month', 'template', 'user', 'stage'],
+      metrics: [
+        { key: 'total', unit: 'count', definition: '期间发起审批数' },
+        { key: 'completed', unit: 'count', definition: '当前同意或驳回实例数，不含撤回' },
+        { key: 'completionRate', unit: 'percent', definition: 'completed / total × 100' },
+        { key: 'approvalRate', unit: 'percent', definition: 'approved / completed × 100' },
+        { key: 'avgDurationHours', unit: 'hour', definition: '已完成实例创建至最终更新时间均值' },
+        { key: 'medianDurationHours', unit: 'hour', definition: 'nearest-rank P50' },
+        { key: 'p95DurationHours', unit: 'hour', definition: 'nearest-rank P95' },
+        { key: 'overduePendingCount', unit: 'count', definition: '当前截止时间已过的待办任务数' },
+        { key: 'totalReminders', unit: 'count', definition: '期间发起审批对应任务累计催办次数' },
+        { key: 'businessMetric', unit: 'field-defined', definition: '授权数值字段 count/sum/avg/max，不推断货币单位' },
+        { key: 'handledCount', unit: 'count', definition: '同意、驳回任务数（user/stage）' },
+        { key: 'avgHandleHours', unit: 'hour', definition: '有效已处理任务创建至处理时间（user/stage）' },
+      ],
+      templateId: templateId ?? null, numericFields: fields.slice(0, 100), fieldsTruncated: fields.length > 100,
+      reportFormats: ['json', 'csv'], platformFileHandoff: 'not_available',
+    };
+  }
+
+  private taskBreakdown(filter: AnalyticsFilter, groupBy: 'user' | 'stage', limit: number) {
+    const handled = sql<number>`sum(case when ${approvalTasks.status} in ('approved','rejected') then 1 else 0 end)`;
+    const pending = sql<number>`sum(case when ${approvalTasks.status} = 'pending' then 1 else 0 end)`;
+    const validHandled = sql`${approvalTasks.status} in ('approved','rejected') AND julianday(${approvalTasks.handledAt}) >= julianday(${approvalTasks.createdAt})`;
+    const duration = sql<number>`coalesce(avg(case when ${validHandled} then (julianday(${approvalTasks.handledAt}) - julianday(${approvalTasks.createdAt}))*24.0 end),0)`;
+    const samples = sql<number>`sum(case when ${validHandled} then 1 else 0 end)`;
+    const where = this.buildInstanceFilters(filter);
+    if (groupBy === 'user') {
+      return this.dbCtx.db.select({
+        userId: approvalTasks.assigneeId, displayName: users.displayName, handledCount: handled,
+        pendingCount: pending, durationSampleCount: samples, avgHandleHours: duration,
+        initiatedCount: sql<number>`(SELECT count(*) FROM approval_instances i WHERE i.requester_id = ${approvalTasks.assigneeId}
+          AND (${filter.from ?? null} IS NULL OR i.created_at >= ${filter.from ?? null})
+          AND (${filter.to ?? null} IS NULL OR i.created_at <= ${filter.to ?? null})
+          AND (${filter.templateId ?? null} IS NULL OR i.template_id = ${filter.templateId ?? null}))`,
+      }).from(approvalTasks).innerJoin(approvalInstances, eq(approvalInstances.id, approvalTasks.instanceId))
+        .leftJoin(users, eq(users.id, approvalTasks.assigneeId)).where(where)
+        .groupBy(approvalTasks.assigneeId, users.displayName).orderBy(desc(handled), asc(approvalTasks.assigneeId)).limit(limit).all()
+        .map(row => ({ ...row, displayName: row.displayName ?? row.userId, avgHandleHours: Number(row.avgHandleHours.toFixed(2)) }));
+    }
+    // stage IDs are template-version local; never combine same IDs across unrelated templates.
+    return this.dbCtx.db.select({
+      templateId: approvalInstances.templateId, templateVersionId: approvalInstances.templateVersionId,
+      stageId: approvalTasks.stageId, handledCount: handled, pendingCount: pending,
+      durationSampleCount: samples, avgHandleHours: duration,
+    }).from(approvalTasks).innerJoin(approvalInstances, eq(approvalInstances.id, approvalTasks.instanceId)).where(where)
+      .groupBy(approvalInstances.templateId, approvalInstances.templateVersionId, approvalTasks.stageId)
+      .orderBy(desc(duration), asc(approvalInstances.templateId), asc(approvalInstances.templateVersionId), asc(approvalTasks.stageId)).limit(limit).all()
+      .map(row => ({ ...row, avgHandleHours: Number(row.avgHandleHours.toFixed(2)) }));
+  }
+
+  query(filter: AnalyticsFilter & { from: string; to: string; groupBy: 'overview' | 'day' | 'week' | 'month' | 'template' | 'user' | 'stage'; limit: number }) {
+    const summary = this.getOverview(filter);
+    const groups = filter.groupBy === 'overview'
+      ? []
+      : filter.groupBy === 'template'
+        ? this.getTemplateBreakdown(filter, filter.limit + 1)
+        : filter.groupBy === 'user' || filter.groupBy === 'stage'
+          ? this.taskBreakdown(filter, filter.groupBy, filter.limit + 1)
+          : this.getTrends({ ...filter, granularity: filter.groupBy }, filter.limit + 1);
+    return {
+      ...summary,
+      period: { from: filter.from, to: filter.to, timezone: 'UTC', cohort: 'instance_created_at' },
+      groupBy: filter.groupBy,
+      groups: groups.slice(0, filter.limit),
+      truncated: groups.length > filter.limit,
+      limit: filter.limit,
+    };
+  }
+
+  getDashboard(filter: AnalyticsFilter = {}) {
+    const whereClause = this.buildInstanceFilters(filter);
+    const summary = this.getOverview(filter);
+    const trends = this.getTrends(filter);
+    const templateRows = this.getTemplateBreakdown(filter);
     // User workload (single grouped query per metric, merged in memory)
     const allUsers = this.dbCtx.db
       .select({ id: users.id, displayName: users.displayName })
@@ -238,6 +338,8 @@ export class AnalyticsService {
         pending: sql<number>`sum(case when ${approvalTasks.status} = 'pending' then 1 else 0 end)`,
       })
       .from(approvalTasks)
+      .innerJoin(approvalInstances, eq(approvalInstances.id, approvalTasks.instanceId))
+      .where(whereClause)
       .groupBy(approvalTasks.assigneeId)
       .all()) {
       taskCounts.set(r.userId, {
@@ -262,7 +364,8 @@ export class AnalyticsService {
         avgHours: sql<number>`coalesce(avg((julianday(${approvalTasks.handledAt}) - julianday(${approvalTasks.createdAt})) * 24.0), 0)`,
       })
       .from(approvalTasks)
-      .where(sql`${approvalTasks.handledAt} is not null`)
+      .innerJoin(approvalInstances, eq(approvalInstances.id, approvalTasks.instanceId))
+      .where(and(whereClause, sql`${approvalTasks.handledAt} is not null`))
       .groupBy(approvalTasks.stageId)
       .all()
       .map((s) => ({
@@ -271,154 +374,76 @@ export class AnalyticsService {
         avgHours: Number(Number(s.avgHours ?? 0).toFixed(2)),
       }));
 
-    // Approver efficiency leaderboard (top 10 by handled tasks)
-    const handledTaskRows = this.dbCtx.db
-      .select({
-        assigneeId: approvalTasks.assigneeId,
-        displayName: users.displayName,
-        status: approvalTasks.status,
-        createdAt: approvalTasks.createdAt,
-        handledAt: approvalTasks.handledAt,
-      })
-      .from(approvalTasks)
-      .innerJoin(
-        approvalInstances,
-        eq(approvalInstances.id, approvalTasks.instanceId),
-      )
+    // Exact grouped leaderboard; no raw-task sampling or arbitrary truncation.
+    const handledCount = sql<number>`count(*)`;
+    const approverLeaderboard = this.dbCtx.db.select({
+      userId: approvalTasks.assigneeId,
+      displayName: users.displayName,
+      handledCount,
+      approvedCount: sql<number>`sum(case when ${approvalTasks.status} = 'approved' then 1 else 0 end)`,
+      rejectedCount: sql<number>`sum(case when ${approvalTasks.status} = 'rejected' then 1 else 0 end)`,
+      returnedCount: sql<number>`sum(case when ${approvalTasks.status} = 'returned' then 1 else 0 end)`,
+      avgHandleHours: sql<number>`coalesce(avg(max(0, (julianday(${approvalTasks.handledAt}) - julianday(${approvalTasks.createdAt})) * 24.0)), 0)`,
+    }).from(approvalTasks)
+      .innerJoin(approvalInstances, eq(approvalInstances.id, approvalTasks.instanceId))
       .leftJoin(users, eq(users.id, approvalTasks.assigneeId))
-      .where(
-        whereClause
-          ? and(
-              whereClause,
-              sql`${approvalTasks.status} IN ('approved', 'rejected', 'returned')`,
-              sql`${approvalTasks.handledAt} is not null`,
-            )
-          : and(
-              sql`${approvalTasks.status} IN ('approved', 'rejected', 'returned')`,
-              sql`${approvalTasks.handledAt} is not null`,
-            ),
-      )
-      .limit(5000)
-      .all();
-
-    const approverAgg = new Map<
-      string,
-      {
-        userId: string;
-        displayName: string;
-        handledCount: number;
-        approvedCount: number;
-        rejectedCount: number;
-        totalHours: number;
-      }
-    >();
-    for (const r of handledTaskRows) {
-      const existing = approverAgg.get(r.assigneeId) ?? {
-        userId: r.assigneeId,
-        displayName: r.displayName ?? r.assigneeId,
-        handledCount: 0,
-        approvedCount: 0,
-        rejectedCount: 0,
-        totalHours: 0,
-      };
-      existing.handledCount += 1;
-      if (r.status === 'approved') existing.approvedCount += 1;
-      else existing.rejectedCount += 1;
-      if (r.handledAt) {
-        const ms =
-          new Date(r.handledAt).getTime() - new Date(r.createdAt).getTime();
-        existing.totalHours += Math.max(0, ms / (1000 * 60 * 60));
-      }
-      approverAgg.set(r.assigneeId, existing);
-    }
-
-    const approverLeaderboard = Array.from(approverAgg.values())
-      .sort((a, b) => b.handledCount - a.handledCount)
-      .slice(0, 10)
-      .map((a) => ({
-        userId: a.userId,
-        displayName: a.displayName,
-        handledCount: a.handledCount,
-        approvedCount: a.approvedCount,
-        rejectedCount: a.rejectedCount,
-        avgHandleHours:
-          a.handledCount > 0
-            ? Number((a.totalHours / a.handledCount).toFixed(2))
-            : 0,
+      .where(and(whereClause, sql`${approvalTasks.status} IN ('approved', 'rejected', 'returned')`, sql`${approvalTasks.handledAt} is not null`))
+      .groupBy(approvalTasks.assigneeId, users.displayName)
+      .orderBy(desc(handledCount), asc(approvalTasks.assigneeId))
+      .limit(10).all().map((row) => ({
+        ...row,
+        displayName: row.displayName ?? row.userId,
+        avgHandleHours: Number(Number(row.avgHandleHours).toFixed(2)),
       }));
 
-    // Optional dynamic form business metric aggregation (blocks hidden fields)
-    const businessMetric =
-      filter.templateId && filter.metricField
-        ? this.computeBusinessMetric(filter.templateId, filter.metricField)
-        : null;
-
     return {
-      overview: {
-        total,
-        completed,
-        approved,
-        rejected,
-        pending,
-        withdrawn,
-        completionRate:
-          total > 0 ? Number(((completed / total) * 100).toFixed(1)) : 0,
-        approvalRate:
-          completed > 0 ? Number(((approved / completed) * 100).toFixed(1)) : 0,
-        avgDurationHours,
-        medianDurationHours: percentile(durationsHours, 50),
-        p95DurationHours: percentile(durationsHours, 95),
-        overduePendingCount: Number(overdueRow?.overduePendingCount ?? 0),
-        totalReminders: Number(overdueRow?.totalReminders ?? 0),
-        webCount,
-        gatewayCount,
-      },
+      ...summary,
       trends,
       templates: templateRows,
       users: userStats,
       stageBottlenecks: stageStats,
       approverLeaderboard,
-      businessMetric,
     };
   }
 
-  private computeBusinessMetric(templateId: string, fieldKey: string) {
-    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(fieldKey)) {
-      throw new ForbiddenException('非法统计字段名');
-    }
-    const latestVersion = this.dbCtx.db
-      .select()
+  private isMetricRestricted(templateId: string, fieldKey: string) {
+    // Fail closed if any historical version hides the field or has malformed V2 permissions.
+    // Even an old version not in the selected period remains conservatively protected.
+    const hidden = this.dbCtx.db.select({ id: approvalTemplateVersions.id })
       .from(approvalTemplateVersions)
-      .where(eq(approvalTemplateVersions.templateId, templateId))
-      .orderBy(sql`${approvalTemplateVersions.versionNo} desc`)
-      .limit(1)
-      .get();
+      .where(and(eq(approvalTemplateVersions.templateId, templateId),
+        sql`(${approvalTemplateVersions.flowSchemaVersion} NOT IN (1,2)
+          OR (${approvalTemplateVersions.flowSchemaVersion} = 2 AND NOT ${historicalFieldVisibleSql(approvalTemplateVersions.flowRulesJson, fieldKey)}))`,
+      )).limit(1).get();
+    return Boolean(hidden);
+  }
 
-    if (latestVersion && (latestVersion.flowSchemaVersion ?? 1) === 2) {
-      const rules = JSON.parse(latestVersion.flowRulesJson) as Record<
-        string,
-        CompiledStageRuleV2
-      >;
-      for (const r of Object.values(rules)) {
-        if (r?.fieldPermissions?.[fieldKey] === 'hidden') {
-          throw new ForbiddenException('敏感隐藏字段不允许直接聚合统计');
-        }
-      }
+  private computeBusinessMetric(templateId: string, fieldKey: string, filter: AnalyticsFilter) {
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(fieldKey) || this.isMetricRestricted(templateId, fieldKey)) {
+      throw new ForbiddenException('敏感或权限不明确的字段不允许聚合统计');
     }
+    const latest = this.dbCtx.db.select({ schema: approvalTemplateVersions.formSchemaJson }).from(approvalTemplateVersions)
+      .innerJoin(approvalTemplates, and(eq(approvalTemplates.id, approvalTemplateVersions.templateId), eq(approvalTemplates.latestVersionNo, approvalTemplateVersions.versionNo)))
+      .where(eq(approvalTemplates.id, templateId)).get();
+    const property = latest ? (JSON.parse(latest.schema) as { properties?: Record<string, { type?: string }> }).properties?.[fieldKey] : undefined;
+    if (!property || !['integer', 'number'].includes(property.type ?? '')) throw new BadRequestException('仅支持已声明的数值业务字段');
 
     const jsonPath = `$.${fieldKey}`;
+    const safeData = sql`CASE WHEN json_valid(${approvalInstances.formDataJson}) THEN ${approvalInstances.formDataJson} ELSE '{}' END`;
+    const value = sql`json_extract(${safeData}, ${jsonPath})`;
     const row = this.dbCtx.db
       .select({
         count: sql<number>`count(*)`,
-        sum: sql<number>`coalesce(sum(cast(json_extract(${approvalInstances.formDataJson}, ${jsonPath}) as real)), 0)`,
-        avg: sql<number>`coalesce(avg(cast(json_extract(${approvalInstances.formDataJson}, ${jsonPath}) as real)), 0)`,
-        max: sql<number>`coalesce(max(cast(json_extract(${approvalInstances.formDataJson}, ${jsonPath}) as real)), 0)`,
+        sum: sql<number>`coalesce(sum(${value}), 0)`,
+        avg: sql<number>`coalesce(avg(${value}), 0)`,
+        max: sql<number>`coalesce(max(${value}), 0)`,
       })
       .from(approvalInstances)
       .where(
         and(
+          this.buildInstanceFilters(filter),
           eq(approvalInstances.templateId, templateId),
-          sql`json_extract(${approvalInstances.formDataJson}, ${jsonPath}) is not null`,
+          sql`json_type(${safeData}, ${jsonPath}) in ('integer', 'real')`,
         ),
       )
       .get();
@@ -431,6 +456,23 @@ export class AnalyticsService {
       avg: Number(Number(row?.avg ?? 0).toFixed(2)),
       max: Number(Number(row?.max ?? 0).toFixed(2)),
     };
+  }
+
+  exportReport(filter: Parameters<AnalyticsService['query']>[0], format: 'json' | 'csv') {
+    const report = this.query(filter);
+    if (report.truncated) throw new BadRequestException('报告分组超过上限，请缩小时间或模板范围');
+    const records: Array<{ section: string; key: string; value: unknown }> = [
+      ...Object.entries(report.period).map(([key, value]) => ({ section: 'period', key, value })),
+      ...Object.entries(report.overview).map(([key, value]) => ({ section: 'overview', key, value })),
+      { section: 'coverage', key: 'durationSampleCount', value: report.durationSampleCount },
+      { section: 'coverage', key: 'durationExcludedCount', value: report.durationExcludedCount },
+      ...(report.businessMetric ? Object.entries(report.businessMetric).map(([key,value]) => ({ section: 'businessMetric', key, value })) : []),
+      ...report.groups.flatMap((group, i) => Object.entries(group).map(([key,value]) => ({ section: 'group.' + i, key, value }))),
+    ];
+    const content = format === 'json' ? JSON.stringify(report) :
+      '\uFEFF' + ['section,key,value', ...records.map(row => [row.section,row.key,row.value].map(escapeCsvCell).join(','))].join('\n');
+    if (Buffer.byteLength(content) > 65536) throw new BadRequestException('报告超过64KiB，请缩小统计范围');
+    return { filename: 'oa-analytics-report.' + format, mimeType: format === 'json' ? 'application/json' : 'text/csv', content, bytes: Buffer.byteLength(content), truncated: false as const, delivery: 'inline' as const };
   }
 
   exportInstances(filter: AnalyticsFilter & { format?: 'csv' | 'json' }) {
@@ -451,8 +493,12 @@ export class AnalyticsService {
       )
       .innerJoin(users, eq(users.id, approvalInstances.requesterId))
       .where(whereClause)
-      .limit(2000)
+      .orderBy(asc(approvalInstances.createdAt), asc(approvalInstances.id))
+      .limit(2001)
       .all();
+    if (rows.length > 2000) {
+      throw new BadRequestException('导出超过2000条上限，请缩小时间或模板范围');
+    }
 
     if (filter.format === 'json') {
       return {
