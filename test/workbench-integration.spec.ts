@@ -130,6 +130,67 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     await new Promise<void>((resolve) => oidcServer.close(() => resolve()));
   });
 
+  it('denies every registered delegated Action before business side effects on bad identity, scope, audience, expiry and inactive accounts', async () => {
+    const dbCtx = createDatabase(':memory:');
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule.register({ workbench: { url: oidcUrl, audience, allowInsecureLocalhost: true }, applicationId, dbContext: dbCtx })],
+    }).compile();
+    const app = moduleRef.createNestApplication();
+    await app.init();
+    try {
+      const users = moduleRef.get(UserService);
+      const registry = moduleRef.get(WorkbenchRegistry);
+      const member = users.upsertLocalUser({ id: 'matrix-member', workbenchUserId: '9901', displayName: 'Matrix member', role: 'member' });
+      const admin = users.upsertLocalUser({ id: 'matrix-admin', workbenchUserId: '9902', displayName: 'Matrix admin', role: 'admin' });
+      const disabled = users.upsertLocalUser({ id: 'matrix-disabled', workbenchUserId: '9903', displayName: 'Matrix disabled', role: 'admin' });
+      dbCtx.sqlite.prepare('UPDATE users SET is_active=0 WHERE id=?').run(disabled.id);
+      const platformDisabled = users.upsertLocalUser({ id: 'matrix-platform-disabled', workbenchUserId: '9904', displayName: 'Matrix platform disabled', role: 'admin' });
+      dbCtx.sqlite.prepare('UPDATE users SET platform_active=0 WHERE id=?').run(platformDisabled.id);
+      const snapshot = () => dbCtx.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()
+        .map(row => {
+          const name = (row as { name: string }).name;
+          if (!/^[a-zA-Z0-9_]+$/.test(name)) throw new Error('Unexpected table name');
+          return [name, dbCtx.sqlite.prepare('SELECT * FROM "' + name + '" ORDER BY rowid').all()];
+        });
+      const before = snapshot();
+      const apis = registry.getManifest().apis.filter(api => api.id !== 'users.sync');
+      expect(apis.length).toBeGreaterThan(30);
+      for (const api of apis) {
+        const route = api.path.replace(/\{[^}]+\}/g, 'matrix-missing-id');
+        const method = api.method.toLowerCase() as 'get' | 'post';
+        const scope = api.scopes[0];
+        const invoke = (token?: string) => {
+          const req = request(app.getHttpServer())[method](route);
+          if (token) req.set('x-workbench-gateway-actor', token);
+          if (method === 'post') req.send(api.id === 'oa.preferences.update'
+            ? { expectedDigest: '0'.repeat(64), patch: { defaultWorkbench: 'todo' } } : {});
+          return req;
+        };
+        const probes: Array<[string, string | undefined, number]> = [
+          ['unsigned', undefined, 401],
+          ['wrong scope', signActionToken(admin.workbenchUserId, api.id, api.method, 'matrix:invalid'), 403],
+          ['wrong audience', signActionToken(admin.workbenchUserId, api.id, api.method, scope, 'user_delegated', { aud: 'wrong' }), 401],
+          ['expired', signActionToken(admin.workbenchUserId, api.id, api.method, scope, 'user_delegated', {}, -600), 401],
+          ['application identity', signActionToken(applicationId, api.id, api.method, scope, 'application'), 403],
+          ['local disabled', signActionToken(disabled.workbenchUserId, api.id, api.method, scope), 403],
+          ['platform disabled', signActionToken(platformDisabled.workbenchUserId, api.id, api.method, scope), 403],
+        ];
+        if (/^oa:(analytics|audit|settings|system|org:admin):/.test(scope) ||
+            /^oa:template:(design|publish)$/.test(scope) || api.id === 'oa.template.versions') {
+          probes.push(['member with admin scope', signActionToken(member.workbenchUserId, api.id, api.method, scope), 403]);
+        }
+        for (const [label, token, status] of probes) {
+          const res = await invoke(token);
+          expect(res.status, api.id + ' / ' + label).toBe(status);
+        }
+      }
+      expect(snapshot()).toEqual(before);
+    } finally {
+      await app.close();
+      dbCtx.sqlite.close();
+    }
+  }, 60000);
+
   it('verifies users.sync, 401/403, Zod 400, OpenAPI contract & manifest alignment, and Web+Agent E2E', async () => {
     const dbCtx = createDatabase(':memory:');
     const moduleRef = await Test.createTestingModule({

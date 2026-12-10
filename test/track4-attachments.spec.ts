@@ -140,6 +140,9 @@ describe('Track-4: Attachment & File Management', () => {
         .expect(200);
       expect(inlineTxt.headers['content-disposition']).toMatch(/^inline;/);
       expect(inlineTxt.headers['x-content-type-options']).toBe('nosniff');
+      expect(inlineTxt.headers['content-type']).toMatch(/^text\/plain/);
+      expect(inlineTxt.headers['cache-control']).toBe('private, no-store');
+      expect(inlineTxt.headers['content-security-policy']).toContain('sandbox');
 
       const inlineDocx = await request(server)
         .get(`/api/attachments/${docxUpload.body.id}?inline=true`)

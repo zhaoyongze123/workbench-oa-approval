@@ -204,7 +204,16 @@ describe('B2: Launch Policy, List/Post-Completion Masking, Attachments & Reminde
     }
     const forecast = await approvals.readInstanceSection(approver.id, { instanceId: created.instance.id, section: 'upcoming', limit: 20, offset: 0 });
     expect(forecast.prediction?.status).toBe('unavailable');
-    await expect(approvals.readInstanceSection(outsider.id, { instanceId: created.instance.id, section: 'tasks', limit: 20, offset: 0 })).rejects.toThrow();
+    for (const section of ['summary', 'form', 'tasks', 'comments', 'audit', 'attachments', 'upcoming'] as const) {
+      for (const denied of [outsider, admin]) {
+        await expect(approvals.readInstanceSection(denied.id, { instanceId: created.instance.id, section, limit: 20, offset: 0 })).rejects.toThrow();
+        expect(() => approvals.getInstance(denied.id, created.instance.id)).toThrow(ForbiddenException);
+        expect(approvals.searchInstances(denied.id, { templateId: tpl.id }).total).toBe(0);
+      }
+      const visible = await approvals.readInstanceSection(approver.id, { instanceId: created.instance.id, section, limit: 20, offset: 0 });
+      expect(JSON.stringify(visible)).not.toContain('TOP_SECRET_888');
+      expect(JSON.stringify(visible)).not.toContain(privateFile.id);
+    }
     approvals.addComment(allowedUser.id, created.instance.id, '幂等评论', 'gateway', 'retry-comment-1');
     approvals.addComment(allowedUser.id, created.instance.id, '幂等评论', 'gateway', 'retry-comment-1');
     expect(approvals.getInstance(allowedUser.id, created.instance.id).comments.filter(c => c.content === '幂等评论')).toHaveLength(1);
