@@ -155,7 +155,7 @@ export function NotificationsPage() {
               disabled={listQuery.isFetching}
               aria-busy={listQuery.isFetching}
             >
-              <RefreshCw data-oa-icon-motion="refresh" className={listQuery.isFetching ? "h-3.5 w-3.5 motion-safe:animate-spin" : "h-3.5 w-3.5"} />
+              <RefreshCw data-oa-icon-motion="refresh" className={listQuery.isFetching ? 'h-3.5 w-3.5 motion-safe:animate-spin' : 'h-3.5 w-3.5'} />
               重新加载
             </Button>
           </Card>

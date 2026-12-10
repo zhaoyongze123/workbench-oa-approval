@@ -56,7 +56,7 @@ export function SubTableArrayTemplate(props: ArrayFieldTemplateProps) {
             onClick={onAddClick}
             className="h-7 gap-1 text-xs"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus data-oa-icon-motion="add" className="h-3.5 w-3.5" />
             添加明细
           </Button>
         )}

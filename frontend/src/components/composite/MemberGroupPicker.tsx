@@ -248,7 +248,7 @@ export function MemberGroupPicker({
                     onClick={() => toggleGroup(gid)}
                     className="rounded-sm p-0.5 hover:bg-muted cursor-pointer"
                   >
-                    <X className="h-3 w-3" />
+                    <X data-oa-icon-motion="close" className="h-3 w-3" />
                   </button>
                 </Badge>
               );
@@ -270,7 +270,7 @@ export function MemberGroupPicker({
                     onClick={() => toggleUser(uid)}
                     className="rounded-sm p-0.5 hover:bg-muted cursor-pointer"
                   >
-                    <X className="h-3 w-3" />
+                    <X data-oa-icon-motion="close" className="h-3 w-3" />
                   </button>
                 </Badge>
               );

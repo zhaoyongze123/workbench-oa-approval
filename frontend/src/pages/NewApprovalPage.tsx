@@ -425,21 +425,21 @@ export function NewApprovalPage() {
                       }}
                     >
                       <AnimatePresence initial={false}>
-                      <m.span
-                        data-oa-icon-motion="favorite"
-                        key={isFavorite ? 'fav' : 'unfav'}
-                        initial={{ scale: 0.85 }}
-                        animate={{ scale: 1 }}
-                        transition={MOTION_SPRING.snappy}
-                        className="inline-flex"
-                      >
-                        <Heart
-                          className={cn(
-                            'h-4 w-4 transition-[color,fill] duration-[var(--motion-fast)]',
-                            isFavorite && 'fill-current text-primary',
-                          )}
-                        />
-                      </m.span>
+                        <m.span
+                          data-oa-icon-motion="favorite"
+                          key={isFavorite ? 'fav' : 'unfav'}
+                          initial={{ scale: 0.85 }}
+                          animate={{ scale: 1 }}
+                          transition={MOTION_SPRING.snappy}
+                          className="inline-flex"
+                        >
+                          <Heart
+                            className={cn(
+                              'h-4 w-4 transition-[color,fill] duration-[var(--motion-fast)]',
+                              isFavorite && 'fill-current text-primary',
+                            )}
+                          />
+                        </m.span>
                       </AnimatePresence>
                     </Button>
                   </m.div>
@@ -461,7 +461,7 @@ export function NewApprovalPage() {
                   className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
                 >
                   <span className="flex items-center gap-1.5">
-                    <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
+                    <RotateCcw className="h-3.5 w-3.5" />
                     已载入原审批单内容，可修改后重新发起
                   </span>
                 </div>

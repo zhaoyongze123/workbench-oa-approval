@@ -428,7 +428,7 @@ export function WorkbenchPage() {
                   setDebouncedSearch('');
                   setPage(1);
                 }}
-                className="absolute right-2 top-2 rounded-sm p-0.5 text-muted-foreground transition-[color,transform] duration-150 ease-[var(--ease-out-expo)] hover:text-foreground active:scale-90 cursor-pointer"
+                className="absolute right-2 top-2 rounded-sm p-0.5 text-muted-foreground transition-[color,transform,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] hover:text-foreground active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
               >
                 <X data-oa-icon-motion="close" className="h-3.5 w-3.5" />
               </button>
@@ -522,10 +522,10 @@ export function WorkbenchPage() {
             size="sm"
             variant="outline"
             onClick={() => void listQuery.refetch()}
-              disabled={listQuery.isFetching}
-              aria-busy={listQuery.isFetching}
+            disabled={listQuery.isFetching}
+            aria-busy={listQuery.isFetching}
           >
-            <RefreshCw data-oa-icon-motion="refresh" className={cn("h-3.5 w-3.5", listQuery.isFetching && "motion-safe:animate-spin")} />
+            <RefreshCw data-oa-icon-motion="refresh" className={cn('h-3.5 w-3.5', listQuery.isFetching && 'motion-safe:animate-spin')} />
             重新加载
           </Button>
         </div>

@@ -66,7 +66,7 @@ export function FilePreviewWorkspace({
             className="absolute right-3 top-3 size-9"
             aria-label="关闭"
           >
-            <X className="size-4" />
+            <X data-oa-icon-motion="close" className="size-4" />
           </Button>
         </DialogClose>
       </header>

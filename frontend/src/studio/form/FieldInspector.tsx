@@ -486,7 +486,7 @@ export function FieldInspector({
                     setNewOption('');
                   }}
                 >
-                  <Plus className="h-3.5 w-3.5" />
+                  <Plus data-oa-icon-motion="add" className="h-3.5 w-3.5" />
                 </Button>
               </div>
             </div>
@@ -698,7 +698,7 @@ export function FieldInspector({
                   onUpdate({ subtableColumns: [...cols, newCol] });
                 }}
               >
-                <Plus className="h-3 w-3" />
+                <Plus data-oa-icon-motion="add" className="h-3 w-3" />
                 添加列
               </Button>
             </div>
@@ -738,7 +738,7 @@ export function FieldInspector({
                             onUpdate({ subtableColumns: next });
                           }}
                         >
-                          <ArrowUp className="h-3 w-3" />
+                          <ArrowUp data-oa-icon-motion="up" className="h-3 w-3" />
                         </Button>
                         <Button
                           type="button"
@@ -753,7 +753,7 @@ export function FieldInspector({
                             onUpdate({ subtableColumns: next });
                           }}
                         >
-                          <ArrowDown className="h-3 w-3" />
+                          <ArrowDown data-oa-icon-motion="down" className="h-3 w-3" />
                         </Button>
                         <Button
                           type="button"
@@ -928,7 +928,7 @@ export function FieldInspector({
                 className="h-6 gap-1 px-1.5 text-[11px]"
                 onClick={() => onOpenRulesForField(null, selected.key)}
               >
-                <Plus className="h-3 w-3" />
+                <Plus data-oa-icon-motion="add" className="h-3 w-3" />
                 配置联动
               </Button>
             </div>

@@ -317,11 +317,12 @@ export function AppShell() {
               size="icon"
               className="h-8 w-8 text-muted-foreground"
               aria-label="切换侧边栏"
+              aria-expanded={!collapsed}
               onClick={() => setCollapsed((v) => !v)}
             >
               <PanelLeft
                 className={cn(
-                  'h-4 w-4 transition-transform duration-200 ease-[var(--ease-out-expo)]',
+                  'h-4 w-4 transition-[transform,scale] duration-[var(--motion-normal)] ease-[var(--ease-out-expo)]',
                   collapsed && '-scale-x-100',
                 )}
               />

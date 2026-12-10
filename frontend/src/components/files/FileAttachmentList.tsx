@@ -111,7 +111,7 @@ export function FileAttachmentList({
                         rel="noreferrer"
                         aria-label={`下载 ${file.name}`}
                       >
-                        <Download className="h-3.5 w-3.5" />
+                        <Download data-oa-icon-motion="down" className="h-3.5 w-3.5" />
                         <span>下载</span>
                       </a>
                     </Button>

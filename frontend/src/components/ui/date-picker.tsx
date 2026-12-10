@@ -65,7 +65,7 @@ export function DatePicker({
                 onChange(undefined);
               }}
             >
-              <X className="h-3.5 w-3.5" />
+              <X data-oa-icon-motion="close" className="h-3.5 w-3.5" />
             </span>
           )}
         </Button>
