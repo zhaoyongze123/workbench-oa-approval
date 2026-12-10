@@ -14,7 +14,10 @@ export function useOverlayFocus(onOpen?: AutoFocusHandler, onClose?: AutoFocusHa
     onCloseAutoFocus(event: Event) {
       onClose?.(event);
       if (event.defaultPrevented) return;
-      const target = origin.current;
+      let target = origin.current;
+      if (target?.matches('[role="tab"][aria-selected="false"]')) {
+        target = target.closest('[role="tablist"]')?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? target;
+      }
       origin.current = null;
       if (!target?.isConnected || target.getClientRects().length === 0 || target.matches(':disabled, [aria-disabled="true"]')) return;
       const activeOverlay = document.activeElement?.closest('[role="dialog"][data-state="open"]');

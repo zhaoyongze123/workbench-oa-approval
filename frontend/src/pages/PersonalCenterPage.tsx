@@ -1,4 +1,4 @@
-import { useDirtyNavigation } from '@/lib/view-state';
+import { useDirtyNavigation, useExternalNavigation } from '@/lib/view-state';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LogOut } from 'lucide-react';
@@ -30,6 +30,7 @@ const NOTIFICATION_LABELS = [
 
 export function PersonalCenterPage() {
   const queryClient = useQueryClient();
+  const requestExternal = useExternalNavigation();
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [draftState, setDraftState] = useState<PersonalPreferences | null>(null);
   const [commentsDraft, setCommentsDraft] = useState<string | null>(null);
@@ -330,7 +331,7 @@ export function PersonalCenterPage() {
             description="退出后将离开当前平台会话。"
             confirmLabel="确认退出"
             variant="destructive"
-            onConfirm={submitLogout}
+            onConfirm={() => { setLogoutConfirmOpen(false); requestExternal(submitLogout); }}
           />
         </>
       ) : null}

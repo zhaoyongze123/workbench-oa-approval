@@ -1,3 +1,4 @@
+import { useDirtyNavigation } from '@/lib/view-state';
 import { useSessionViewState } from '@/lib/view-state';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -92,6 +93,7 @@ export function PermissionsAdminPage() {
     [usersQuery.data, groupsQuery.data, templatesQuery.data],
   );
 
+  useDirtyNavigation(Boolean(editingTpl));
   const policyMutation = useMutation({
     mutationFn: ({
       templateId,

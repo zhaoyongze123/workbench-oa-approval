@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type Dispatch, type SetStateAction } from 'react';
 
 /** Owned by the identity-keyed AppShell; no URL, localStorage or cross-account persistence. */
 interface ViewStateStore {
@@ -15,7 +15,11 @@ export function createViewStateStore(): ViewStateStore {
 }
 
 export const ViewStateContext = createContext<ViewStateStore | null>(null);
-export const DirtyNavigationContext = createContext<Dispatch<SetStateAction<boolean>> | null>(null);
+export interface NavigationRisk { dirty: boolean; busy: boolean }
+export const DirtyNavigationContext = createContext<{
+  updateRisk: (id: symbol, risk: NavigationRisk | null) => void;
+  requestExternal: (action: () => void) => void;
+} | null>(null);
 
 export function useSessionViewState<T>(key: string, initialValue: T): [T, Dispatch<SetStateAction<T>>] {
   const store = useContext(ViewStateContext);
@@ -26,11 +30,17 @@ export function useSessionViewState<T>(key: string, initialValue: T): [T, Dispat
   return [value, setValue];
 }
 
-/** Guard shell-owned navigation only; browser history traversal is not intercepted. */
-export function useDirtyNavigation(dirty: boolean) {
-  const setDirty = useContext(DirtyNavigationContext);
-  useEffect(() => {
-    setDirty?.(dirty);
-    return () => setDirty?.(false);
-  }, [dirty, setDirty]);
+/** Register each editor independently; closing one editor cannot clear another. */
+export function useDirtyNavigation(dirty: boolean, busy = false) {
+  const updateRisk = useContext(DirtyNavigationContext)?.updateRisk;
+  const [id] = useState(() => Symbol('editor'));
+  useLayoutEffect(() => {
+    updateRisk?.(id, { dirty, busy });
+    return () => updateRisk?.(id, null);
+  }, [id, updateRisk, dirty, busy]);
+}
+
+export function useExternalNavigation() {
+  const context = useContext(DirtyNavigationContext);
+  return context?.requestExternal ?? ((action: () => void) => action());
 }

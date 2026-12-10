@@ -1,3 +1,4 @@
+import { useDirtyNavigation } from '@/lib/view-state';
 import { useDraftWriter } from '@/lib/draft-writer';
 import { useEffect, useMemo, useState } from 'react';
 import Form from '@rjsf/shadcn';
@@ -97,6 +98,7 @@ export function NewApprovalPage() {
   );
   const [dismissedDraftKeys, setDismissedDraftKeys] = useState<Record<string, boolean>>({});
   const [hasUserEdited, setHasUserEdited] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [debouncedPreviewInput, setDebouncedPreviewInput] = useState<{
     templateId: string;
     formData: Record<string, unknown>;
@@ -319,10 +321,15 @@ export function NewApprovalPage() {
       setIdempotencyKey(crypto.randomUUID());
       await queryClient.invalidateQueries({ queryKey: ['instances'] });
       toast.success('审批申请已提交');
-      void navigate('/');
+      setSubmitted(true);
     },
     onError: (err) => setSubmitError(err.message),
   });
+
+  useDirtyNavigation(!submitted && (hasFormContent(formData) || Object.values(selectedApprovers).some(ids => ids.length > 0)), !submitted && createMutation.isPending);
+  useEffect(() => {
+    if (submitted && !createMutation.isPending) void navigate('/');
+  }, [submitted, createMutation.isPending, navigate]);
 
   return (
     <div className="space-y-6">

@@ -1,7 +1,7 @@
-import { ViewStateContext, DirtyNavigationContext, createViewStateStore } from '@/lib/view-state';
+import { ViewStateContext, DirtyNavigationContext, createViewStateStore, type NavigationRisk } from '@/lib/view-state';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useIsMutating, useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
   Bell,
@@ -17,7 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
-import { NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate, useNavigationType, useBlocker } from 'react-router-dom';
 import {
   CountTick,
   PageTransition,
@@ -54,8 +54,43 @@ export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const [viewState] = useState(createViewStateStore);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
-  const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
+  const risks = useRef(new Map<symbol, NavigationRisk>());
+  const bypassUnload = useRef(false);
+  const [risk, setRisk] = useState<NavigationRisk>({ dirty: false, busy: false });
+  const [pendingExternal, setPendingExternal] = useState<(() => void) | null>(null);
+  const updateRisk = useCallback((id: symbol, next: NavigationRisk | null) => {
+    if (next) risks.current.set(id, next);
+    else risks.current.delete(id);
+    const values = [...risks.current.values()];
+    const aggregate = { dirty: values.some(v => v.dirty), busy: values.some(v => v.busy) };
+    setRisk(prev => prev.dirty === aggregate.dirty && prev.busy === aggregate.busy ? prev : aggregate);
+  }, []);
+  const mutationCount = useIsMutating();
+  const busy = risk.busy || mutationCount > 0;
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    (risk.dirty || busy) &&
+    (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search));
+  useEffect(() => {
+    if (!risk.dirty && !busy) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (bypassUnload.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [risk.dirty, busy]);
+
+  const performExternal = (action: () => void) => {
+    bypassUnload.current = true;
+    try { action(); } finally {
+      // If navigation is cancelled by the browser, re-arm the guard.
+      window.setTimeout(() => { bypassUnload.current = false; }, 1000);
+    }
+  };
+  const requestExternal = (action: () => void) => {
+    setPendingExternal(() => action);
+  };
   const navigationType = useNavigationType();
   const contentRef = useRef<HTMLElement>(null);
   const scrollPositions = useRef(new Map<string, number>());
@@ -188,21 +223,7 @@ export function AppShell() {
       : []),
   ];
 
-  const requestNavigation = (to: string) => {
-    if (to === location.pathname) return;
-    if (hasUnsavedChanges) {
-      setPendingNavigation(to);
-      return;
-    }
-    void navigate(to);
-  };
-
-  const interceptNavigation = (event: MouseEvent<HTMLAnchorElement>, to: string) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if (!hasUnsavedChanges || to === location.pathname) return;
-    event.preventDefault();
-    setPendingNavigation(to);
-  };
+  const requestNavigation = (to: string) => { if (to !== location.pathname) void navigate(to); };
 
   const renderNavItem = (item: {
     to: string;
@@ -215,7 +236,6 @@ export function AppShell() {
       key={item.to}
       to={item.to}
       end={item.end}
-      onClick={(event) => interceptNavigation(event, item.to)}
       aria-label={item.label}
       title={collapsed ? item.label : undefined}
       className={({ isActive }) =>
@@ -259,8 +279,9 @@ export function AppShell() {
   );
 
   const handleSwitchDevUser = (userId: string) => {
-    setDevUserId(userId);
-    window.location.assign('/');
+    if (userId === getDevUserId()) return;
+    if (!risk.dirty && !busy) { performExternal(() => { setDevUserId(userId); window.location.assign('/'); }); return; }
+    requestExternal(() => { setDevUserId(userId); window.location.assign('/'); });
   };
 
   const toggleTheme = () => {
@@ -274,7 +295,7 @@ export function AppShell() {
   return (
     <AbilityProvider value={ability}>
     <ViewStateContext.Provider value={viewState}>
-    <DirtyNavigationContext.Provider value={setHasUnsavedChanges}>
+    <DirtyNavigationContext.Provider value={{ updateRisk, requestExternal }}>
       <div className="flex h-dvh overflow-hidden bg-background text-foreground">
       <aside
         className={cn(
@@ -324,7 +345,6 @@ export function AppShell() {
         <div className="shrink-0 border-t border-sidebar-border p-3 space-y-2.5">
           <NavLink
             to="/me"
-            onClick={(event) => interceptNavigation(event, "/me")}
             aria-label="个人中心"
             title={collapsed ? '个人中心' : undefined}
             className={cn(
@@ -473,15 +493,25 @@ export function AppShell() {
       </div>
     </div>
       <ConfirmDialog
-        open={pendingNavigation !== null}
-        onOpenChange={(open) => { if (!open) setPendingNavigation(null); }}
-        title="离开当前页面？"
-        description="当前修改尚未保存，离开后将丢失这些修改。"
-        confirmLabel="放弃修改并离开"
-        variant="destructive"
+        open={blocker.state === 'blocked' || pendingExternal !== null}
+        onOpenChange={(open) => {
+          if (open) return;
+          if (blocker.state === 'blocked') blocker.reset();
+          setPendingExternal(null);
+        }}
+        title={busy ? '操作尚未完成' : '离开当前页面？'}
+        description={busy ? '请求仍在处理中，请返回当前页面，确认结果后再离开。' : '当前修改尚未保存，离开后可能丢失这些修改。'}
+        confirmLabel={busy ? '返回当前页面' : '放弃修改并离开'}
+        variant={busy ? 'default' : 'destructive'}
         onConfirm={() => {
-          if (pendingNavigation) void navigate(pendingNavigation);
-          setPendingNavigation(null);
+          if (busy) {
+            if (blocker.state === 'blocked') blocker.reset();
+            setPendingExternal(null);
+            return;
+          }
+          if (blocker.state === 'blocked') blocker.proceed();
+          else if (pendingExternal) performExternal(pendingExternal);
+          setPendingExternal(null);
         }}
       />
     </DirtyNavigationContext.Provider>

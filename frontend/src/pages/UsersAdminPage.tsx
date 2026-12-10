@@ -1,3 +1,4 @@
+import { useDirtyNavigation } from '@/lib/view-state';
 import { useSessionViewState } from '@/lib/view-state';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -133,6 +134,7 @@ export function UsersAdminPage() {
     ]);
   };
 
+  useDirtyNavigation(groupDialogOpen || Boolean(orgOverride && orgOverride.userId === detailUserId) || Boolean(disableTarget));
   const roleMutation = useMutation({
     mutationFn: ({ id, role }: { id: string; role: 'admin' | 'member' }) =>
       api.updateUserRole(id, role),

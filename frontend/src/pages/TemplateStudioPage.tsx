@@ -154,7 +154,6 @@ function TemplateStudioEditor({
       flowConfig: template.flowConfig,
     }),
   );
-  const [confirmLeave, setConfirmLeave] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [snapshotVersion, setSnapshotVersion] =
     useState<TemplateVersionSummary | null>(null);
@@ -182,16 +181,6 @@ function TemplateStudioEditor({
     scope: 'form' | 'flow';
     message: string;
   }> | null>(null);
-
-  useEffect(() => {
-    if (!isDirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [isDirty]);
 
   const fieldCount = Object.keys(
     (formSchema?.properties ?? {}) as Record<string, unknown>,
@@ -362,13 +351,7 @@ function TemplateStudioEditor({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [saveMutation, publishMutation.isPending]);
-  const handleBack = () => {
-    if (isDirty) {
-      setConfirmLeave(true);
-      return;
-    }
-    void navigate('/templates');
-  };
+  const handleBack = () => { void navigate('/templates'); };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
@@ -672,20 +655,6 @@ function TemplateStudioEditor({
           } finally {
             setIsReloadingLatest(false);
           }
-        }}
-      />
-
-      <ConfirmDialog
-        open={confirmLeave}
-        onOpenChange={setConfirmLeave}
-        title="放弃未保存的修改？"
-        description="当前模板存在未保存的表单或流程修改，离开后将丢失这些更改。"
-        confirmLabel="确认离开"
-        cancelLabel="继续编辑"
-        variant="destructive"
-        onConfirm={() => {
-          setConfirmLeave(false);
-          void navigate('/templates');
         }}
       />
 
