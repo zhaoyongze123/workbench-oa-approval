@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createDatabase } from '../src/db/database.js';
 import { runAgentEvaluation } from '../scripts/agent-evaluation-runner.mjs';
+import { createIsolatedEvaluationAdapter } from '../scripts/agent-evaluation-isolation.mjs';
 
 const dataset = JSON.parse(fs.readFileSync(new URL('./fixtures/agent-evaluation/tasks.v1.json', import.meta.url), 'utf8'));
 const environment = {
@@ -73,6 +74,31 @@ describe('agent evaluation runner', () => {
       expect(JSON.parse(fs.readFileSync(path.join(outputDir, 'OA-ACE-001-1', 'trace.json'), 'utf8')).isolatedDatabaseRemoved).toBe(true);
     } finally { fs.rmSync(parent, { recursive: true, force: true }); }
   });
+  it.skipIf(process.platform === 'win32')('kills a non-cooperative worker and clears its private runtime paths', async () => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'ace-process-test-'));
+    try {
+      const moduleFile = path.join(parent, 'adapter.mjs');
+      const pidFile = path.join(parent, 'worker.pid');
+      const databaseModule = new URL('../dist/db/database.js', import.meta.url).href;
+      fs.writeFileSync(moduleFile, [
+        "import fs from 'node:fs';",
+        "import { createDatabase } from " + JSON.stringify(databaseModule) + ";",
+        "export default {scenarioProvider: {prepare({dbPath}) {",
+        " const db = createDatabase(dbPath);",
+        " fs.writeFileSync(" + JSON.stringify(pidFile) + ", String(process.pid));",
+        " if (process.env.OA_DB_PATH !== dbPath || process.env.OA_UPLOAD_DIR === '/tmp/oa-approval-uploads') throw Error('not isolated');",
+        " return {isolated:true,target:'fixture',identity:'fixture',expected:{actorId:'x'},close:()=>db.sqlite.close()};",
+        "}},adapter:{mode:'protocol-fixture',execute(){while(true) {}}}};",
+      ].join('\n'));
+      const outputDir = path.join(parent, 'evidence');
+      const isolated = createIsolatedEvaluationAdapter(moduleFile, 'protocol-fixture');
+      const report = await runAgentEvaluation({ ...isolated, dataset, environment, repetitions: 1, outputDir, phaseTimeoutMs: 1500 });
+      expect(report).toMatchObject({ counts: { failed: 1, blocked: 14 }, candidateForIndependentReview: false });
+      const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+      expect(() => process.kill(pid, 0)).toThrow();
+      expect(JSON.parse(fs.readFileSync(path.join(outputDir, 'OA-ACE-001-1', 'trace.json'), 'utf8')).isolatedDatabaseRemoved).toBe(true);
+    } finally { fs.rmSync(parent, { recursive: true, force: true }); }
+  }, 15000);
   it('rejects live mode without explicit isolated adapter', async () => {
     await expect(runAgentEvaluation({ dataset, environment: { ...environment, mode: 'live-workbench' },
       repetitions: 1, outputDir: path.join(os.tmpdir(), 'oa-rejected'), scenarioProvider: undefined,

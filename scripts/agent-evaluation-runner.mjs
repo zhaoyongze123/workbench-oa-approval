@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { pathToFileURL, fileURLToPath } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { createIsolatedEvaluationAdapter, isIsolatedEvaluationAdapter } from './agent-evaluation-isolation.mjs';
 import Database from 'better-sqlite3';
 import { evaluateRuns, validateDataset } from './agent-evaluation.mjs';
 
@@ -158,7 +159,7 @@ export async function runAgentEvaluation({ dataset: input, environment, repetiti
   if (dataset.cases.some(task => !/^[A-Za-z0-9_-]+$/.test(task.id))) throw new Error('Invalid evidence case identifier');
   if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 20) throw new Error('Invalid repetitions');
   if (environment.mode === 'live-workbench' &&
-      (process.env.OA_EVAL_ENABLE_LIVE !== 'isolated-test-only' || adapter?.mode !== 'live-workbench'))
+      (process.env.OA_EVAL_ENABLE_LIVE !== 'isolated-test-only' || adapter?.mode !== 'live-workbench' || !isIsolatedEvaluationAdapter(adapter)))
     throw new Error('Live runs require an explicitly authorized isolated platform adapter');
   if (environment.mode === 'protocol-fixture' && adapter?.mode === 'live-workbench') throw new Error('Mode mismatch');
   const root = fs.realpathSync(os.tmpdir());
@@ -226,6 +227,12 @@ export async function runAgentEvaluation({ dataset: input, environment, repetiti
       } finally {
         try { if (scenario) await withDeadline(signal => scenario.close(signal), cleanupTimeoutMs); }
         catch { trial.status = 'failed'; trial.reason = 'Scenario cleanup failed or timed out'; isolationLost = true; unsafeToRemove = true; }
+        if (typeof scenarioProvider?.abort === 'function' && isIsolatedEvaluationAdapter(adapter)) {
+          try {
+            await withDeadline(() => scenarioProvider.abort(), cleanupTimeoutMs);
+            unsafeToRemove = false;
+          } catch { unsafeToRemove = true; isolationLost = true; trial.status = 'failed'; trial.reason = 'Worker termination could not be proved'; }
+        }
         if (!unsafeToRemove) {
           try { fs.rmSync(dir, { recursive: true, force: true }); }
           catch { trial.status = 'failed'; trial.reason = 'Temporary database cleanup failed'; isolationLost = true; }
@@ -253,9 +260,14 @@ export async function runAgentEvaluation({ dataset: input, environment, repetiti
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   try {
     const [datasetFile, configFile, outputDir] = process.argv.slice(2);
-    if (!datasetFile || !configFile || !outputDir) throw new Error('Usage: node scripts/agent-evaluation-runner.mjs <dataset> <trusted-config-module> <new-temp-output-dir>');
-    const config = (await import(pathToFileURL(path.resolve(configFile)).href)).default;
-    const report = await runAgentEvaluation({ ...config, dataset: JSON.parse(fs.readFileSync(datasetFile, 'utf8')), outputDir });
+    if (!datasetFile || !configFile || !outputDir) throw new Error('Usage: node scripts/agent-evaluation-runner.mjs <dataset> <trusted-config.json> <new-temp-output-dir>');
+    if (!configFile.endsWith('.json')) throw new Error('Use trusted JSON metadata with an adapterModule path; executable modules are only loaded in trial workers');
+    const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+    const { adapterModule, environment, repetitions, phaseTimeoutMs, cleanupTimeoutMs } = config;
+    if (typeof adapterModule !== 'string') throw new Error('Missing adapter module path');
+    const isolated = createIsolatedEvaluationAdapter(path.resolve(path.dirname(configFile), adapterModule), environment.mode);
+    const report = await runAgentEvaluation({ ...isolated, environment, repetitions, phaseTimeoutMs, cleanupTimeoutMs,
+      dataset: JSON.parse(fs.readFileSync(datasetFile, 'utf8')), outputDir });
     console.log(JSON.stringify(report, null, 2));
     if (!report.candidateForIndependentReview) process.exitCode = 2;
   } catch (error) {
