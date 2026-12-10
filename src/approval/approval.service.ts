@@ -1231,7 +1231,12 @@ export class ApprovalService {
   }
 
   async readInstanceSection(actorId: string, input: { instanceId: string; section: 'summary' | 'form' | 'tasks' | 'comments' | 'audit' | 'attachments' | 'upcoming'; limit: number; offset: number }) {
-    const instance = this.dbCtx.db.select().from(approvalInstances)
+    const instance = this.dbCtx.db.select({
+      id: approvalInstances.id, requesterId: approvalInstances.requesterId,
+      templateId: approvalInstances.templateId, templateVersionId: approvalInstances.templateVersionId,
+      status: approvalInstances.status, currentStageId: approvalInstances.currentStageId,
+      lockVersion: approvalInstances.lockVersion, createdAt: approvalInstances.createdAt, updatedAt: approvalInstances.updatedAt,
+    }).from(approvalInstances)
       .where(and(eq(approvalInstances.id, input.instanceId), this.instanceQueryWhere(actorId, {}))).get();
     if (!instance) throw new NotFoundException('审批实例不存在或不可见');
     const { id, requesterId, templateId, templateVersionId, status, currentStageId, lockVersion, createdAt, updatedAt } = instance;
@@ -1270,7 +1275,10 @@ export class ApprovalService {
       return page(rows, total);
     }
     const version = this.templates.getVersionById(templateVersionId);
-    const raw = JSON.parse(instance.formDataJson) as Record<string, unknown>;
+    const dataRow = this.dbCtx.db.select({ formDataJson: approvalInstances.formDataJson }).from(approvalInstances)
+      .where(eq(approvalInstances.id, id)).get();
+    if (!dataRow) throw new NotFoundException('审批实例不存在');
+    const raw = JSON.parse(dataRow.formDataJson) as Record<string, unknown>;
     const hidden = new Set<string>();
     if (actorId !== requesterId && version.flowSchemaVersion === 2) {
       const rules = JSON.parse(version.flowRulesJson) as Record<string, CompiledStageRuleV2>;
@@ -1281,7 +1289,9 @@ export class ApprovalService {
     if (section === 'upcoming') {
       // Engine snapshots may contain original hidden inputs. Do not simulate for a restricted viewer.
       if (actorId !== requesterId && hidden.size > 0) return { ...page([], 0), prediction: { status: 'unavailable', reason: 'restricted_historical_fields', assumption: 'all_approved' } };
-      const result = await this.getInstanceWithUpcoming(actorId, id);
+      const pendingStages = this.dbCtx.db.selectDistinct({ stageId: approvalTasks.stageId }).from(approvalTasks)
+        .where(and(eq(approvalTasks.instanceId, id), eq(approvalTasks.status, 'pending'))).all().map(row => row.stageId);
+      const result = await this.predictUpcoming({ ...summary, formData: raw }, pendingStages);
       return { ...page(result.upcomingStages.slice(offset, offset + limit), result.upcomingStages.length),
         prediction: { ...result.upcomingStatus, assumption: 'all_approved' } };
     }
@@ -1297,10 +1307,14 @@ export class ApprovalService {
 
   async getInstanceWithUpcoming(actorUserId: string, instanceId: string) {
     const detail = this.getInstance(actorUserId, instanceId);
+    return { ...detail, ...(await this.predictUpcoming(detail.instance, detail.tasks.filter(t => t.status === 'pending').map(t => t.stageId))) };
+  }
+
+  private async predictUpcoming(instance: { id: string; status: string; requesterId: string; formData: Record<string, unknown> }, currentWaiting: string[]) {
+    const instanceId = instance.id;
     const upcomingStages: PreviewFlowStageDto[] = [];
-    if (detail.instance.status !== 'pending') {
+    if (instance.status !== 'pending') {
       return {
-        ...detail,
         upcomingStages,
         upcomingStatus: { status: 'complete' as const, truncated: false },
       };
@@ -1316,7 +1330,6 @@ export class ApprovalService {
       .get();
     if (!row?.bpmnStateJson) {
       return {
-        ...detail,
         upcomingStages,
         upcomingStatus: { status: 'unavailable' as const, truncated: false },
       };
@@ -1325,7 +1338,6 @@ export class ApprovalService {
     const version = this.templates.getVersionById(row.templateVersionId);
     if ((version.flowSchemaVersion ?? 1) !== 2) {
       return {
-        ...detail,
         upcomingStages,
         upcomingStatus: { status: 'unavailable' as const, truncated: false },
       };
@@ -1337,9 +1349,6 @@ export class ApprovalService {
       const flowRules = rawRules as Record<string, CompiledStageRuleV2>;
       const ccRules = (rawRules.__ccRules ?? {}) as Record<string, CompiledCcRuleV2>;
 
-      const currentWaiting = detail.tasks
-        .filter((t) => t.status === 'pending')
-        .map((t) => t.stageId);
       const visitedStages = new Set<string>(currentWaiting);
       const visitedCc = new Set<string>();
       const toSignal = Array.from(visitedStages);
@@ -1357,7 +1366,7 @@ export class ApprovalService {
         const step = await this.bpmn.signalStageV2(stateJson, stageId, {
           approved: true,
           outcome: 'approved',
-          form: detail.instance.formData,
+          form: instance.formData,
         });
         for (const ccId of step.ccTriggeredIds) {
           if (visitedCc.has(ccId)) continue;
@@ -1366,8 +1375,8 @@ export class ApprovalService {
           if (!ccRule) continue;
           const recipients = this.approverResolver.resolveCcRecipients(
             ccRule,
-            detail.instance.requesterId,
-            detail.instance.formData,
+            instance.requesterId,
+            instance.formData,
           );
           upcomingStages.push({
             id: ccId,
@@ -1391,8 +1400,8 @@ export class ApprovalService {
           try {
             const resolved = this.approverResolver.resolveStageApprovers({
               rule,
-              requesterId: detail.instance.requesterId,
-              formData: detail.instance.formData,
+              requesterId: instance.requesterId,
+              formData: instance.formData,
               priorApprovedUserIds: new Set(),
             });
             assigneeIds = resolved.assigneeIds;
@@ -1416,7 +1425,6 @@ export class ApprovalService {
     }
 
     return {
-      ...detail,
       upcomingStages,
       upcomingStatus: {
         status: simulationStatus,
