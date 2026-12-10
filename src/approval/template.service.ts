@@ -59,6 +59,20 @@ export interface SaveDraftTemplateInput {
   flowDefinition: FlowDefinition | FlowDefinitionV2;
 }
 
+interface PublishedDesignSnapshot {
+  snapshotVersion: 1;
+  code: string;
+  name: string;
+  description: string;
+  category: string;
+  formSchema: Record<string, unknown>;
+  uiSchema: Record<string, unknown>;
+  flowDefinition: FlowDefinition | FlowDefinitionV2;
+  launchPolicy: TemplateLaunchPolicy;
+}
+
+export type RestoreMode = 'full' | 'form-only';
+
 function collectV2UserAndRoleRefs(nodes: FlowNodeV2[]) {
   const userIds: string[] = [];
   const roles: string[] = [];
@@ -400,6 +414,21 @@ export class TemplateService {
           flowSchemaVersion: isV2 ? 2 : 1,
           flowRulesJson: JSON.stringify(flowRulesPayload),
           bpmnXml,
+          designSnapshotJson: JSON.stringify({
+            snapshotVersion: 1,
+            code: latest.code,
+            name: rawDraftFlow.draftName ?? latest.name,
+            description: rawDraftFlow.draftDescription ?? latest.description,
+            category: rawDraftFlow.draftCategory ?? latest.category,
+            formSchema,
+            uiSchema: JSON.parse(latest.draftUiSchemaJson || '{}') as Record<
+              string,
+              unknown
+            >,
+            flowDefinition: parsedV2 ?? parsedV1!,
+            // 发布版本记录当时的生效范围；恢复草稿不会修改当前生效策略。
+            launchPolicy: parseLaunchPolicy(latest.launchPolicyJson),
+          } satisfies PublishedDesignSnapshot),
           publishedAt: now,
         })
         .run();
@@ -611,6 +640,7 @@ export class TemplateService {
           uiSchema: JSON.parse(v.uiSchemaJson || '{}') as Record<string, unknown>,
           flowSchemaVersion: v.flowSchemaVersion ?? 1,
           flowRules: rules,
+          canRestoreFullDesign: Boolean(v.designSnapshotJson),
         };
       });
   }
@@ -647,6 +677,7 @@ export class TemplateService {
     templateId: string,
     versionId: string,
     expectedLockVersion: number,
+    mode: RestoreMode = 'full',
   ) {
     this.policy.assertCanManageTemplate(actorRole);
     if (!Number.isInteger(expectedLockVersion) || expectedLockVersion < 0) {
@@ -671,11 +702,73 @@ export class TemplateService {
     if (!version) {
       throw new NotFoundException('目标历史版本不存在');
     }
+    let restoredFlowConfig: string | undefined;
+    let restoredMetadata:
+      | Pick<PublishedDesignSnapshot, 'code' | 'name' | 'description' | 'category'>
+      | undefined;
+    if (mode === 'full') {
+      if (!version.designSnapshotJson) {
+        throw new BadRequestException(
+          '该历史版本没有完整流程设计快照。请选择“仅恢复表单”，流程与模板信息将保持当前值。',
+        );
+      }
+      const snapshot = JSON.parse(
+        version.designSnapshotJson,
+      ) as PublishedDesignSnapshot;
+      if (snapshot.snapshotVersion !== 1) {
+        throw new BadRequestException('该版本设计快照格式暂不支持恢复');
+      }
+      this.validateFormSchema(snapshot.formSchema);
+      const flowDefinition = isFlowDefinitionV2(snapshot.flowDefinition)
+        ? FlowDefinitionV2Schema.parse(snapshot.flowDefinition)
+        : FlowDefinitionSchema.parse(snapshot.flowDefinition);
+      restoredMetadata = {
+        code: snapshot.code,
+        name: snapshot.name,
+        description: snapshot.description,
+        category: snapshot.category,
+      };
+      restoredFlowConfig = JSON.stringify({
+        ...flowDefinition,
+        draftName: snapshot.name,
+        draftDescription: snapshot.description,
+        draftCategory: snapshot.category,
+      });
+    } else if (mode !== 'form-only') {
+      throw new BadRequestException('不支持的版本恢复范围');
+    }
+
+    const draftFormSchema =
+      mode === 'full'
+        ? JSON.stringify(
+            (
+              JSON.parse(version.designSnapshotJson!) as PublishedDesignSnapshot
+            ).formSchema,
+          )
+        : version.formSchemaJson;
+    const draftUiSchema =
+      mode === 'full'
+        ? JSON.stringify(
+            (
+              JSON.parse(version.designSnapshotJson!) as PublishedDesignSnapshot
+            ).uiSchema,
+          )
+        : version.uiSchemaJson;
     const result = this.dbCtx.db
       .update(approvalTemplates)
       .set({
-        draftFormSchemaJson: version.formSchemaJson,
-        draftUiSchemaJson: version.uiSchemaJson,
+        ...(tpl.status === 'draft' && restoredMetadata
+          ? {
+              name: restoredMetadata.name,
+              description: restoredMetadata.description,
+              category: restoredMetadata.category,
+            }
+          : {}),
+        draftFormSchemaJson: draftFormSchema,
+        draftUiSchemaJson: draftUiSchema,
+        ...(restoredFlowConfig
+          ? { draftFlowConfigJson: restoredFlowConfig }
+          : {}),
         lockVersion: tpl.lockVersion + 1,
         updatedAt: new Date().toISOString(),
       })
@@ -691,6 +784,10 @@ export class TemplateService {
         '模板已被其他人更新（版本冲突），请刷新后重试',
       );
     }
-    return this.getTemplateById(templateId);
+    return {
+      ...this.getTemplateById(templateId),
+      restoredMode: mode,
+      effectiveLaunchPolicyPreserved: true,
+    };
   }
 }

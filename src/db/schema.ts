@@ -6,23 +6,48 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 
-export const users = sqliteTable('users', {
-  id: text('id').primaryKey(),
-  workbenchUserId: text('workbench_user_id').notNull().unique(),
-  displayName: text('display_name').notNull(),
-  email: text('email').notNull().default(''),
-  department: text('department').notNull().default(''),
-  departmentId: text('department_id'),
-  role: text('role').notNull().default('member'),
-  roleSource: text('role_source').notNull().default('bootstrap'),
-  isActive: integer('is_active').notNull().default(1),
-  platformActive: integer('platform_active').notNull().default(1),
-  managerId: text('manager_id'),
-  syncVersion: integer('sync_version').notNull().default(0),
-  workbenchSyncVersion: text('workbench_sync_version').notNull().default('0'),
-  lastSyncedAt: text('last_synced_at'),
-  updatedAt: text('updated_at').notNull(),
-});
+export const users = sqliteTable(
+  'users',
+  {
+    id: text('id').primaryKey(),
+    workbenchUserId: text('workbench_user_id').notNull().unique(),
+    displayName: text('display_name').notNull(),
+    email: text('email').notNull().default(''),
+    department: text('department').notNull().default(''),
+    departmentId: text('department_id'),
+    role: text('role').notNull().default('member'),
+    roleSource: text('role_source').notNull().default('bootstrap'),
+    isActive: integer('is_active').notNull().default(1),
+    platformActive: integer('platform_active').notNull().default(1),
+    managerId: text('manager_id'),
+    syncVersion: integer('sync_version').notNull().default(0),
+    workbenchSyncVersion: text('workbench_sync_version').notNull().default('0'),
+    lastSyncedAt: text('last_synced_at'),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_users_active_display_id').on(
+      table.isActive,
+      table.platformActive,
+      table.displayName,
+      table.id,
+    ),
+    index('idx_users_department_active_display_id').on(
+      table.departmentId,
+      table.isActive,
+      table.platformActive,
+      table.displayName,
+      table.id,
+    ),
+    index('idx_users_manager_active_display_id').on(
+      table.managerId,
+      table.isActive,
+      table.platformActive,
+      table.displayName,
+      table.id,
+    ),
+  ],
+);
 
 export const departments = sqliteTable(
   'departments',
@@ -63,23 +88,34 @@ export const userGroupMembers = sqliteTable(
   ],
 );
 
-export const approvalTemplates = sqliteTable('approval_templates', {
-  id: text('id').primaryKey(),
-  code: text('code').notNull().unique(),
-  name: text('name').notNull(),
-  description: text('description').notNull().default(''),
-  category: text('category').notNull().default('通用'),
-  enabled: integer('enabled').notNull().default(1),
-  launchPolicyJson: text('launch_policy_json').notNull().default('{"mode":"all"}'),
-  status: text('status').notNull().default('draft'),
-  draftFormSchemaJson: text('draft_form_schema_json').notNull(),
-  draftUiSchemaJson: text('draft_ui_schema_json').notNull().default('{}'),
-  draftFlowConfigJson: text('draft_flow_config_json').notNull(),
-  latestVersionNo: integer('latest_version_no').notNull().default(0),
-  lockVersion: integer('lock_version').notNull().default(0),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-});
+export const approvalTemplates = sqliteTable(
+  'approval_templates',
+  {
+    id: text('id').primaryKey(),
+    code: text('code').notNull().unique(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    category: text('category').notNull().default('通用'),
+    enabled: integer('enabled').notNull().default(1),
+    launchPolicyJson: text('launch_policy_json').notNull().default('{"mode":"all"}'),
+    status: text('status').notNull().default('draft'),
+    draftFormSchemaJson: text('draft_form_schema_json').notNull(),
+    draftUiSchemaJson: text('draft_ui_schema_json').notNull().default('{}'),
+    draftFlowConfigJson: text('draft_flow_config_json').notNull(),
+    latestVersionNo: integer('latest_version_no').notNull().default(0),
+    lockVersion: integer('lock_version').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_templates_status_enabled_name_id').on(
+      table.status,
+      table.enabled,
+      table.name,
+      table.id,
+    ),
+  ],
+);
 
 export const approvalTemplateVersions = sqliteTable(
   'approval_template_versions',
@@ -94,6 +130,7 @@ export const approvalTemplateVersions = sqliteTable(
     flowSchemaVersion: integer('flow_schema_version').notNull().default(1),
     flowRulesJson: text('flow_rules_json').notNull(),
     bpmnXml: text('bpmn_xml').notNull(),
+    designSnapshotJson: text('design_snapshot_json'),
     publishedAt: text('published_at').notNull(),
   },
   (table) => [
@@ -118,6 +155,7 @@ export const approvalInstances = sqliteTable(
     idempotencyPayloadHash: text('idempotency_payload_hash'),
     status: text('status').notNull(), // pending | approved | rejected | withdrawn
     currentStageId: text('current_stage_id'),
+    currentActivationId: text('current_activation_id'),
     formDataJson: text('form_data_json').notNull(),
     bpmnStateJson: text('bpmn_state_json').notNull(),
     lockVersion: integer('lock_version').notNull().default(0),
@@ -149,6 +187,7 @@ export const approvalTasks = sqliteTable(
       .notNull()
       .references(() => users.id),
     taskType: text('task_type').notNull().default('approval'), // approval | handling
+    activationId: text('activation_id'),
     stepOrder: integer('step_order').notNull().default(0),
     dueAt: text('due_at'),
     remindedAt: text('reminded_at'),
@@ -163,6 +202,27 @@ export const approvalTasks = sqliteTable(
   (table) => [
     index('idx_tasks_assignee_status').on(table.assigneeId, table.status),
     index('idx_tasks_instance_stage').on(table.instanceId, table.stageId),
+  ],
+);
+
+export const approvalWorkflowCheckpoints = sqliteTable(
+  'approval_workflow_checkpoints',
+  {
+    id: text('id').primaryKey(),
+    instanceId: text('instance_id')
+      .notNull()
+      .references(() => approvalInstances.id),
+    parentActivationId: text('parent_activation_id'),
+    stateJson: text('state_json').notNull(),
+    waitingStageIdsJson: text('waiting_stage_ids_json').notNull(),
+    selectedApproversJson: text('selected_approvers_json').notNull().default('{}'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_workflow_checkpoints_instance_created').on(
+      table.instanceId,
+      table.createdAt,
+    ),
   ],
 );
 

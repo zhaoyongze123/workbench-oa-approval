@@ -289,7 +289,23 @@ export interface InstanceDetail {
   actionPermissions?: FlowActionPermissionsV2;
   returnPolicy?: 'reject_end' | 'return_to_previous' | 'return_to_stage';
   returnTargetStageId?: string;
+  returnCandidates?: Array<{
+    targetStageId: string;
+    targetStageName: string;
+    reopenedStages: Array<{
+      stageId: string;
+      name: string;
+      mode: 'all' | 'any' | 'sequential';
+      assigneeCount: number;
+      autoPassed: boolean;
+      unresolved: boolean;
+    }>;
+  }>;
   upcomingStages?: PreviewFlowStage[];
+  upcomingStatus?: {
+    status: 'complete' | 'truncated' | 'failed' | 'unavailable';
+    truncated: boolean;
+  };
 }
 
 export interface NotificationItem {
@@ -516,6 +532,7 @@ export interface TemplateVersionSummary {
   publishedAt: string;
   fieldCount: number;
   stageCount: number;
+  canRestoreFullDesign: boolean;
   formSchema: Record<string, unknown>;
   flowRules: Record<string, unknown>;
 }
@@ -680,12 +697,13 @@ export const api = {
     templateId: string,
     versionId: string,
     expectedLockVersion: number,
+    mode: 'full' | 'form-only' = 'full',
   ) =>
     request<AdminTemplate>(
       `/api/admin/templates/${templateId}/versions/${versionId}/restore`,
       {
         method: 'POST',
-        body: JSON.stringify({ expectedLockVersion }),
+        body: JSON.stringify({ expectedLockVersion, mode }),
       },
     ),
   saveTemplate: (payload: {

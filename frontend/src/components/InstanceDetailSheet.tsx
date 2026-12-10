@@ -29,7 +29,22 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { api, type DirectoryUser } from '@/lib/api';
 
 interface InstanceDetailSheetProps {
@@ -59,6 +74,7 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
   const [confirmAction, setConfirmAction] = useState<
     'reject' | 'return' | 'withdraw' | null
   >(null);
+  const [returnTargetStageId, setReturnTargetStageId] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
 
   const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me });
@@ -198,9 +214,10 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
         (t) => t.status === 'pending' && t.assigneeId === meQuery.data?.user.localUserId,
       );
       if (!pendingTask) throw new Error('未找到当前用户的待办任务');
+      if (!returnTargetStageId) throw new Error('请先选择退回目标节点');
       return api.returnTask(instanceId!, {
         taskId: pendingTask.id,
-        targetStageId: detail?.returnTargetStageId,
+        targetStageId: returnTargetStageId,
         comment: decisionComment.trim(),
       });
     },
@@ -320,9 +337,28 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
       setActionError('请先填写退回原因，再点击「退回」。');
       return;
     }
+    const candidates = detail?.returnCandidates ?? [];
+    if (candidates.length === 0) {
+      setActionError('该审批单没有可安全恢复的退回节点，请驳回后由发起人重新提交。');
+      return;
+    }
+    const preferredTarget = detail?.returnTargetStageId;
+    const nextTarget = candidates.some(
+      (candidate) => candidate.targetStageId === preferredTarget,
+    )
+      ? preferredTarget!
+      : candidates.length === 1
+        ? candidates[0]!.targetStageId
+        : '';
+    setReturnTargetStageId(nextTarget);
     setActionError(null);
     setConfirmAction('return');
   };
+
+  const returnCandidates = detail?.returnCandidates ?? [];
+  const selectedReturnCandidate = returnCandidates.find(
+    (candidate) => candidate.targetStageId === returnTargetStageId,
+  );
 
   const busy =
     decideMutation.isPending ||
@@ -480,6 +516,13 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
                           退回
                         </Button>
                       )}
+                      {detail.returnPolicy &&
+                        detail.returnPolicy !== 'reject_end' &&
+                        returnCandidates.length === 0 && (
+                          <p className="max-w-64 text-xs text-muted-foreground">
+                            当前审批单缺少可安全恢复的退回节点。
+                          </p>
+                        )}
                       {detail.actionPermissions?.reject !== false && (
                         <Button
                           data-testid="reject-btn"
@@ -652,15 +695,88 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
         onConfirm={() => decideMutation.mutate('rejected')}
       />
 
-      <ConfirmDialog
+      <Dialog
         open={confirmAction === 'return'}
         onOpenChange={(open) => !open && setConfirmAction(null)}
-        title="确认退回审批"
-        description={`将退回至前置审批节点重新处理。退回原因：「${decisionComment.trim()}」`}
-        confirmLabel="确认退回"
-        loading={returnMutation.isPending}
-        onConfirm={() => returnMutation.mutate()}
-      />
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>确认退回审批</DialogTitle>
+            <DialogDescription>
+              退回后会从已保存的流程等待状态恢复；同一并行等待批次中的其他节点也会重新打开。
+            </DialogDescription>
+          </DialogHeader>
+          {detail?.returnPolicy === 'return_to_previous' &&
+            returnCandidates.length > 1 && (
+              <div className="mt-4 space-y-2">
+                <label className="text-sm font-medium">退回到</label>
+                <Select
+                  value={returnTargetStageId}
+                  onValueChange={setReturnTargetStageId}
+                >
+                  <SelectTrigger aria-label="选择退回目标节点">
+                    <SelectValue placeholder="选择一个已处理节点" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {returnCandidates.map((candidate) => (
+                      <SelectItem
+                        key={candidate.targetStageId}
+                        value={candidate.targetStageId}
+                      >
+                        {candidate.targetStageName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          <div className="mt-4 space-y-2 rounded-md border p-3 text-sm">
+            <p>
+              目标：{selectedReturnCandidate?.targetStageName ?? '请选择退回目标'}
+            </p>
+            {selectedReturnCandidate && (
+              <>
+                <p className="font-medium">将重新打开</p>
+                <ul className="list-inside list-disc text-muted-foreground">
+                  {selectedReturnCandidate.reopenedStages.map((stage) => (
+                    <li key={stage.stageId}>
+                      {stage.name}（
+                      {stage.autoPassed
+                        ? '按流程规则自动通过'
+                        : stage.unresolved
+                          ? '审批人待确认'
+                          : `${stage.assigneeCount} 位待办人`}
+                      ）
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <p className="text-muted-foreground">
+              退回原因：「{decisionComment.trim()}」
+            </p>
+          </div>
+          <DialogFooter className="mt-5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={returnMutation.isPending}
+              onClick={() => setConfirmAction(null)}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!selectedReturnCandidate || returnMutation.isPending}
+              onClick={() => returnMutation.mutate()}
+            >
+              {returnMutation.isPending ? '处理中…' : '确认退回'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={confirmAction === 'withdraw'}

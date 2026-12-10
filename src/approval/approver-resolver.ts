@@ -232,16 +232,22 @@ export class ApproverResolver {
 
   private filterExistingUsers(ids: string[]): string[] {
     if (ids.length === 0) return [];
-    const out: string[] = [];
-    for (const id of ids) {
-      const found = this.dbCtx.db
+    const orderedIds = [...new Set(ids)];
+    const activeIds = new Set(
+      this.dbCtx.db
         .select({ id: users.id })
         .from(users)
-        .where(and(eq(users.id, id), eq(users.isActive, 1), eq(users.platformActive, 1)))
-        .get();
-      if (found) out.push(found.id);
-    }
-    return out;
+        .where(
+          and(
+            inArray(users.id, orderedIds),
+            eq(users.isActive, 1),
+            eq(users.platformActive, 1),
+          ),
+        )
+        .all()
+        .map((user) => user.id),
+    );
+    return orderedIds.filter((id) => activeIds.has(id));
   }
 
   private applyEmptyPolicy(
@@ -255,13 +261,22 @@ export class ApproverResolver {
       const found = this.filterExistingUsers([fallbackUserId]);
       if (found.length > 0) return { assigneeIds: found };
     }
+    if (policy !== 'admin' && policy !== 'fallback_user') {
+      throw new Error('流程未匹配到有效审批人，且没有配置可用的兜底规则');
+    }
     const admins = this.dbCtx.db
       .select({ id: users.id })
       .from(users)
-      .where(eq(users.role, 'admin'))
+      .where(
+        and(
+          eq(users.role, 'admin'),
+          eq(users.isActive, 1),
+          eq(users.platformActive, 1),
+        ),
+      )
       .all()
       .map((u) => u.id);
     if (admins.length > 0) return { assigneeIds: [admins[0]] };
-    return { assigneeIds: [], autoPassedReason: 'empty_approver_auto_pass' };
+    throw new Error('流程没有匹配到审批人，且系统没有有效的管理员兜底人');
   }
 }

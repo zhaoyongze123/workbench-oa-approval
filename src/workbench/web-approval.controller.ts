@@ -45,6 +45,7 @@ const saveTemplateSchema = z.object({
 
 const restoreTemplateSchema = z.object({
   expectedLockVersion: z.number().int().nonnegative(),
+  mode: z.enum(['full', 'form-only']).optional(),
 });
 
 const publishTemplateSchema = z.object({
@@ -200,6 +201,7 @@ export class WebApprovalController {
       id,
       versionId,
       parsed.expectedLockVersion,
+      parsed.mode ?? 'full',
     );
   }
 
