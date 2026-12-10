@@ -1,9 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { z } from 'zod';
 
-const settingsCategorySchema = z.enum(['general', 'approval', 'notification', 'file', 'data', 'security']);
 export const writableSettingsCategorySchema = z.enum(['general', 'approval', 'notification', 'file']);
-export type SettingsCategory = z.infer<typeof settingsCategorySchema>;
+export type SettingsCategory = keyof typeof settingsSchemas;
 
 export const settingsSchemas = {
   general: z.object({ appName: z.string().trim().min(1).max(100) }).strict(),
