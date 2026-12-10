@@ -14,6 +14,11 @@ import {
   YAxis,
 } from 'recharts';
 import { EmptyState } from '@/components/composite/EmptyState';
+import {
+  AnimatedNumber,
+  PresenceSlide,
+  StaggerItem,
+} from '@/components/motion/MotionPrimitives';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -135,7 +140,7 @@ export function AnalyticsPage() {
             </SelectContent>
           </Select>
 
-          {rangePreset === 'custom' && (
+          <PresenceSlide show={rangePreset === 'custom'}>
             <div className="flex items-center gap-1.5">
               <div className="w-36">
                 <DatePicker
@@ -153,7 +158,7 @@ export function AnalyticsPage() {
                 />
               </div>
             </div>
-          )}
+          </PresenceSlide>
 
           <Select
             value={granularity}
@@ -198,55 +203,71 @@ export function AnalyticsPage() {
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-xs text-muted-foreground">总审批量</div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums">
-              {data?.overview.total ?? 0}
-            </div>
-            <div className="mt-1 text-[11px] text-muted-foreground">
-              待办 {data?.overview.pending ?? 0} · 完成率{' '}
-              {data?.overview.completionRate ?? 0}%
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-xs text-muted-foreground">审批通过率</div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums">
-              {data?.overview.approvalRate ?? 0}%
-            </div>
-            <div className="mt-1 text-[11px] text-muted-foreground">
-              通过 {data?.overview.approved ?? 0} / 驳回{' '}
-              {data?.overview.rejected ?? 0}
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-xs text-muted-foreground">处理效率（耗时）</div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums">
-              {data?.overview.avgDurationHours ?? 0} h
-            </div>
-            <div className="mt-1 text-[11px] text-muted-foreground">
-              中位 {data?.overview.medianDurationHours ?? 0} h · P95{' '}
-              {data?.overview.p95DurationHours ?? 0} h
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-xs text-muted-foreground">超时与渠道占比</div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums">
-              {data?.overview.overduePendingCount ?? 0}
-            </div>
-            <div className="mt-1 text-[11px] text-muted-foreground">
-              催办 {data?.overview.totalReminders ?? 0} 次 · Web{' '}
-              {data?.overview.webCount ?? 0} / Agent{' '}
-              {data?.overview.gatewayCount ?? 0}
-            </div>
-          </CardContent>
-        </Card>
+        <StaggerItem index={0}>
+          <Card className="h-full hover:border-foreground/15">
+            <CardContent className="p-4">
+              <div className="text-xs text-muted-foreground">总审批量</div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums">
+                <AnimatedNumber value={data?.overview.total ?? 0} />
+              </div>
+              <div className="mt-1 text-[11px] text-muted-foreground">
+                待办 {data?.overview.pending ?? 0} · 完成率{' '}
+                {data?.overview.completionRate ?? 0}%
+              </div>
+            </CardContent>
+          </Card>
+        </StaggerItem>
+        <StaggerItem index={1}>
+          <Card className="h-full hover:border-foreground/15">
+            <CardContent className="p-4">
+              <div className="text-xs text-muted-foreground">审批通过率</div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums">
+                <AnimatedNumber
+                  value={data?.overview.approvalRate ?? 0}
+                  decimals={1}
+                  suffix="%"
+                />
+              </div>
+              <div className="mt-1 text-[11px] text-muted-foreground">
+                通过 {data?.overview.approved ?? 0} / 驳回{' '}
+                {data?.overview.rejected ?? 0}
+              </div>
+            </CardContent>
+          </Card>
+        </StaggerItem>
+        <StaggerItem index={2}>
+          <Card className="h-full hover:border-foreground/15">
+            <CardContent className="p-4">
+              <div className="text-xs text-muted-foreground">处理效率（耗时）</div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums">
+                <AnimatedNumber
+                  value={data?.overview.avgDurationHours ?? 0}
+                  decimals={1}
+                  suffix=" h"
+                />
+              </div>
+              <div className="mt-1 text-[11px] text-muted-foreground">
+                中位 {data?.overview.medianDurationHours ?? 0} h · P95{' '}
+                {data?.overview.p95DurationHours ?? 0} h
+              </div>
+            </CardContent>
+          </Card>
+        </StaggerItem>
+        <StaggerItem index={3}>
+          <Card className="h-full hover:border-foreground/15">
+            <CardContent className="p-4">
+              <div className="text-xs text-muted-foreground">超时与渠道占比</div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums">
+                <AnimatedNumber value={data?.overview.overduePendingCount ?? 0} />
+              </div>
+              <div className="mt-1 text-[11px] text-muted-foreground">
+                催办 {data?.overview.totalReminders ?? 0} 次 · Web{' '}
+                {data?.overview.webCount ?? 0} / Agent{' '}
+                {data?.overview.gatewayCount ?? 0}
+              </div>
+            </CardContent>
+          </Card>
+        </StaggerItem>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">

@@ -1,7 +1,10 @@
 import { useState } from 'react';
+import { AnimatePresence, m } from 'motion/react';
 import type { ApprovalComment } from '@/lib/api';
+import { CountTick, PresenceSlide } from '@/components/motion/MotionPrimitives';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { MOTION_DURATION, MOTION_EASE } from '@/lib/motion';
 
 interface ApprovalConversationProps {
   comments: ApprovalComment[];
@@ -30,33 +33,47 @@ export function ApprovalConversation({
         className="flex items-center gap-2 text-sm font-semibold"
       >
         评论与沟通{' '}
-        <span className="font-normal tabular-nums text-muted-foreground">
-          {comments.length}
-        </span>
+        <CountTick
+          value={comments.length}
+          className="font-normal text-muted-foreground"
+        />
       </h3>
       {comments.length > 0 && (
         <ol className="space-y-5">
-          {comments.map((comment) => (
-            <li key={comment.id} className="flex min-w-0 gap-3">
-              <span
-                aria-hidden="true"
-                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium"
+          <AnimatePresence initial={false}>
+            {comments.map((comment) => (
+              <m.li
+                key={comment.id}
+                layout="position"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{
+                  duration: MOTION_DURATION.fast,
+                  ease: MOTION_EASE.outExpo,
+                }}
+                className="flex min-w-0 gap-3"
               >
-                {resolveUserName(comment.authorId).slice(0, 1)}
-              </span>
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs">
-                  <span className="font-medium">{resolveUserName(comment.authorId)}</span>
-                  <time dateTime={comment.createdAt} className="text-muted-foreground">
-                    {new Date(comment.createdAt).toLocaleString('zh-CN')}
-                  </time>
+                <span
+                  aria-hidden="true"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium"
+                >
+                  {resolveUserName(comment.authorId).slice(0, 1)}
+                </span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs">
+                    <span className="font-medium">{resolveUserName(comment.authorId)}</span>
+                    <time dateTime={comment.createdAt} className="text-muted-foreground">
+                      {new Date(comment.createdAt).toLocaleString('zh-CN')}
+                    </time>
+                  </div>
+                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+                    {comment.content}
+                  </p>
                 </div>
-                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-                  {comment.content}
-                </p>
-              </div>
-            </li>
-          ))}
+              </m.li>
+            ))}
+          </AnimatePresence>
         </ol>
       )}
       {canComment && (
@@ -71,7 +88,7 @@ export function ApprovalConversation({
             onFocus={() => setComposing(true)}
             onChange={(event) => onChange(event.target.value)}
           />
-          {(composing || value) && (
+          <PresenceSlide show={Boolean(composing || value)}>
             <div className="flex justify-end gap-2">
               <Button
                 variant="ghost"
@@ -93,7 +110,7 @@ export function ApprovalConversation({
                 {sending ? '发送中…' : '发送'}
               </Button>
             </div>
-          )}
+          </PresenceSlide>
         </div>
       )}
     </section>

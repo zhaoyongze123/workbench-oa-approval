@@ -955,13 +955,13 @@ export const api = {
       selectedApprovers?: Record<string, string[]>;
     },
   ) =>
-    request<{ stages: PreviewFlowStage[] }>(
-      `/api/templates/${templateId}/preview-flow`,
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      },
-    ),
+    request<{
+      stages: PreviewFlowStage[];
+      status?: 'complete' | 'truncated' | 'not_simulated';
+    }>(`/api/templates/${templateId}/preview-flow`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   getInstance: (id: string) => request<InstanceDetail>(`/api/approvals/${id}`),
   createInstance: (payload: {
     templateId: string;

@@ -2,6 +2,7 @@ import { useContext, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useClientContext, type FlowNodeEntity } from '@flowgram.ai/fixed-layout-editor';
 import { GitBranch, GitFork, Mail, Plus, UserCheck, Wrench } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { WorkflowStudioContext } from './workflow-context';
 
 export function InlineNodeAdder({ from }: { from: FlowNodeEntity }) {
@@ -83,6 +84,8 @@ export function InlineNodeAdder({ from }: { from: FlowNodeEntity }) {
     onChanged();
   };
 
+  const isOpen = Boolean(menuPos);
+
   return (
     <div className="relative flex items-center justify-center">
       <button
@@ -90,6 +93,7 @@ export function InlineNodeAdder({ from }: { from: FlowNodeEntity }) {
         type="button"
         data-testid={`adder-${from.id}`}
         aria-label="添加流程节点"
+        aria-expanded={isOpen}
         onClick={(e) => {
           e.stopPropagation();
           if (menuPos) {
@@ -103,21 +107,31 @@ export function InlineNodeAdder({ from }: { from: FlowNodeEntity }) {
               : { top: 200, left: 200 },
           );
         }}
-        className="flex h-6 w-6 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-xs transition-colors hover:border-primary hover:text-foreground"
+        className={cn(
+          'flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border bg-background text-muted-foreground shadow-xs transition-[color,border-color,background-color,transform] duration-150 ease-[var(--ease-out-expo)] hover:scale-105 hover:border-primary hover:text-foreground active:scale-90',
+          isOpen && 'border-primary bg-primary text-primary-foreground hover:text-primary-foreground',
+        )}
       >
-        <Plus className="h-3.5 w-3.5" />
+        <Plus
+          className={cn(
+            'h-3.5 w-3.5 transition-transform duration-200 ease-[var(--ease-out-expo)]',
+            isOpen && 'rotate-45',
+          )}
+        />
       </button>
 
       {menuPos &&
         createPortal(
           <div
+            data-state="open"
+            data-side="bottom"
             style={{ top: menuPos.top, left: menuPos.left }}
             onClick={(e) => e.stopPropagation()}
-            className="fixed z-50 flex w-36 flex-col gap-1 rounded-md border bg-card p-1.5 text-xs shadow-md"
+            className="oa-motion-popover fixed z-50 flex w-36 flex-col gap-0.5 rounded-md border bg-popover p-1.5 text-xs text-popover-foreground ring-1 ring-border/60 shadow-lg"
           >
             <button
               type="button"
-              className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left hover:bg-muted"
+              className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-colors duration-150 hover:bg-accent active:scale-[0.98]"
               onClick={() => insert('approval')}
             >
               <UserCheck className="h-3.5 w-3.5 text-primary" />
@@ -125,7 +139,7 @@ export function InlineNodeAdder({ from }: { from: FlowNodeEntity }) {
             </button>
             <button
               type="button"
-              className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left hover:bg-muted"
+              className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-colors duration-150 hover:bg-accent active:scale-[0.98]"
               onClick={() => insert('handling')}
             >
               <Wrench className="h-3.5 w-3.5 text-primary" />
@@ -133,7 +147,7 @@ export function InlineNodeAdder({ from }: { from: FlowNodeEntity }) {
             </button>
             <button
               type="button"
-              className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left hover:bg-muted"
+              className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-colors duration-150 hover:bg-accent active:scale-[0.98]"
               onClick={() => insert('cc')}
             >
               <Mail className="h-3.5 w-3.5 text-primary" />
@@ -141,7 +155,7 @@ export function InlineNodeAdder({ from }: { from: FlowNodeEntity }) {
             </button>
             <button
               type="button"
-              className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left hover:bg-muted"
+              className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-colors duration-150 hover:bg-accent active:scale-[0.98]"
               onClick={() => insert('condition_split')}
             >
               <GitBranch className="h-3.5 w-3.5 text-primary" />
@@ -149,7 +163,7 @@ export function InlineNodeAdder({ from }: { from: FlowNodeEntity }) {
             </button>
             <button
               type="button"
-              className="flex items-center gap-1.5 rounded px-2 py-1.5 text-left hover:bg-muted"
+              className="flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-left transition-colors duration-150 hover:bg-accent active:scale-[0.98]"
               onClick={() => insert('parallel_split')}
             >
               <GitFork className="h-3.5 w-3.5 text-primary" />

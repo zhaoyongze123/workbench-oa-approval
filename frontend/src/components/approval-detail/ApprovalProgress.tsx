@@ -10,7 +10,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { m } from 'motion/react';
 import type { AuditLog, ApprovalTask, InstanceDetail, PreviewFlowStage } from '@/lib/api';
+import { MOTION_DURATION, MOTION_EASE, getStaggerDelay } from '@/lib/motion';
 
 interface ApprovalProgressProps {
   detail: InstanceDetail;
@@ -314,7 +316,7 @@ export function ApprovalProgress({
     <section id="approval-progress" tabIndex={-1} className="space-y-4 outline-none">
       <h3 className="text-sm font-semibold">审批进度</h3>
       <ol className="relative space-y-4 border-l border-border pl-5">
-        {events.map((event) => {
+        {events.map((event, eventIndex) => {
           const key =
             event.kind === 'task'
               ? `task-${event.task.id}`
@@ -329,12 +331,20 @@ export function ApprovalProgress({
                       : 'ended';
           const Icon = eventIcon(event);
           const upcoming = event.kind === 'upcoming' || event.kind === 'forecast_end';
+          const itemTransition = {
+            duration: MOTION_DURATION.fast,
+            delay: getStaggerDelay(eventIndex, 24, 140),
+            ease: MOTION_EASE.outExpo,
+          };
 
           if (upcoming) {
             if (event.kind === 'forecast_end') {
               return (
-                <li
+                <m.li
                   key={key}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={itemTransition}
                   className="relative break-words text-sm text-muted-foreground"
                 >
                   <span className="absolute -left-[1.55rem] top-0.5 flex h-5 w-5 items-center justify-center rounded-full border border-dashed border-muted-foreground/50 bg-background">
@@ -342,7 +352,7 @@ export function ApprovalProgress({
                   </span>
                   <p className="font-medium">审批结束 · 待流转</p>
                   <p>预测节点，尚未完成</p>
-                </li>
+                </m.li>
               );
             }
             const stage = event.stage;
@@ -352,8 +362,11 @@ export function ApprovalProgress({
                 ? '待定'
                 : '未匹配';
             return (
-              <li
+              <m.li
                 key={key}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={itemTransition}
                 data-testid={`upcoming-stage-${stage.id}`}
                 className="relative break-words text-sm text-muted-foreground"
               >
@@ -364,7 +377,7 @@ export function ApprovalProgress({
                 <p>
                   {stage.kind === 'cc' ? '预计抄送' : '预计处理人'}：{assignees}
                 </p>
-              </li>
+              </m.li>
             );
           }
 
@@ -376,7 +389,13 @@ export function ApprovalProgress({
             (event.kind === 'audit' && event.log.action === 'task_returned') ||
             (event.kind === 'ended' && event.status !== 'approved');
           return (
-            <li key={key} className="relative min-w-0 text-sm">
+            <m.li
+              key={key}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={itemTransition}
+              className="relative min-w-0 text-sm"
+            >
               <span
                 className={`absolute -left-[1.55rem] top-0.5 flex h-5 w-5 items-center justify-center rounded-full border bg-background ${destructive ? 'border-destructive text-destructive' : 'border-border text-muted-foreground'}`}
               >
@@ -389,7 +408,7 @@ export function ApprovalProgress({
               >
                 {formatTime(event.at)}
               </time>
-            </li>
+            </m.li>
           );
         })}
       </ol>

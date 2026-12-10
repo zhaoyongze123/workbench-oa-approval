@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, Check, CheckCheck, RefreshCw } from 'lucide-react';
+import { AnimatePresence, m } from 'motion/react';
 import { toast } from 'sonner';
 import { InstanceDetailSheet } from '@/components/InstanceDetailSheet';
+import { CountTick } from '@/components/motion/MotionPrimitives';
 import { DataTablePagination } from '@/components/composite/DataTablePagination';
 import { EmptyState } from '@/components/composite/EmptyState';
 import { Badge } from '@/components/ui/badge';
@@ -18,6 +20,12 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api } from '@/lib/api';
+import {
+  MOTION_DURATION,
+  MOTION_EASE,
+  MOTION_SPRING,
+  getStaggerDelay,
+} from '@/lib/motion';
 
 function getNotifCategoryLabel(type: string): string {
   if (type === 'cc') return '抄送';
@@ -98,7 +106,7 @@ export function NotificationsPage() {
                   variant="secondary"
                   className="h-4 min-w-4 px-1 text-[10px]"
                 >
-                  {unreadCount}
+                  <CountTick value={unreadCount} />
                 </Badge>
               )}
             </TabsTrigger>
@@ -158,50 +166,65 @@ export function NotificationsPage() {
             />
           </Card>
         ) : (
-          items.map((n) => (
-            <Card
-              key={n.id}
-              className="flex items-center justify-between gap-4 p-4 hover:bg-accent/30 transition-colors cursor-pointer"
-              onClick={() => {
-                if (n.isRead === 0) markReadMutation.mutate(n.id);
-                setSelectedInstanceId(n.instanceId);
-              }}
-            >
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  {n.isRead === 0 && (
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
-                  )}
-                  <Badge variant="outline" className="h-4 px-1.5 text-[10px] font-normal">
-                    {getNotifCategoryLabel(n.type)}
-                  </Badge>
-                  <span className="text-sm font-medium truncate">{n.title}</span>
-                  {n.isRead === 0 && <Badge variant="secondary">未读</Badge>}
-                </div>
-                <p className="text-xs text-muted-foreground">{n.content}</p>
-              </div>
-              <div className="flex shrink-0 items-center gap-3">
-                {n.isRead === 0 && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 px-2 text-xs"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      markReadMutation.mutate(n.id);
-                    }}
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                    标为已读
-                  </Button>
-                )}
-                <span className="text-xs text-muted-foreground">
-                  {new Date(n.createdAt).toLocaleString('zh-CN')}
-                </span>
-              </div>
-            </Card>
-          ))
+          <AnimatePresence mode="popLayout" initial={false}>
+            {items.map((n, idx) => (
+              <m.div
+                key={n.id}
+                layout="position"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.985, y: -4 }}
+                transition={{
+                  layout: MOTION_SPRING.gentle,
+                  duration: MOTION_DURATION.fast,
+                  delay: getStaggerDelay(idx, 24, 140),
+                  ease: MOTION_EASE.outExpo,
+                }}
+              >
+                <Card
+                  className="flex items-center justify-between gap-4 p-4 transition-[background-color,border-color,transform] duration-150 ease-[var(--ease-out-expo)] hover:border-foreground/15 hover:bg-accent/30 active:scale-[0.995] cursor-pointer"
+                  onClick={() => {
+                    if (n.isRead === 0) markReadMutation.mutate(n.id);
+                    setSelectedInstanceId(n.instanceId);
+                  }}
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      {n.isRead === 0 && (
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+                      )}
+                      <Badge variant="outline" className="h-4 px-1.5 text-[10px] font-normal">
+                        {getNotifCategoryLabel(n.type)}
+                      </Badge>
+                      <span className="text-sm font-medium truncate">{n.title}</span>
+                      {n.isRead === 0 && <Badge variant="secondary">未读</Badge>}
+                    </div>
+                    <p className="text-xs text-muted-foreground">{n.content}</p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    {n.isRead === 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          markReadMutation.mutate(n.id);
+                        }}
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        标为已读
+                      </Button>
+                    )}
+                    <span className="text-xs text-muted-foreground">
+                      {new Date(n.createdAt).toLocaleString('zh-CN')}
+                    </span>
+                  </div>
+                </Card>
+              </m.div>
+            ))}
+          </AnimatePresence>
         )}
       </div>
 

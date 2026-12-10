@@ -35,7 +35,7 @@ export function TableRow({
   return (
     <tr
       className={cn(
-        'border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted',
+        'border-b transition-colors duration-150 ease-[var(--ease-out-expo)] hover:bg-muted/50 active:bg-muted/70 data-[state=selected]:bg-muted',
         className,
       )}
       {...props}

@@ -135,6 +135,20 @@ function computeIdempotencyHash(
     .digest('hex');
 }
 
+/**
+ * 动态预览会在用户尚未填完表单时请求；FEEL 条件引用缺失字段属于"暂时无法模拟"，
+ * 不是服务端故障。其余引擎异常仍需抛出，避免掩盖真实流程问题。
+ */
+function isPreviewFormIncomplete(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof (error as { message?: unknown })?.message === 'string'
+        ? (error as { message: string }).message
+        : String(error);
+  return /Key '[^']+' not found in/.test(message);
+}
+
 @Injectable()
 export class ApprovalService {
   private readonly ajv: InstanceType<typeof AjvModule.default>;
@@ -1372,10 +1386,17 @@ export class ApprovalService {
 
     const flowRules = rawRules as Record<string, CompiledStageRuleV2>;
     const ccRules = (rawRules.__ccRules ?? {}) as Record<string, CompiledCcRuleV2>;
-    let step = await this.bpmn.startProcessV2(version.bpmnXml, {
-      form: evaluatedFormData,
-      requesterId: actorUserId,
-    });
+    let step: Awaited<ReturnType<BpmnWorkflowAdapter['startProcessV2']>>;
+    try {
+      step = await this.bpmn.startProcessV2(version.bpmnXml, {
+        form: evaluatedFormData,
+        requesterId: actorUserId,
+      });
+    } catch (error) {
+      if (isPreviewFormIncomplete(error))
+        return { stages: [], status: 'not_simulated', truncated: false };
+      throw error;
+    }
 
     const visitedStages = new Set<string>();
     const visitedCc = new Set<string>();
@@ -1455,11 +1476,17 @@ export class ApprovalService {
       }
       const stageId = toSignal.shift()!;
       signals += 1;
-      step = await this.bpmn.signalStageV2(step.stateJson, stageId, {
-        approved: true,
-        outcome: 'approved',
-        form: evaluatedFormData,
-      });
+      try {
+        step = await this.bpmn.signalStageV2(step.stateJson, stageId, {
+          approved: true,
+          outcome: 'approved',
+          form: evaluatedFormData,
+        });
+      } catch (error) {
+        if (isPreviewFormIncomplete(error))
+          return { stages: [], status: 'not_simulated', truncated: false };
+        throw error;
+      }
       recordCc(step.ccTriggeredIds);
       if (step.status === 'waiting') {
         recordWaiting(step.waitingStageIds);

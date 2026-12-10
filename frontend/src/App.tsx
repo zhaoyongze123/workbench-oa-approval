@@ -22,6 +22,7 @@ import {
 } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { AppShell } from '@/components/AppShell';
+import { MotionRoot } from '@/components/motion/MotionPrimitives';
 import { EmptyState } from '@/components/composite/EmptyState';
 import { AccessDeniedState } from '@/components/composite/AccessDeniedState';
 import { buildAbilityFromPacked } from '@/lib/ability';
@@ -119,7 +120,7 @@ function IdentityCacheBoundary({ children }: { children: ReactNode }) {
     getIdentitySnapshot,
   );
   const transitionGeneration = useRef(0);
-  const [verifiedLocationKey, setVerifiedLocationKey] = useState(location.key);
+  const lastLocationKeyRef = useRef(location.key);
   const meQuery = useQuery({
     queryKey: ['me'],
     queryFn: api.me,
@@ -149,11 +150,12 @@ function IdentityCacheBoundary({ children }: { children: ReactNode }) {
   }, [identity.userId, meQuery.data?.user.localUserId, queryClient]);
 
   useEffect(() => {
-    if (verifiedLocationKey === location.key) return;
-    void refreshMe().then((result) => {
-      if (result.isSuccess) setVerifiedLocationKey(location.key);
-    });
-  }, [location.key, refreshMe, verifiedLocationKey]);
+    if (lastLocationKeyRef.current === location.key) return;
+    lastLocationKeyRef.current = location.key;
+    // Silently revalidate active Workbench identity on route transitions without unmounting AppShell.
+    // If the user switched accounts in another tab, the identity effect above still clears cache and remounts.
+    void refreshMe();
+  }, [location.key, refreshMe]);
 
   if (meQuery.isError && !(meQuery.error instanceof ApiError && meQuery.error.status === 401)) {
     return (
@@ -170,7 +172,6 @@ function IdentityCacheBoundary({ children }: { children: ReactNode }) {
   const currentUserId = meQuery.data?.user.localUserId;
   if (
     identity.switching ||
-    verifiedLocationKey !== location.key ||
     (identity.userId !== null &&
       currentUserId !== undefined &&
       identity.userId !== currentUserId)
@@ -226,110 +227,112 @@ function AdminGuard({
 
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <SessionExpiredGate>
-          <IdentityCacheBoundary>
-        <Routes>
-          <Route element={<AppShell />}>
-            <Route index element={<WorkbenchPage />} />
-            <Route path="new" element={<NewApprovalPage />} />
-            <Route path="notifications" element={<NotificationsPage />} />
-            <Route path="me" element={<PersonalCenterPage />} />
-            <Route
-              path="templates"
-              element={
-                <AdminGuard action="manage" subject="Template">
-                  <TemplatesListPage />
-                </AdminGuard>
-              }
-            />
-            <Route
-              path="templates/:id/studio"
-              element={
-                <AdminGuard action="manage" subject="Template">
-                  <Suspense
-                    fallback={
-                      <div className="p-8 text-center text-sm text-muted-foreground">
-                        正在加载设计器...
-                      </div>
+    <MotionRoot>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <SessionExpiredGate>
+            <IdentityCacheBoundary>
+              <Routes>
+                <Route element={<AppShell />}>
+                  <Route index element={<WorkbenchPage />} />
+                  <Route path="new" element={<NewApprovalPage />} />
+                  <Route path="notifications" element={<NotificationsPage />} />
+                  <Route path="me" element={<PersonalCenterPage />} />
+                  <Route
+                    path="templates"
+                    element={
+                      <AdminGuard action="manage" subject="Template">
+                        <TemplatesListPage />
+                      </AdminGuard>
                     }
-                  >
-                    <TemplateStudioPage />
-                  </Suspense>
-                </AdminGuard>
-              }
-            />
-            <Route
-              path="admin/users"
-              element={
-                <AdminGuard action="manage" subject="User">
-                  <Suspense
-                    fallback={
-                      <div className="p-8 text-center text-sm text-muted-foreground">
-                        正在加载用户管理...
-                      </div>
+                  />
+                  <Route
+                    path="templates/:id/studio"
+                    element={
+                      <AdminGuard action="manage" subject="Template">
+                        <Suspense
+                          fallback={
+                            <div className="p-8 text-center text-sm text-muted-foreground">
+                              正在加载设计器...
+                            </div>
+                          }
+                        >
+                          <TemplateStudioPage />
+                        </Suspense>
+                      </AdminGuard>
                     }
-                  >
-                    <UsersAdminPage />
-                  </Suspense>
-                </AdminGuard>
-              }
-            />
-            <Route
-              path="admin/analytics"
-              element={
-                <AdminGuard action="read" subject="Analytics">
-                  <Suspense
-                    fallback={
-                      <div className="p-8 text-center text-sm text-muted-foreground">
-                        正在加载统计分析...
-                      </div>
+                  />
+                  <Route
+                    path="admin/users"
+                    element={
+                      <AdminGuard action="manage" subject="User">
+                        <Suspense
+                          fallback={
+                            <div className="p-8 text-center text-sm text-muted-foreground">
+                              正在加载用户管理...
+                            </div>
+                          }
+                        >
+                          <UsersAdminPage />
+                        </Suspense>
+                      </AdminGuard>
                     }
-                  >
-                    <AnalyticsPage />
-                  </Suspense>
-                </AdminGuard>
-              }
-            />
-            <Route
-              path="admin/permissions"
-              element={
-                <AdminGuard action="read" subject="AuditLog">
-                  <Suspense
-                    fallback={
-                      <div className="p-8 text-center text-sm text-muted-foreground">
-                        正在加载权限管理...
-                      </div>
+                  />
+                  <Route
+                    path="admin/analytics"
+                    element={
+                      <AdminGuard action="read" subject="Analytics">
+                        <Suspense
+                          fallback={
+                            <div className="p-8 text-center text-sm text-muted-foreground">
+                              正在加载统计分析...
+                            </div>
+                          }
+                        >
+                          <AnalyticsPage />
+                        </Suspense>
+                      </AdminGuard>
                     }
-                  >
-                    <PermissionsAdminPage />
-                  </Suspense>
-                </AdminGuard>
-              }
-            />
-            <Route
-              path="admin/settings"
-              element={
-                <AdminGuard action="manage" subject="Settings">
-                  <Suspense
-                    fallback={
-                      <div className="p-8 text-center text-sm text-muted-foreground">
-                        正在加载系统设置...
-                      </div>
+                  />
+                  <Route
+                    path="admin/permissions"
+                    element={
+                      <AdminGuard action="read" subject="AuditLog">
+                        <Suspense
+                          fallback={
+                            <div className="p-8 text-center text-sm text-muted-foreground">
+                              正在加载权限管理...
+                            </div>
+                          }
+                        >
+                          <PermissionsAdminPage />
+                        </Suspense>
+                      </AdminGuard>
                     }
-                  >
-                    <SettingsAdminPage />
-                  </Suspense>
-                </AdminGuard>
-              }
-            />
-          </Route>
-        </Routes>
-          </IdentityCacheBoundary>
-        </SessionExpiredGate>
-      </BrowserRouter>
-      <Toaster position="top-right" richColors closeButton />
-    </QueryClientProvider>
+                  />
+                  <Route
+                    path="admin/settings"
+                    element={
+                      <AdminGuard action="manage" subject="Settings">
+                        <Suspense
+                          fallback={
+                            <div className="p-8 text-center text-sm text-muted-foreground">
+                              正在加载系统设置...
+                            </div>
+                          }
+                        >
+                          <SettingsAdminPage />
+                        </Suspense>
+                      </AdminGuard>
+                    }
+                  />
+                </Route>
+              </Routes>
+            </IdentityCacheBoundary>
+          </SessionExpiredGate>
+        </BrowserRouter>
+        <Toaster position="top-right" richColors closeButton />
+      </QueryClientProvider>
+    </MotionRoot>
   );
 }

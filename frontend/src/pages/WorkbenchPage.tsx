@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   flexRender,
@@ -10,6 +10,7 @@ import { CheckCheck, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { InstanceDetailSheet } from '@/components/InstanceDetailSheet';
+import { CountTick, PresenceSlide } from '@/components/motion/MotionPrimitives';
 import { StatusBadge } from '@/components/StatusBadge';
 import { DataTablePagination } from '@/components/composite/DataTablePagination';
 import { EmptyState } from '@/components/composite/EmptyState';
@@ -36,7 +37,9 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, type DirectoryUser, type InstanceSummary } from '@/lib/api';
+import { shouldIgnoreShortcutTarget } from '@/lib/motion';
 import { buildStageTitleMap, formatStageTitle } from '@/lib/stage-formatter';
+import { cn } from '@/lib/utils';
 
 const EMPTY_SCOPE_MESSAGES: Record<string, string> = {
   todo: '暂无待你审批的任务',
@@ -59,6 +62,8 @@ export function WorkbenchPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedItems, setSelectedItems] = useState<Record<string, string>>({});
   const [batchConfirmOpen, setBatchConfirmOpen] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [nowMs] = useState(() => Date.now());
   const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me });
   const currentUserId = meQuery.data?.user.localUserId;
@@ -85,6 +90,22 @@ export function WorkbenchPage() {
     }, 300);
     return () => clearTimeout(timer);
   }, [searchInput]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (shouldIgnoreShortcutTarget(target?.tagName, Boolean(target?.isContentEditable))) {
+        return;
+      }
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const usersQuery = useQuery({ queryKey: ['users'], queryFn: api.listUsers });
   const templatesQuery = useQuery({
@@ -342,7 +363,7 @@ export function WorkbenchPage() {
                   variant="secondary"
                   className="h-4 min-w-4 px-1 text-[10px]"
                 >
-                  {summaryQuery.data?.todo}
+                  <CountTick value={summaryQuery.data?.todo ?? 0} />
                 </Badge>
               )}
             </TabsTrigger>
@@ -354,7 +375,7 @@ export function WorkbenchPage() {
                   variant="secondary"
                   className="h-4 min-w-4 px-1 text-[10px]"
                 >
-                  {summaryQuery.data?.initiated}
+                  <CountTick value={summaryQuery.data?.initiated ?? 0} />
                 </Badge>
               )}
             </TabsTrigger>
@@ -365,7 +386,7 @@ export function WorkbenchPage() {
                   variant="secondary"
                   className="h-4 min-w-4 px-1 text-[10px]"
                 >
-                  {summaryQuery.data?.cc}
+                  <CountTick value={summaryQuery.data?.cc ?? 0} />
                 </Badge>
               )}
             </TabsTrigger>
@@ -375,17 +396,30 @@ export function WorkbenchPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-56">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
+              ref={searchInputRef}
               placeholder="搜索标题或单号…"
               value={searchInput}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setSearchFocused(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  if (searchInput) {
+                    setSearchInput('');
+                    setDebouncedSearch('');
+                    setPage(1);
+                  }
+                  e.currentTarget.blur();
+                }
+              }}
               onChange={(e) => {
                 setSearchInput(e.target.value);
                 setPage(1);
               }}
               className="pl-8 pr-8"
             />
-            {searchInput && (
+            {searchInput ? (
               <button
                 type="button"
                 aria-label="清空搜索"
@@ -394,11 +428,18 @@ export function WorkbenchPage() {
                   setDebouncedSearch('');
                   setPage(1);
                 }}
-                className="absolute right-2 top-2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+                className="absolute right-2 top-2 rounded-sm p-0.5 text-muted-foreground transition-[color,transform] duration-150 ease-[var(--ease-out-expo)] hover:text-foreground active:scale-90 cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
-            )}
+            ) : !searchFocused ? (
+              <kbd
+                aria-hidden="true"
+                className="pointer-events-none absolute right-2 top-2 hidden h-5 min-w-5 items-center justify-center rounded border border-border bg-muted/70 px-1 font-mono text-[10px] font-medium text-muted-foreground sm:inline-flex"
+              >
+                /
+              </kbd>
+            ) : null}
           </div>
           <Select
             value={templateFilter || 'all'}
@@ -443,13 +484,13 @@ export function WorkbenchPage() {
         </div>
       </div>
 
-      {activeScope === 'todo' && selectedCount > 0 && (
+      <PresenceSlide show={activeScope === 'todo' && selectedCount > 0}>
         <div
           data-testid="batch-action-bar"
           className="flex items-center justify-between rounded-lg border bg-muted/40 px-4 py-2.5 text-sm"
         >
           <span className="text-muted-foreground">
-            已选择 <span className="font-medium text-foreground">{selectedCount}</span> 条待办
+            已选择 <CountTick value={selectedCount} className="font-medium text-foreground" /> 条待办
           </span>
           <div className="flex items-center gap-2">
             <Button
@@ -470,7 +511,7 @@ export function WorkbenchPage() {
             </Button>
           </div>
         </div>
-      )}
+      </PresenceSlide>
 
       {listQuery.isError ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-8 text-center">
@@ -502,7 +543,12 @@ export function WorkbenchPage() {
               </TableRow>
             ))}
           </TableHeader>
-          <TableBody>
+          <TableBody
+            className={cn(
+              'transition-opacity duration-150 ease-[var(--ease-out-expo)]',
+              listQuery.isFetching && !listQuery.isLoading ? 'opacity-65' : 'opacity-100',
+            )}
+          >
             {listQuery.isLoading ? (
               Array.from({ length: 3 }).map((_, idx) => (
                 <TableRow key={idx}>

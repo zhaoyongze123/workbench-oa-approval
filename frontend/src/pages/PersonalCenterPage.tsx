@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { ProfileSummary } from '@/components/composite/ProfileSummary';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -97,8 +98,8 @@ export function PersonalCenterPage() {
 
       {sessionQuery.isLoading || preferencesQuery.isLoading ? (
         <div className="space-y-3" aria-label="正在加载个人资料">
-          <div className="h-16 animate-pulse rounded-md bg-muted" />
-          <div className="h-48 animate-pulse rounded-md bg-muted" />
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-48 w-full" />
         </div>
       ) : sessionQuery.isError || preferencesQuery.isError ? (
         <div className="flex items-center justify-between rounded-md border p-4 text-sm">
@@ -357,7 +358,7 @@ function FavoriteTemplates({
     queryFn: api.listTemplates,
   });
   if (templatesQuery.isLoading)
-    return <div className="h-10 animate-pulse rounded-md bg-muted" />;
+    return <Skeleton className="h-10 w-full" />;
   if (templatesQuery.isError)
     return (
       <div className="flex items-center justify-between text-sm">
@@ -377,7 +378,7 @@ function FavoriteTemplates({
         return (
           <label
             key={template.id}
-            className="flex min-w-0 items-center gap-2 rounded-md border px-3 py-2 text-sm"
+            className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm transition-[background-color,border-color] duration-150 ease-[var(--ease-out-expo)] hover:border-foreground/15 hover:bg-muted/40"
           >
             <Checkbox
               checked={checked}

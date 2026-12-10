@@ -27,6 +27,7 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react';
+import { AnimatePresence, m } from 'motion/react';
 import { toast } from 'sonner';
 import {
   OA_RJSF_FIELDS,
@@ -40,6 +41,7 @@ import {
   FORM_GRID_CONTAINER_CLASS,
   getFieldGridSpanClass,
 } from '@/lib/form-grid-layout';
+import { MOTION_EASE } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import type { OaFormRule } from '../../../../src/shared/form-rules/index.js';
 import {
@@ -119,11 +121,11 @@ function SortableFieldCard({
       data-dragging={isDragging ? 'true' : 'false'}
       onClick={onSelect}
       className={cn(
-        'group relative rounded-lg border bg-card p-3.5 transition-[border-color,box-shadow,background-color]',
+        'group relative rounded-lg border bg-card p-3.5 transition-[border-color,box-shadow,background-color] duration-150 ease-[var(--ease-out-expo)]',
         getFieldGridSpanClass(item.colSpan),
         selected && !isDragging
-          ? 'border-primary ring-2 ring-primary/15'
-          : 'border-border hover:border-primary/40',
+          ? 'border-primary ring-2 ring-primary/15 shadow-xs'
+          : 'border-border hover:border-primary/40 hover:shadow-2xs',
         isDragging &&
           'border-dashed border-primary/50 bg-primary/5 shadow-none',
         isDropTarget && !isDragging && 'ring-2 ring-primary/40 border-primary',
@@ -150,10 +152,10 @@ function SortableFieldCard({
       {!isDragging && (
         <div
           className={cn(
-            'absolute -top-3 right-2 z-10 flex items-center gap-0.5 rounded-md border bg-background px-1 py-0.5 shadow-xs transition-opacity',
+            'absolute -top-3 right-2 z-10 flex items-center gap-0.5 rounded-md border bg-background px-1 py-0.5 shadow-xs transition-[opacity,transform] duration-150 ease-[var(--ease-out-expo)]',
             selected
-              ? 'opacity-100'
-              : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100',
+              ? 'translate-y-0 opacity-100'
+              : 'pointer-events-none translate-y-0.5 opacity-0 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-y-0 group-focus-within:opacity-100',
           )}
           onClick={(e) => e.stopPropagation()}
         >
@@ -453,95 +455,124 @@ export function FormCanvas({
               : 'max-w-2xl',
           )}
         >
-          {mode === 'design' ? (
-            <div
-              ref={setNodeRef}
-              data-testid="form-canvas-dropzone"
-              className={cn(
-                FORM_GRID_CONTAINER_CLASS,
-                'min-h-[420px] rounded-xl border bg-background p-3 shadow-xs transition-colors sm:p-5',
-                isOver && 'border-primary bg-primary/5',
-              )}
-            >
-              {controls.length === 0 ? (
-                <div className="flex h-72 flex-col items-center justify-center rounded-lg border border-dashed text-center">
-                  <p className="text-sm font-medium text-foreground">
-                    画布暂无表单控件
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    请从左侧控件库点击或拖拽控件到此处
-                  </p>
+          <AnimatePresence mode="wait" initial={false}>
+            {mode === 'design' ? (
+              <m.div
+                key="canvas-design"
+                initial={{ opacity: 0, y: 4 }}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                  transition: { duration: 0.14, ease: MOTION_EASE.outExpo },
+                }}
+                exit={{
+                  opacity: 0,
+                  y: -2,
+                  transition: { duration: 0.08, ease: MOTION_EASE.inOutCubic },
+                }}
+              >
+                <div
+                  ref={setNodeRef}
+                  data-testid="form-canvas-dropzone"
+                  className={cn(
+                    FORM_GRID_CONTAINER_CLASS,
+                    'min-h-[420px] rounded-xl border bg-background p-3 shadow-xs transition-colors sm:p-5',
+                    isOver && 'border-primary bg-primary/5',
+                  )}
+                >
+                  {controls.length === 0 ? (
+                    <div className="flex h-72 flex-col items-center justify-center rounded-lg border border-dashed text-center">
+                      <p className="text-sm font-medium text-foreground">
+                        画布暂无表单控件
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        请从左侧控件库点击或拖拽控件到此处
+                      </p>
+                    </div>
+                  ) : (
+                    <SortableContext
+                      items={controls.map((c) => c.key)}
+                      strategy={rectSortingStrategy}
+                    >
+                      <div className={FORM_GRID_CANVAS_CLASS}>
+                        {controls.map((item, idx) => (
+                          <SortableFieldCard
+                            key={item.key}
+                            item={item}
+                            index={idx}
+                            total={controls.length}
+                            selected={selectedKey === item.key}
+                            hasLinkedRule={linkedFieldKeys?.has(item.key) ?? false}
+                            isDropTarget={
+                              overId === item.key && activeDragId !== item.key
+                            }
+                            dropPosition={
+                              overId === item.key ? overPosition : null
+                            }
+                            onSelect={() => onSelectKey(item.key)}
+                            onMove={onMove}
+                            onToggleColSpan={onToggleColSpan}
+                            onDuplicate={onDuplicate}
+                            onDelete={onDelete}
+                          />
+                        ))}
+                      </div>
+                    </SortableContext>
+                  )}
                 </div>
-              ) : (
-                <SortableContext
-                  items={controls.map((c) => c.key)}
-                  strategy={rectSortingStrategy}
-                >
-                  <div className={FORM_GRID_CANVAS_CLASS}>
-                    {controls.map((item, idx) => (
-                      <SortableFieldCard
-                        key={item.key}
-                        item={item}
-                        index={idx}
-                        total={controls.length}
-                        selected={selectedKey === item.key}
-                        hasLinkedRule={linkedFieldKeys?.has(item.key) ?? false}
-                        isDropTarget={
-                          overId === item.key && activeDragId !== item.key
-                        }
-                        dropPosition={
-                          overId === item.key ? overPosition : null
-                        }
-                        onSelect={() => onSelectKey(item.key)}
-                        onMove={onMove}
-                        onToggleColSpan={onToggleColSpan}
-                        onDuplicate={onDuplicate}
-                        onDelete={onDelete}
-                      />
-                    ))}
-                  </div>
-                </SortableContext>
-              )}
-            </div>
-          ) : (
-            <div
-              data-testid="form-preview-container"
-              className="rounded-xl border bg-background p-6 shadow-xs"
-            >
-              {controls.length === 0 ? (
-                <p className="py-12 text-center text-sm text-muted-foreground">
-                  暂无控件可预览
-                </p>
-              ) : (
-                <Form
-                  schema={visibleSchema as RJSFSchema}
-                  uiSchema={visibleUiSchema}
-                  formData={previewData}
-                  validator={validator}
-                  widgets={OA_RJSF_WIDGETS}
-                  fields={OA_RJSF_FIELDS}
-                  templates={OA_RJSF_TEMPLATES}
-                  onChange={(e) => {
-                    const raw = (e.formData ?? {}) as Record<string, unknown>;
-                    const { nextData } = applyFormulasAndLinkage(
-                      formSchema,
-                      raw,
-                    );
-                    setPreviewData(nextData);
-                  }}
-                  onSubmit={() => {
-                    toast.success('表单校验通过，可正常提交');
-                  }}
-                >
-                  <div className="pt-2">
-                    <Button type="submit" size="sm">
-                      测试表单校验
-                    </Button>
-                  </div>
-                </Form>
-              )}
-            </div>
-          )}
+              </m.div>
+            ) : (
+              <m.div
+                key="canvas-preview"
+                initial={{ opacity: 0, y: 4 }}
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                  transition: { duration: 0.14, ease: MOTION_EASE.outExpo },
+                }}
+                exit={{
+                  opacity: 0,
+                  y: -2,
+                  transition: { duration: 0.08, ease: MOTION_EASE.inOutCubic },
+                }}
+                data-testid="form-preview-container"
+                className="rounded-xl border bg-background p-6 shadow-xs"
+              >
+                {controls.length === 0 ? (
+                  <p className="py-12 text-center text-sm text-muted-foreground">
+                    暂无控件可预览
+                  </p>
+                ) : (
+                  <Form
+                    schema={visibleSchema as RJSFSchema}
+                    uiSchema={visibleUiSchema}
+                    formData={previewData}
+                    validator={validator}
+                    widgets={OA_RJSF_WIDGETS}
+                    fields={OA_RJSF_FIELDS}
+                    templates={OA_RJSF_TEMPLATES}
+                    onChange={(e) => {
+                      const raw = (e.formData ?? {}) as Record<string, unknown>;
+                      const { nextData } = applyFormulasAndLinkage(
+                        formSchema,
+                        raw,
+                      );
+                      setPreviewData(nextData);
+                    }}
+                    onSubmit={() => {
+                      toast.success('表单校验通过，可正常提交');
+                    }}
+                  >
+                    <div className="pt-2">
+                      <Button type="submit" size="sm">
+                        测试表单校验
+                      </Button>
+                    </div>
+                  </Form>
+                )}
+              </m.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
     </main>

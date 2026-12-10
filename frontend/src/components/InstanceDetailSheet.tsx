@@ -11,6 +11,7 @@ import {
   CornerUpLeft,
   RotateCcw,
 } from 'lucide-react';
+import { AnimatePresence, m } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
@@ -45,7 +46,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { api, type DirectoryUser } from '@/lib/api';
+import { MOTION_DURATION, MOTION_EASE } from '@/lib/motion';
 
 interface InstanceDetailSheetProps {
   instanceId: string | null;
@@ -317,9 +320,12 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
   }, [activeTemplate, editableKeys, editedFields, detail?.instance.formData]);
 
   useEffect(() => {
-    if (editableRjsf.rjsfKeys.length === 0) return;
-    const timer = setTimeout(() => {
-      for (const k of editableRjsf.rjsfKeys) {
+    const keys = editableRjsf.rjsfKeys;
+    if (keys.length === 0) return;
+    // 详情内容经退场/入场过渡后才挂载，单次延迟可能早于 RJSF 节点出现；
+    // 用有上限的短轮询保证挂载后完成测试打点，避免动画时序导致偶发缺失。
+    const stamp = () => {
+      for (const k of keys) {
         const el = document.querySelector(
           `[data-testid="editable-rjsf-section"] #root_${k}`,
         );
@@ -327,8 +333,15 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
           el.setAttribute('data-testid', `editable-field-${k}`);
         }
       }
+    };
+    stamp();
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      stamp();
+      attempts += 1;
+      if (attempts >= 40) window.clearInterval(timer);
     }, 50);
-    return () => clearTimeout(timer);
+    return () => window.clearInterval(timer);
   }, [editableRjsf.rjsfKeys, instanceId]);
 
   const handleRejectClick = () => {
@@ -566,105 +579,147 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
           )
         }
       >
-        {detailQuery.isLoading && (
-          <div role="status" className="animate-pulse space-y-5 py-4">
-            <p className="text-sm text-muted-foreground">加载详情中…</p>
-            <div className="h-4 w-2/3 rounded bg-muted" />
-            <div className="h-24 rounded bg-muted" />
-          </div>
-        )}
-        {detailQuery.isError && (
-          <div role="alert" className="space-y-3 py-6 text-sm">
-            <p>审批详情加载失败，请重试。</p>
-            <Button variant="outline" onClick={() => void detailQuery.refetch()}>
-              重新加载
-            </Button>
-          </div>
-        )}
-        {detail && (
-          <>
-            <ApprovalFormReadout
-              formData={detail.instance.formData}
-              formSchema={activeTemplate?.formSchema ?? {}}
-              uiSchema={activeTemplate?.uiSchema}
-              fieldPermissions={detail.fieldPermissions}
-              editableKeys={editableKeys}
-              resolveUserName={userName}
-            />
-            {editableKeys.length > 0 && (
-              <section aria-label="本环节填写">
-                <div data-testid="editable-rjsf-section" className="space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-                    <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
-                      当前环节可编辑字段
-                    </Badge>
-                  </div>
-                  {editableRjsf.rjsfKeys.length > 0 && (
-                    <Form
-                      tagName="div"
-                      schema={editableRjsf.schema}
-                      uiSchema={editableRjsf.uiSchema}
-                      formData={editableRjsf.formData}
-                      validator={validator}
-                      widgets={OA_RJSF_WIDGETS}
-                      fields={OA_RJSF_FIELDS}
-                      templates={OA_RJSF_TEMPLATES}
-                      onChange={(evt) => {
-                        const data = (evt.formData ?? {}) as Record<string, unknown>;
-                        setEditedFields((prev) => ({ ...prev, ...data }));
-                      }}
-                    />
-                  )}
-                  {editableRjsf.fallbackKeys.map((k) => {
-                    const v = detail.instance.formData[k];
-                    const currentVal = k in editedFields ? editedFields[k] : v;
-                    return (
-                      <div key={k} className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                          {fieldLabelMap.get(k) ?? k}
+        <AnimatePresence mode="wait" initial={false}>
+          {detailQuery.isLoading ? (
+            <m.div
+              key="detail-loading"
+              role="status"
+              initial={{ opacity: 0 }}
+              animate={{
+                opacity: 1,
+                transition: { duration: MOTION_DURATION.fast, ease: MOTION_EASE.outExpo },
+              }}
+              exit={{
+                opacity: 0,
+                transition: { duration: 0.08, ease: MOTION_EASE.inOutCubic },
+              }}
+              className="space-y-5 py-4"
+            >
+              <p className="text-sm text-muted-foreground">加载详情中…</p>
+              <div className="space-y-2.5">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-4 w-1/2" />
+              </div>
+              <Skeleton className="h-24 w-full" />
+              <div className="space-y-2">
+                <Skeleton className="h-4 w-1/3" />
+                <Skeleton className="h-12 w-full" />
+              </div>
+            </m.div>
+          ) : detailQuery.isError ? (
+            <m.div
+              key="detail-error"
+              role="alert"
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, transition: { duration: 0.08 } }}
+              transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.outExpo }}
+              className="space-y-3 py-6 text-sm"
+            >
+              <p>审批详情加载失败，请重试。</p>
+              <Button variant="outline" onClick={() => void detailQuery.refetch()}>
+                重新加载
+              </Button>
+            </m.div>
+          ) : detail ? (
+            <m.div
+              key={`detail-content-${detail.instance.id}`}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{
+                opacity: 1,
+                y: 0,
+                transition: { duration: MOTION_DURATION.fast, ease: MOTION_EASE.outExpo },
+              }}
+              exit={{ opacity: 0, transition: { duration: 0.08 } }}
+              className="space-y-6"
+            >
+              <ApprovalFormReadout
+                formData={detail.instance.formData}
+                formSchema={activeTemplate?.formSchema ?? {}}
+                uiSchema={activeTemplate?.uiSchema}
+                fieldPermissions={detail.fieldPermissions}
+                editableKeys={editableKeys}
+                resolveUserName={userName}
+              />
+              {editableKeys.length > 0 && (
+                <section aria-label="本环节填写">
+                  <div data-testid="editable-rjsf-section" className="space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                      <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                        当前环节可编辑字段
+                      </Badge>
+                    </div>
+                    {editableRjsf.rjsfKeys.length > 0 && (
+                      <Form
+                        tagName="div"
+                        schema={editableRjsf.schema}
+                        uiSchema={editableRjsf.uiSchema}
+                        formData={editableRjsf.formData}
+                        validator={validator}
+                        widgets={OA_RJSF_WIDGETS}
+                        fields={OA_RJSF_FIELDS}
+                        templates={OA_RJSF_TEMPLATES}
+                        onChange={(evt) => {
+                          const data = (evt.formData ?? {}) as Record<string, unknown>;
+                          setEditedFields((prev) => ({ ...prev, ...data }));
+                        }}
+                      />
+                    )}
+                    {editableRjsf.fallbackKeys.map((k) => {
+                      const v = detail.instance.formData[k];
+                      const currentVal = k in editedFields ? editedFields[k] : v;
+                      return (
+                        <div key={k} className="space-y-1">
+                          <div className="text-xs text-muted-foreground">
+                            {fieldLabelMap.get(k) ?? k}
+                          </div>
+                          <Input
+                            data-testid={`editable-field-${k}`}
+                            className="h-8 text-xs"
+                            value={
+                              currentVal === null || currentVal === undefined
+                                ? ''
+                                : String(currentVal)
+                            }
+                            onChange={(e) =>
+                              setEditedFields((prev) => ({
+                                ...prev,
+                                [k]: e.target.value,
+                              }))
+                            }
+                          />
                         </div>
-                        <Input
-                          data-testid={`editable-field-${k}`}
-                          className="h-8 text-xs"
-                          value={
-                            currentVal === null || currentVal === undefined
-                              ? ''
-                              : String(currentVal)
-                          }
-                          onChange={(e) =>
-                            setEditedFields((prev) => ({
-                              ...prev,
-                              [k]: e.target.value,
-                            }))
-                          }
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-            <ApprovalProgress
-              detail={detail}
-              resolveUserName={userName}
-              stageTitleMap={stageTitleMap}
-            />
-            <ApprovalConversation
-              comments={detail.comments}
-              resolveUserName={userName}
-              canComment={detail.actionPermissions?.comment !== false}
-              value={commentText}
-              onChange={setCommentText}
-              onSend={() => commentMutation.mutate()}
-              sending={commentMutation.isPending}
-            />
-            {actionError && !myPendingTask && !canWithdraw && !canRelaunch && (
-              <p role="alert" className="text-sm text-destructive">
-                {actionError}
-              </p>
-            )}
-          </>
-        )}
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+              <ApprovalProgress
+                detail={detail}
+                resolveUserName={userName}
+                stageTitleMap={stageTitleMap}
+              />
+              <ApprovalConversation
+                comments={detail.comments}
+                resolveUserName={userName}
+                canComment={detail.actionPermissions?.comment !== false}
+                value={commentText}
+                onChange={setCommentText}
+                onSend={() => commentMutation.mutate()}
+                sending={commentMutation.isPending}
+              />
+              {actionError && !myPendingTask && !canWithdraw && !canRelaunch && (
+                <p
+                  key={actionError}
+                  role="alert"
+                  className="oa-motion-error-shake text-sm text-destructive"
+                >
+                  {actionError}
+                </p>
+              )}
+            </m.div>
+          ) : null}
+        </AnimatePresence>
       </BusinessDetailDrawer>
       <FormDialog
         open={showTransfer}
@@ -677,7 +732,11 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
         onSubmit={() => transferMutation.mutate()}
       >
         {actionError && (
-          <p role="alert" className="mb-3 text-sm text-destructive">
+          <p
+            key={actionError}
+            role="alert"
+            className="oa-motion-error-shake mb-3 text-sm text-destructive"
+          >
             {actionError}
           </p>
         )}
