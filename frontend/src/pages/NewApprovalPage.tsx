@@ -1,3 +1,4 @@
+import { useDraftWriter } from '@/lib/draft-writer';
 import { useEffect, useMemo, useState } from 'react';
 import Form from '@rjsf/shadcn';
 import type { RJSFSchema } from '@rjsf/utils';
@@ -79,6 +80,7 @@ export function NewApprovalPage() {
   const [searchParams] = useSearchParams();
   const relaunchFromId = searchParams.get('relaunchFrom');
   const queryClient = useQueryClient();
+  const draftWriter = useDraftWriter();
   const [selected, setSelected] = useState<PublishedTemplate | null>(null);
   const [pendingSwitch, setPendingSwitch] = useState<PublishedTemplate | null>(
     null,
@@ -270,15 +272,17 @@ export function NewApprovalPage() {
             : undefined,
       }),
     enabled: Boolean(debouncedPreviewInput),
-    placeholderData: (prev) => prev,
+    placeholderData: (prev, previousQuery) => previousQuery?.queryKey[1] === debouncedPreviewInput?.templateId ? prev : undefined,
   });
   // 表单未填完时后端无法模拟条件路径，回退到模板静态流程，避免预览区闪烁或空白。
   const previewStages =
-    previewFlowQuery.data?.status === 'not_simulated'
+    debouncedPreviewInput?.templateId !== activeTemplate?.id || previewFlowQuery.data?.status === 'not_simulated'
       ? undefined
       : previewFlowQuery.data?.stages;
 
   const applyTemplateSwitch = (tpl: PublishedTemplate) => {
+    draftWriter.flush();
+    setDismissedDraftKeys((prev) => ({ ...prev, [`oa_draft_${currentUserId}_${tpl.id}`]: false }));
     setSelected(tpl);
     setFormData({});
     setHasUserEdited(true);
@@ -289,7 +293,7 @@ export function NewApprovalPage() {
 
   const handleSelectTemplate = (tpl: PublishedTemplate) => {
     if (tpl.id === activeTemplate?.id || createMutation.isPending) return;
-    if (hasFormContent(effectiveFormData)) {
+    if (hasFormContent(effectiveFormData) || Object.values(selectedApprovers).some(ids => ids.length > 0)) {
       setPendingSwitch(tpl);
       return;
     }
@@ -308,13 +312,7 @@ export function NewApprovalPage() {
       });
     },
     onSuccess: async () => {
-      if (draftKey) {
-        try {
-          window.localStorage.removeItem(draftKey);
-        } catch {
-          // ignore
-        }
-      }
+      if (draftKey) draftWriter.discard(draftKey);
       setIdempotencyKey(crypto.randomUUID());
       await queryClient.invalidateQueries({ queryKey: ['instances'] });
       toast.success('审批申请已提交');
@@ -373,7 +371,9 @@ export function NewApprovalPage() {
                       type="button"
                       data-testid={`tpl-card-${tpl.code}`}
                       onClick={() => handleSelectTemplate(tpl)}
-                      className="w-full cursor-pointer p-3.5 pr-11 text-left transition-transform duration-150 ease-[var(--ease-out-expo)] active:scale-[0.99]"
+                      aria-pressed={isSelected}
+                      disabled={createMutation.isPending}
+                      className="w-full cursor-pointer p-3.5 pr-11 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed transition-[transform,scale] duration-150 ease-[var(--ease-out-expo)] active:scale-[0.99]"
                     >
                       <div className="flex items-center justify-between">
                         <span className="flex items-center gap-2 text-sm font-medium">
@@ -466,6 +466,7 @@ export function NewApprovalPage() {
                         className="h-6 px-2 text-xs"
                         data-testid="restore-draft-btn"
                         onClick={() => {
+                          if (activeTemplate) setSelected(activeTemplate);
                           setFormData(draftBanner.formData);
                           setHasUserEdited(true);
                           if (draftKey) {
@@ -486,7 +487,7 @@ export function NewApprovalPage() {
                         className="h-6 px-2 text-xs text-muted-foreground"
                         onClick={() => {
                           if (draftKey) {
-                            window.localStorage.removeItem(draftKey);
+                            draftWriter.discard(draftKey);
                             setDismissedDraftKeys((prev) => ({
                               ...prev,
                               [draftKey]: true,
@@ -541,13 +542,12 @@ export function NewApprovalPage() {
                           activeTemplate.formSchema,
                           raw,
                         );
+                        setSelected(activeTemplate);
                         setHasUserEdited(true);
                         setFormData(nextData);
                         if (draftKey) {
-                          try {
-                            if (hasFormContent(nextData)) window.localStorage.setItem(draftKey, JSON.stringify({ savedAt: new Date().toISOString(), formData: nextData }));
-                            else window.localStorage.removeItem(draftKey);
-                          } catch { /* storage unavailable: retain current in-memory form */ }
+                          if (hasFormContent(nextData)) draftWriter.schedule(draftKey, nextData);
+                          else draftWriter.discard(draftKey);
                         }
                         if (submitError) {
                           setIdempotencyKey(crypto.randomUUID());
@@ -574,12 +574,11 @@ export function NewApprovalPage() {
                                 mode="users-only"
                                 users={usersQuery.data?.users ?? []}
                                 selectedUserIds={picked}
-                                onChangeUsers={(ids) =>
-                                  setSelectedApprovers((prev) => ({
-                                    ...prev,
-                                    [stageId]: ids,
-                                  }))
-                                }
+                                disabled={createMutation.isPending}
+                                onChangeUsers={(ids) => {
+                                  setSelected(activeTemplate);
+                                  setSelectedApprovers((prev) => ({ ...prev, [stageId]: ids }));
+                                }}
                                 searchPlaceholder="搜索审批人…"
                               />
                             </div>

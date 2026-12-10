@@ -38,6 +38,7 @@ export function DatePicker({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
+      <div className="relative w-full">
       <PopoverTrigger asChild>
         <Button
           id={id}
@@ -47,6 +48,7 @@ export function DatePicker({
           className={cn(
             'h-9 w-full justify-between px-3 text-left font-normal',
             !selected && 'text-muted-foreground',
+            selected && !disabled && 'pr-10',
             className,
           )}
         >
@@ -54,22 +56,21 @@ export function DatePicker({
             <CalendarIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
             <span>{selected ? format(selected, 'yyyy-MM-dd') : placeholder}</span>
           </span>
-          {selected && !disabled && (
-            <span
-              role="button"
-              tabIndex={-1}
-              aria-label="清除日期"
-              className="rounded-sm p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-              onClick={(e) => {
-                e.stopPropagation();
-                onChange(undefined);
-              }}
-            >
-              <X data-oa-icon-motion="close" className="h-3.5 w-3.5" />
-            </span>
-          )}
         </Button>
       </PopoverTrigger>
+      {selected && !disabled && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="清除日期"
+          className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground"
+          onClick={() => { onChange(undefined); setOpen(false); }}
+        >
+          <X data-oa-icon-motion="close" className="h-3.5 w-3.5" />
+        </Button>
+      )}
+      </div>
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar
           mode="single"

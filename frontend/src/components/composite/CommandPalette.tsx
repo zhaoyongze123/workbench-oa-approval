@@ -87,7 +87,7 @@ export function CommandPalette({ items, onNavigate }: { items: NavigationItem[];
           className="max-h-[45dvh] space-y-1 overflow-y-auto overscroll-contain border-t p-2"
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-            const buttons = Array.from(event.currentTarget.querySelectorAll('button:not(:disabled)'));
+            const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
             const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
             if (index < 0 || !buttons.length) return;
             event.preventDefault();

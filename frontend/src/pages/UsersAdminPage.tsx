@@ -492,6 +492,7 @@ export function UsersAdminPage() {
                       >
                         <TableCell onClick={(e) => e.stopPropagation()}>
                           <Checkbox
+                            aria-label={`选择 ${u.displayName}`}
                             checked={selectedIds.includes(u.id)}
                             onCheckedChange={(checked) =>
                               setSelectedIds((prev) =>
@@ -508,9 +509,9 @@ export function UsersAdminPage() {
                               {u.displayName.slice(0, 1)}
                             </div>
                             <div>
-                              <div className="font-medium text-foreground">
+                              <button type="button" className="cursor-pointer rounded-sm text-left font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={(event) => { event.stopPropagation(); setDetailUserId(u.id); }}>
                                 {u.displayName}
-                              </div>
+                              </button>
                               <div className="text-xs text-muted-foreground">
                                 {u.email || u.workbenchUserId}
                               </div>

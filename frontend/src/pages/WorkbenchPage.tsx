@@ -83,7 +83,7 @@ export function WorkbenchPage() {
       setScope(preferredScope);
       setScopeOwnerUserId(currentUserId);
     }
-  }, [currentUserId, preferencesQuery.data, scopeOwnerUserId]);
+  }, [currentUserId, preferencesQuery.data, scopeOwnerUserId, setScope, setScopeOwnerUserId]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -187,7 +187,7 @@ export function WorkbenchPage() {
     [templatesQuery.data],
   );
 
-  const filteredRows = listQuery.data?.items ?? [];
+  const filteredRows = useMemo(() => listQuery.data?.items ?? [], [listQuery.data]);
 
   const selectableTodoRows = useMemo(
     () =>

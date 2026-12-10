@@ -36,4 +36,33 @@ test.describe('UX craftsmanship: navigation and recovery', () => {
     await expect(page.getByText('没有符合筛选条件的审批记录')).toHaveCount(0);
     await expect(page.getByTestId('top-loading-bar')).toHaveAttribute('data-phase', 'idle');
   });
+  test('view state survives navigation but is not retained after a full reload', async ({ page }) => {
+    await page.goto('/');
+    const search = page.getByPlaceholder('搜索标题或单号…');
+    await search.fill('ux-state-' + Date.now());
+    const value = await search.inputValue();
+    await page.getByText('没有符合筛选条件的审批记录').waitFor();
+    await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '站内信' }).click();
+    await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '审批工作台' }).click();
+    await expect(search).toHaveValue(value);
+    await page.reload();
+    await expect(search).toHaveValue('');
+  });
+
+  test('unsaved preference edits survive cancelled navigation', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('dev-user-switch').click();
+    await page.getByRole('option', { name: /李四/ }).click();
+    await page.getByRole('link', { name: '个人中心' }).click();
+    const input = page.getByLabel('常用审批意见');
+    await input.fill('UX 未保存意见');
+    await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '审批工作台' }).click();
+    const confirm = page.getByRole('dialog', { name: '离开当前页面？' });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: '取消' }).click();
+    await expect(input).toHaveValue('UX 未保存意见');
+    await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '审批工作台' }).click();
+    await confirm.getByRole('button', { name: '放弃修改并离开' }).click();
+    await expect(page.getByRole('heading', { name: '审批工作台' })).toBeVisible();
+  });
 });

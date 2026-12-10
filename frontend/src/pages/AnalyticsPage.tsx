@@ -1,3 +1,5 @@
+import { useReducedMotion } from 'motion/react';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useSessionViewState } from '@/lib/view-state';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -43,6 +45,7 @@ import { api } from '@/lib/api';
 import { buildStageTitleMap, formatStageTitle } from '@/lib/stage-formatter';
 
 export function AnalyticsPage() {
+  const prefersReducedMotion = useReducedMotion();
   const [granularity, setGranularity] = useSessionViewState<'day' | 'week' | 'month'>('analytics:granularity', 'day');
   const [templateId, setTemplateId] = useSessionViewState('analytics:templateId', 'all');
   const [rangePreset, setRangePreset] = useSessionViewState<'all' | '7d' | '30d' | 'custom'>('analytics:rangePreset', 'all');
@@ -69,7 +72,9 @@ export function AnalyticsPage() {
     queryFn: api.listAdminTemplates,
   });
 
+  const invalidRange = rangePreset === 'custom' && Boolean(customFrom && customTo && customFrom > customTo);
   const analyticsQuery = useQuery({
+    enabled: !invalidRange,
     queryKey: ['admin-analytics', granularity, templateId, fromIso, toIso],
     queryFn: () =>
       api.getAnalytics({
@@ -194,7 +199,8 @@ export function AnalyticsPage() {
             size="sm"
             className="gap-1.5"
             data-testid="export-csv-btn"
-            disabled={exporting}
+            disabled={exporting || invalidRange || !data}
+            aria-busy={exporting}
             onClick={() => void handleExportCsv()}
           >
             <Download data-oa-icon-motion="down" className="h-3.5 w-3.5" />
@@ -203,6 +209,17 @@ export function AnalyticsPage() {
         </div>
       </div>
 
+      {invalidRange ? (
+        <p role="alert" className="rounded-md border border-destructive/30 p-3 text-sm text-destructive">开始日期不能晚于结束日期。</p>
+      ) : analyticsQuery.isError && !data ? (
+        <EmptyState title="统计数据加载失败" description="请检查连接后重试。" action={<Button variant="outline" onClick={() => void analyticsQuery.refetch()}>重新加载</Button>} />
+      ) : !data ? (
+        <div role="status" aria-label="正在加载统计数据" className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-24 w-full" />)}</div>
+          <Skeleton className="h-64 w-full" />
+        </div>
+      ) : (
+      <div className="space-y-6" aria-busy={analyticsQuery.isFetching}>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StaggerItem index={0}>
           <Card className="h-full hover:border-foreground/15">
@@ -283,8 +300,10 @@ export function AnalyticsPage() {
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis dataKey="bucket" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
-                  <Tooltip />
+                  <Tooltip contentStyle={{ background: 'var(--popover)', color: 'var(--popover-foreground)', borderColor: 'var(--border)', borderRadius: 'var(--radius)' }} />
                   <Area
+                    isAnimationActive={!prefersReducedMotion}
+                    animationDuration={220}
                     type="monotone"
                     dataKey="total"
                     name="发起量"
@@ -293,6 +312,8 @@ export function AnalyticsPage() {
                     fillOpacity={0.15}
                   />
                   <Area
+                    isAnimationActive={!prefersReducedMotion}
+                    animationDuration={220}
                     type="monotone"
                     dataKey="approved"
                     name="已通过"
@@ -324,8 +345,10 @@ export function AnalyticsPage() {
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
-                  <Tooltip />
+                  <Tooltip contentStyle={{ background: 'var(--popover)', color: 'var(--popover-foreground)', borderColor: 'var(--border)', borderRadius: 'var(--radius)' }} />
                   <Bar
+                    isAnimationActive={!prefersReducedMotion}
+                    animationDuration={220}
                     dataKey="total"
                     name="发起数"
                     fill="var(--primary)"
@@ -482,6 +505,8 @@ export function AnalyticsPage() {
           </Table>
         </CardContent>
       </Card>
+      </div>
+      )}
     </div>
   );
 }

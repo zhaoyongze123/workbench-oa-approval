@@ -1,4 +1,4 @@
-import { ViewStateContext, DirtyNavigationContext } from '@/lib/view-state';
+import { ViewStateContext, DirtyNavigationContext, createViewStateStore } from '@/lib/view-state';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -53,7 +53,7 @@ const ROUTE_TITLES: Record<string, string> = {
 export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [viewState] = useState(() => new Map<string, unknown>());
+  const [viewState] = useState(createViewStateStore);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
   const navigationType = useNavigationType();
