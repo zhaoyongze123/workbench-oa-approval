@@ -9,6 +9,7 @@ import {
   auditLogs,
   users,
 } from '../db/schema.js';
+import { historicalFieldVisibleSql } from '../approval/historical-field-policy.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
 
 export interface AnalyticsFilter {
@@ -408,21 +409,11 @@ export class AnalyticsService {
   private isMetricRestricted(templateId: string, fieldKey: string) {
     // Fail closed if any historical version hides the field or has malformed V2 permissions.
     // Even an old version not in the selected period remains conservatively protected.
-    const rules = approvalTemplateVersions.flowRulesJson;
-    const safeRules = sql`CASE WHEN json_valid(${rules}) THEN ${rules} ELSE '{}' END`;
     const hidden = this.dbCtx.db.select({ id: approvalTemplateVersions.id })
       .from(approvalTemplateVersions)
-      .where(and(
-        eq(approvalTemplateVersions.templateId, templateId),
-        eq(approvalTemplateVersions.flowSchemaVersion, 2),
-        sql`(
-          json_valid(${rules}) <> 1 OR json_type(${safeRules}, '$') <> 'object'
-          OR EXISTS (
-            SELECT 1 FROM json_each(${safeRules}) r
-            JOIN json_each(CASE WHEN r.type = 'object' THEN r.value ELSE '{}' END, '$.fieldPermissions') p
-            WHERE p.key = ${fieldKey} AND p.value = 'hidden'
-          )
-        )`,
+      .where(and(eq(approvalTemplateVersions.templateId, templateId),
+        sql`(${approvalTemplateVersions.flowSchemaVersion} NOT IN (1,2)
+          OR (${approvalTemplateVersions.flowSchemaVersion} = 2 AND NOT ${historicalFieldVisibleSql(approvalTemplateVersions.flowRulesJson, fieldKey)}))`,
       )).limit(1).get();
     return Boolean(hidden);
   }

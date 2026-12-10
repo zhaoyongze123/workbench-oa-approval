@@ -20,6 +20,7 @@ import {
 } from '../db/schema.js';
 import { DB_CONTEXT } from '../approval/template.service.js';
 import { resolveUploadDir } from '../config/runtime-config.js';
+import { historicalFieldVisibleSql } from '../approval/historical-field-policy.js';
 import { SettingsService } from '../settings/settings.service.js';
 
 const ALLOWED_EXTENSIONS = new Set([
@@ -195,7 +196,6 @@ export class AttachmentService {
       WHERE j.key = 'id' AND j.type = 'text' AND j.value = ${attachments.id}
     )`;
     const data = sql`CASE WHEN json_valid(i.form_data_json) THEN i.form_data_json ELSE '{}' END`;
-    const rules = sql`CASE WHEN json_valid(v.flow_rules_json) THEN v.flow_rules_json ELSE '{}' END`;
     return sql`(
       (${attachments.instanceId} IS NULL AND (${attachments.uploaderId} = ${actorId} OR ${allowStorageAdmin ? 1 : 0} = 1))
       OR EXISTS (
@@ -212,16 +212,10 @@ export class AttachmentService {
             i.requester_id = ${actorId}
             OR (v.flow_schema_version = 1)
             OR (
-              v.flow_schema_version = 2 AND json_valid(v.flow_rules_json)
-              AND json_type(${rules}) = 'object'
-              AND NOT EXISTS (
+              v.flow_schema_version = 2 AND NOT EXISTS (
                 SELECT 1 FROM json_each(${data}) f
                 WHERE ${refMatch}
-                  AND EXISTS (
-                    SELECT 1 FROM json_each(${rules}) stage
-                    JOIN json_each(CASE WHEN stage.type = 'object' THEN stage.value ELSE '{}' END, '$.fieldPermissions') p
-                    WHERE p.key = f.key AND p.value = 'hidden'
-                  )
+                  AND NOT ${historicalFieldVisibleSql(sql.raw('v.flow_rules_json'), sql.raw('f.key'))}
               )
             )
           )
@@ -268,7 +262,7 @@ export class AttachmentService {
     if (actorRole !== 'admin' && record.uploaderId !== actorId) {
       throw new ForbiddenException('仅上传者或管理员可删除附件');
     }
-    if (actorRole !== 'admin' && record.instanceId) {
+    if (record.instanceId) {
       const inst = this.dbCtx.db
         .select({ status: approvalInstances.status })
         .from(approvalInstances)

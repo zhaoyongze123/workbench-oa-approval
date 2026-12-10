@@ -190,6 +190,18 @@ describe('B2: Launch Policy, List/Post-Completion Masking, Attachments & Reminde
     const fields = await approvals.readInstanceSection(approver.id, { instanceId: created.instance.id, section: 'form', limit: 20, offset: 0 });
     expect(JSON.stringify(fields)).not.toContain('TOP_SECRET_888');
     expect(JSON.stringify(fields)).not.toContain(privateFile.id);
+    expect(JSON.stringify(approvals.getInstance(approver.id, created.instance.id).instance.formData)).not.toContain('TOP_SECRET_888');
+    expect((await approvals.getInstanceWithUpcoming(approver.id, created.instance.id)).upcomingStatus.status).toBe('unavailable');
+    const originalVersion = templates.getVersionById(created.instance.templateVersionId);
+    dbCtx.sqlite.prepare('UPDATE approval_template_versions SET flow_rules_json = ? WHERE id = ?').run(JSON.stringify({ stage_1: { fieldPermissions: [] } }), originalVersion.id);
+    try {
+      expect(approvals.listInstances(approver.id, { search: '合规申请' }).total).toBe(0);
+      expect(approvals.getInstance(approver.id, created.instance.id).instance.formData).toEqual({});
+      expect((await approvals.readInstanceSection(approver.id, { instanceId: created.instance.id, section: 'form', limit: 20, offset: 0 })).items).toEqual([]);
+      expect(attachmentService.searchMetadata(approver.id, { instanceId: created.instance.id, limit: 20, offset: 0 }).total).toBe(0);
+    } finally {
+      dbCtx.sqlite.prepare('UPDATE approval_template_versions SET flow_rules_json = ? WHERE id = ?').run(originalVersion.flowRulesJson, originalVersion.id);
+    }
     const forecast = await approvals.readInstanceSection(approver.id, { instanceId: created.instance.id, section: 'upcoming', limit: 20, offset: 0 });
     expect(forecast.prediction?.status).toBe('unavailable');
     await expect(approvals.readInstanceSection(outsider.id, { instanceId: created.instance.id, section: 'tasks', limit: 20, offset: 0 })).rejects.toThrow();

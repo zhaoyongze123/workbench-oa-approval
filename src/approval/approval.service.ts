@@ -32,6 +32,7 @@ import { ApprovalAccessPolicy } from './approval.policy.js';
 import { ApproverResolver } from './approver-resolver.js';
 import { toInstanceDetailDto, toInstanceSummaryDto } from './dto.js';
 import { FieldPermissionService } from './field-permission.service.js';
+import { historicalHiddenFields, historicalFieldVisibleSql } from './historical-field-policy.js';
 import {
   DB_CONTEXT,
   type FlowRulesMap,
@@ -863,6 +864,10 @@ export class ApprovalService {
         }
       }
 
+      const duplicate = this.dbCtx.db.select({ id: approvalTasks.id }).from(approvalTasks)
+        .where(and(eq(approvalTasks.instanceId, instance.id), eq(approvalTasks.stageId, task.stageId),
+          eq(approvalTasks.assigneeId, input.targetUserId), eq(approvalTasks.status, 'pending'))).get();
+      if (duplicate) throw new ConflictException('承接人已有同环节待办');
       const casRes = this.dbCtx.db
         .update(approvalInstances)
         .set({
@@ -942,7 +947,7 @@ export class ApprovalService {
 
     const newTaskId = commitTx();
     return {
-      ...this.getInstance(input.targetUserId, input.instanceId),
+      ...this.getInstance(actorUserId, input.instanceId),
       newTaskId,
     };
   }
@@ -1147,7 +1152,11 @@ export class ApprovalService {
       .all();
 
     const version = this.templates.getVersionById(instance.templateVersionId);
-    const rules = JSON.parse(version.flowRulesJson) as Record<string, unknown>;
+    let rules: Record<string, unknown> = {};
+    try {
+      const value: unknown = JSON.parse(version.flowRulesJson);
+      if (value && typeof value === 'object' && !Array.isArray(value)) rules = value as Record<string, unknown>;
+    } catch { /* fail closed below */ }
     const ccRules = (rules.__ccRules ?? {}) as Record<string, unknown>;
     const stageNames: Record<string, string> = {};
     for (const [id, raw] of Object.entries({ ...rules, ...ccRules })) {
@@ -1169,64 +1178,39 @@ export class ApprovalService {
         stageNames,
       },
     };
+    const historicalHidden = actorUserId === instance.requesterId
+      ? new Set<string>() : historicalHiddenFields(version.flowSchemaVersion, version.flowRulesJson);
+    const restrictedFields = historicalHidden ?? new Set(Object.keys(detail.instance.formData));
+    if (actorUserId !== instance.requesterId) {
+      detail.instance.formData = Object.fromEntries(Object.entries(detail.instance.formData).filter(([key]) => !restrictedFields.has(key)));
+      detail.auditLogs = detail.auditLogs.map(log => ({ ...log, payload: {} }));
+    }
     if ((version.flowSchemaVersion ?? 1) === 2) {
-      const actor = this.dbCtx.db
-        .select({ role: users.role })
-        .from(users)
-        .where(eq(users.id, actorUserId))
-        .get();
-      const rawRules = JSON.parse(version.flowRulesJson) as Record<
-        string,
-        CompiledStageRuleV2
-      >;
-      const myPending = tasks.find(
-        (t) => t.status === 'pending' && t.assigneeId === actorUserId,
-      );
+      const rawRules = rules as Record<string, CompiledStageRuleV2>;
+      const myPending = tasks.filter(t => t.status === 'pending' && t.assigneeId === actorUserId)
+        .sort((a,b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0];
       if (myPending) {
         const rule = rawRules[myPending.stageId];
-        if (rule?.fieldPermissions) {
-          detail.instance.formData = this.fieldPermissions.maskHiddenFields(
-            detail.instance.formData,
-            rule.fieldPermissions,
-          );
-        }
+        const permissions = { ...rule?.fieldPermissions };
+        for (const key of restrictedFields) permissions[key] = 'hidden';
         return {
           ...detail,
-          fieldPermissions: rule?.fieldPermissions,
+          fieldPermissions: permissions,
           actionPermissions: rule?.actionPermissions,
           returnPolicy: rule?.returnPolicy ?? 'reject_end',
           returnTargetStageId: rule?.returnTargetStageId,
-          returnCandidates: rule
-            ? this.getReturnCandidates(
-                instance,
-                tasks,
-                myPending,
-                rawRules,
-                rule.returnPolicy ?? 'reject_end',
-                rule.returnTargetStageId,
-              ).map((candidate) => ({
-                targetStageId: candidate.targetStageId,
-                targetStageName: candidate.targetStageName,
-                reopenedStages: candidate.reopenedStages,
-              }))
+          returnCandidates: rule && historicalHidden
+            ? this.getReturnCandidates(instance, tasks, myPending, rawRules,
+                rule.returnPolicy ?? 'reject_end', rule.returnTargetStageId).map(candidate => ({
+                  targetStageId: candidate.targetStageId,
+                  targetStageName: candidate.targetStageName,
+                  reopenedStages: candidate.reopenedStages,
+                }))
             : [],
         };
       }
-
-      // Post-completion / non-pending viewer: continue masking hidden fields for non-admin, non-requester viewers
-      if (actor?.role !== 'admin' && actorUserId !== instance.requesterId) {
-        const myLatestTask = tasks
-          .filter((t) => t.assigneeId === actorUserId)
-          .at(-1);
-        const rule = myLatestTask ? rawRules[myLatestTask.stageId] : undefined;
-        if (rule?.fieldPermissions) {
-          detail.instance.formData = this.fieldPermissions.maskHiddenFields(
-            detail.instance.formData,
-            rule.fieldPermissions,
-          );
-        }
-      }
     }
+    if (restrictedFields.size > 0) return { ...detail, fieldPermissions: Object.fromEntries([...restrictedFields].map(key => [key, 'hidden' as const])) };
     return detail;
   }
 
@@ -1279,23 +1263,17 @@ export class ApprovalService {
       .where(eq(approvalInstances.id, id)).get();
     if (!dataRow) throw new NotFoundException('审批实例不存在');
     const raw = JSON.parse(dataRow.formDataJson) as Record<string, unknown>;
-    const hidden = new Set<string>();
-    if (actorId !== requesterId && version.flowSchemaVersion === 2) {
-      const rules = JSON.parse(version.flowRulesJson) as Record<string, CompiledStageRuleV2>;
-      for (const rule of Object.values(rules)) {
-        for (const [key, permission] of Object.entries(rule?.fieldPermissions ?? {})) if (permission === 'hidden') hidden.add(key);
-      }
-    }
+    const hidden = actorId === requesterId ? new Set<string>() : historicalHiddenFields(version.flowSchemaVersion, version.flowRulesJson);
     if (section === 'upcoming') {
       // Engine snapshots may contain original hidden inputs. Do not simulate for a restricted viewer.
-      if (actorId !== requesterId && hidden.size > 0) return { ...page([], 0), prediction: { status: 'unavailable', reason: 'restricted_historical_fields', assumption: 'all_approved' } };
+      if (!hidden || hidden.size > 0) return { ...page([], 0), prediction: { status: 'unavailable', reason: 'restricted_historical_fields', assumption: 'all_approved' } };
       const pendingStages = this.dbCtx.db.selectDistinct({ stageId: approvalTasks.stageId }).from(approvalTasks)
         .where(and(eq(approvalTasks.instanceId, id), eq(approvalTasks.status, 'pending'))).all().map(row => row.stageId);
       const result = await this.predictUpcoming({ ...summary, formData: raw }, pendingStages);
       return { ...page(result.upcomingStages.slice(offset, offset + limit), result.upcomingStages.length),
         prediction: { ...result.upcomingStatus, assumption: 'all_approved' } };
     }
-    const keys = Object.keys(raw).filter(key => !hidden.has(key)).sort();
+    const keys = hidden ? Object.keys(raw).filter(key => !hidden.has(key)).sort() : [];
     // Do not silently truncate a field; return an explicit omission marker for oversized values.
     const rows = keys.slice(offset, offset + limit).map(field => {
       const value = raw[field];
@@ -1307,6 +1285,11 @@ export class ApprovalService {
 
   async getInstanceWithUpcoming(actorUserId: string, instanceId: string) {
     const detail = this.getInstance(actorUserId, instanceId);
+    if (actorUserId !== detail.instance.requesterId && detail.instance.status === 'pending') {
+      const version = this.templates.getVersionById(detail.instance.templateVersionId);
+      const hidden = historicalHiddenFields(version.flowSchemaVersion, version.flowRulesJson);
+      if (!hidden || hidden.size > 0) return { ...detail, upcomingStages: [], upcomingStatus: { status: 'unavailable' as const, truncated: false } };
+    }
     return { ...detail, ...(await this.predictUpcoming(detail.instance, detail.tasks.filter(t => t.status === 'pending').map(t => t.stageId))) };
   }
 
@@ -1662,10 +1645,8 @@ export class ApprovalService {
       new Set(pendingTasks.map((t) => t.assigneeId)),
     );
     const now = new Date().toISOString();
-    const formData = JSON.parse(instance.formDataJson) as Record<string, unknown>;
-    const titleText = String(
-      formData.title ?? formData.subject ?? instance.id.slice(0, 8),
-    );
+    // Do not copy potentially hidden fields into durable notification text.
+    const titleText = instance.id.slice(0, 8);
 
     const commitTx = this.dbCtx.sqlite.transaction(() => {
       for (const userId of remindedUserIds) {
@@ -2430,6 +2411,10 @@ export class ApprovalService {
 
     const parsedSchema = JSON.parse(version.formSchemaJson) as Record<string, unknown>;
     const currentFormData = JSON.parse(instance.formDataJson) as Record<string, unknown>;
+    if (actorUserId !== instance.requesterId && input.formDataPatch) {
+      const hidden = historicalHiddenFields(version.flowSchemaVersion, version.flowRulesJson);
+      if (!hidden || Object.keys(input.formDataPatch).some(key => hidden.has(key))) throw new ForbiddenException('不能修改历史版本中隐藏的字段');
+    }
     const { formData: updatedFormData, effectiveSchema } =
       this.fieldPermissions.applyAuthorizedFormPatchWithSchema(
         currentFormData,
@@ -2912,7 +2897,7 @@ export class ApprovalService {
         SELECT 1 FROM approval_template_versions v
         WHERE v.id = ${approvalInstances.templateVersionId}
           AND (
-            (v.flow_schema_version <> 2 AND ${like(approvalInstances.formDataJson, pattern)})
+            (v.flow_schema_version = 1 AND ${like(approvalInstances.formDataJson, pattern)})
             OR (
               v.flow_schema_version = 2
               AND json_valid(v.flow_rules_json)
@@ -2922,16 +2907,7 @@ export class ApprovalService {
                     THEN ${approvalInstances.formDataJson} ELSE '{}' END
                 ) f
                 WHERE (CAST(f.value AS TEXT) LIKE ${pattern} OR f.key LIKE ${pattern})
-                  AND NOT EXISTS (
-                    SELECT 1 FROM json_each(
-                      CASE WHEN json_valid(v.flow_rules_json) THEN v.flow_rules_json ELSE '{}' END
-                    ) r
-                    JOIN json_each(
-                      CASE WHEN r.type = 'object' THEN r.value ELSE '{}' END,
-                      '$.fieldPermissions'
-                    ) permission
-                    WHERE permission.key = f.key AND permission.value = 'hidden'
-                  )
+                  AND ${historicalFieldVisibleSql(sql.raw('v.flow_rules_json'), sql.raw('f.key'))}
               )
             )
           )
@@ -2993,28 +2969,9 @@ export class ApprovalService {
           myPendingDueAt,
         }) => {
         const dto = toInstanceSummaryDto(instance);
-        if (
-          instance.requesterId !== actorUserId &&
-          (flowSchemaVersion ?? 1) === 2
-        ) {
-          const rules = JSON.parse(flowRulesJson) as Record<
-            string,
-            CompiledStageRuleV2
-          >;
-          const hiddenKeys = new Set<string>();
-          for (const r of Object.values(rules)) {
-            if (!r?.fieldPermissions) continue;
-            for (const [fk, level] of Object.entries(r.fieldPermissions)) {
-              if (level === 'hidden') hiddenKeys.add(fk);
-            }
-          }
-          if (hiddenKeys.size > 0) {
-            const masked: Record<string, unknown> = {};
-            for (const [k, v] of Object.entries(dto.formData)) {
-              if (!hiddenKeys.has(k)) masked[k] = v;
-            }
-            dto.formData = masked;
-          }
+        if (instance.requesterId !== actorUserId) {
+          const hidden = historicalHiddenFields(flowSchemaVersion, flowRulesJson);
+          dto.formData = hidden ? Object.fromEntries(Object.entries(dto.formData).filter(([key]) => !hidden.has(key))) : {};
         }
         return {
           ...dto,
@@ -3033,7 +2990,6 @@ export class ApprovalService {
   private authorizedScalar(actorId: string, field: string, type: 'number' | 'string' | 'boolean') {
     const data = sql`CASE WHEN json_valid(${approvalInstances.formDataJson}) THEN ${approvalInstances.formDataJson} ELSE '{}' END`;
     const schema = sql`CASE WHEN json_valid(v.form_schema_json) THEN v.form_schema_json ELSE '{}' END`;
-    const rules = sql`CASE WHEN json_valid(v.flow_rules_json) THEN v.flow_rules_json ELSE '{}' END`;
     const scalar = type === 'number' ? sql`f.type IN ('integer', 'real')` : type === 'string' ? sql`f.type = 'text'` : sql`f.type IN ('true','false')`;
     const declared = type === 'number' ? sql`json_extract(p.value, '$.type') IN ('integer','number')` : sql`json_extract(p.value, '$.type') = ${type}`;
     return sql`(SELECT f.value FROM approval_template_versions v
@@ -3042,10 +2998,7 @@ export class ApprovalService {
         AND EXISTS (SELECT 1 FROM json_each(${schema}, '$.properties') p
           WHERE p.key = ${field} AND p.type = 'object' AND ${declared})
         AND (${approvalInstances.requesterId} = ${actorId} OR v.flow_schema_version = 1 OR (
-          v.flow_schema_version = 2 AND json_valid(v.flow_rules_json) AND json_type(${rules}) = 'object'
-          AND NOT EXISTS (SELECT 1 FROM json_each(${rules}) stage
-            JOIN json_each(CASE WHEN stage.type = 'object' THEN stage.value ELSE '{}' END, '$.fieldPermissions') permission
-            WHERE permission.key = ${field} AND permission.value = 'hidden')
+          v.flow_schema_version = 2 AND ${historicalFieldVisibleSql(sql.raw('v.flow_rules_json'), field)}
         )) LIMIT 1)`;
   }
 
@@ -3205,7 +3158,7 @@ export class ApprovalService {
       .offset(offset)
       .all();
     return {
-      notifications: rows,
+      notifications: rows.map(row => row.type === 'reminder' ? { ...row, content: '发起人催办审批单，请尽快处理' } : row),
       total: Number(totalRow?.count ?? 0),
       unreadCount: Number(unreadRow?.count ?? 0),
       limit,
