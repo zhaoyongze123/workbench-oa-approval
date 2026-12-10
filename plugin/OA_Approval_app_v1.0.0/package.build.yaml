@@ -14,6 +14,8 @@ skills:
       - oa.approval.withdraw
       - oa.approval.comment
       - oa.context.get
+      - oa.approval.search
+      - oa.task.search
       - oa.workbench.summary
   - key: oa-template-design
     entry: oa-template-design/SKILL.md
