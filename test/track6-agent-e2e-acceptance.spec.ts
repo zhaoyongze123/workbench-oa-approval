@@ -195,6 +195,24 @@ describe('Track-6: Full-Platform Web + Agent + Rules + Attachments + Settings Ac
                 assigneeIds: [approver.id],
                 mode: 'any',
                 timeoutHours: 6,
+                returnPolicy: 'return_to_previous',
+                actionPermissions: {
+                  approve: true,
+                  reject: true,
+                  transfer: false,
+                  comment: true,
+                },
+              },
+            },
+            {
+              id: 'stage_2',
+              kind: 'approval',
+              data: {
+                title: '管理员复核',
+                assigneeType: 'users',
+                assigneeIds: [admin.id],
+                mode: 'any',
+                returnPolicy: 'return_to_previous',
                 actionPermissions: {
                   approve: true,
                   reject: true,
@@ -288,6 +306,125 @@ describe('Track-6: Full-Platform Web + Agent + Rules + Attachments + Settings Ac
         )
         .all();
       expect(commentNotifs).toHaveLength(1);
+
+      // 4b. Agent 执行类动作：催办、退回（版本 + 重开范围确认）与批量同意
+      const created2 = await request(server)
+        .post('/api/actions/approvals')
+        .set('x-workbench-gateway-actor', createToken)
+        .send({
+          templateId: tpl.id,
+          formData: { title: 'Agent 执行能力验收', amount: 8000 },
+        })
+        .expect(201);
+      const instance2Id = created2.body.instance.id as string;
+      const task2Id = created2.body.tasks[0].id as string;
+
+      const remindToken = signActionToken(
+        requester.workbenchUserId,
+        'oa.approval.remind',
+        'POST',
+        'oa:write',
+      );
+      await request(server)
+        .post(`/api/actions/approvals/${instance2Id}/remind`)
+        .set('x-workbench-gateway-actor', remindToken)
+        .expect(201);
+      const reminderNotifs = dbCtx.db
+        .select()
+        .from(notifications)
+        .where(
+          and(eq(notifications.userId, approver.id), eq(notifications.type, 'reminder')),
+        )
+        .all();
+      expect(reminderNotifs).toHaveLength(1);
+
+      const decideToken = signActionToken(
+        approver.workbenchUserId,
+        'oa.approval.decide',
+        'POST',
+        'oa:write',
+      );
+      await request(server)
+        .post(`/api/actions/approvals/${instance2Id}/decide`)
+        .set('x-workbench-gateway-actor', decideToken)
+        .send({ taskId: task2Id, decision: 'approved', comment: '一级同意' })
+        .expect(201);
+
+      const detailToken = signActionToken(
+        admin.workbenchUserId,
+        'oa.approval.get',
+        'GET',
+        'oa:read',
+      );
+      const detailRes = await request(server)
+        .get(`/api/actions/approvals/${instance2Id}`)
+        .set('x-workbench-gateway-actor', detailToken)
+        .expect(200);
+      const currentTask = (detailRes.body.tasks as Array<{ id: string; status: string }>).find(
+        (task) => task.status === 'pending',
+      )!;
+      const returnCandidate = detailRes.body.returnCandidates[0] as {
+        reopenedStages: Array<{ stageId: string }>;
+      };
+      const reopenedStageIds = returnCandidate.reopenedStages.map(
+        (stage) => stage.stageId,
+      );
+      const returnToken = signActionToken(
+        admin.workbenchUserId,
+        'oa.approval.return',
+        'POST',
+        'oa:write',
+      );
+      await request(server)
+        .post(`/api/actions/approvals/${instance2Id}/return`)
+        .set('x-workbench-gateway-actor', returnToken)
+        .send({
+          taskId: currentTask.id,
+          expectedLockVersion: detailRes.body.instance.lockVersion + 1,
+          expectedReopenedStageIds: reopenedStageIds,
+          comment: '范围已过期',
+        })
+        .expect(409);
+      const returned = await request(server)
+        .post(`/api/actions/approvals/${instance2Id}/return`)
+        .set('x-workbench-gateway-actor', returnToken)
+        .send({
+          taskId: currentTask.id,
+          expectedLockVersion: detailRes.body.instance.lockVersion,
+          expectedReopenedStageIds: reopenedStageIds,
+          comment: '退回补充材料',
+        })
+        .expect(201);
+      expect(returned.body.instance.status).toBe('pending');
+
+      const created3 = await request(server)
+        .post('/api/actions/approvals')
+        .set('x-workbench-gateway-actor', createToken)
+        .send({
+          templateId: tpl.id,
+          formData: { title: 'Agent 批量同意验收', amount: 8000 },
+        })
+        .expect(201);
+      const batchToken = signActionToken(
+        approver.workbenchUserId,
+        'oa.approval.batch-approve',
+        'POST',
+        'oa:write',
+      );
+      const batchResult = await request(server)
+        .post('/api/actions/approvals/batch-approve')
+        .set('x-workbench-gateway-actor', batchToken)
+        .send({
+          items: [
+            {
+              instanceId: created3.body.instance.id as string,
+              taskId: created3.body.tasks[0].id as string,
+            },
+          ],
+          comment: '批量同意',
+        })
+        .expect(201);
+      expect(batchResult.body.results[0].ok).toBe(true);
 
       // 5. Settings allowWithdraw=false blocks Agent withdraw; restoring true allows it
       settings.updateCategory(admin.id, 'approval', { allowWithdraw: false });

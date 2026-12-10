@@ -33,3 +33,25 @@ export const transferActionSchema = z.object({
 export const commentActionSchema = z.object({
   content: z.string().trim().min(1).max(2000),
 });
+
+// 退回必须绑定读取版本与已确认的重开节点，避免 Agent 绕过 Web 端确认直接退回。
+export const returnActionSchema = z.object({
+  taskId: z.string().min(1),
+  targetStageId: z.string().min(1).optional(),
+  expectedLockVersion: z.number().int().min(0),
+  expectedReopenedStageIds: z.array(z.string().min(1)).min(1).max(100),
+  comment: z.string().trim().min(1).max(1000),
+});
+
+export const batchApproveActionSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        instanceId: z.string().min(1),
+        taskId: z.string().min(1),
+      }),
+    )
+    .min(1)
+    .max(50),
+  comment: z.string().max(1000).optional(),
+});

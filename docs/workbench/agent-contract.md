@@ -18,6 +18,9 @@
 | oa.approval.create | oa:write | templateId/formData/selectedApprovers；模板发起规则与服务端表单校验 | 同成员同幂等键同载荷复用，载荷含自选审批人；不同载荷409；头/正文键冲突400 |
 | oa.approval.decide | oa:write | taskId/decision/comment/formDataPatch；当前待办人、字段及节点权限 | 已处理任务拒绝；不盲目重复写入 |
 | oa.approval.transfer | oa:write | taskId/targetUserId/comment；当前待办与节点转交权限 | 先重新读详情确认结果，不自动重试 |
+| oa.approval.batch-approve | oa:write | items[{instanceId,taskId}]/comment；仅简单审批任务，办理节点逐项返回失败 | 返回逐项结果，部分失败不自动重试 |
+| oa.approval.return | oa:write | taskId/comment/expectedLockVersion/expectedReopenedStageIds；真实经过路径与重开范围确认 | 版本或范围不一致409；缺少活动快照拒绝 |
+| oa.approval.remind | oa:write | id；仅发起人，5分钟内重复催办400 | 冷却期内不重复调用 |
 | oa.approval.withdraw | oa:write | id；发起人及可撤回状态/设置 | 已结束或不允许撤回拒绝 |
 | oa.approval.comment | oa:write | id/content；实例可见性与节点评论权限 | 无通用写入幂等键，未知结果须先读详情核对，不自动重试 |
 

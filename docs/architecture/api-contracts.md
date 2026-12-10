@@ -20,6 +20,9 @@ Agent 全业务扩展的能力范围、拟议 Action/Scope、共享设计模型�
 | `oa.approval.get` | `GET /api/actions/approvals/:id` | Get single approval instance detail |
 | `oa.approval.decide` | `POST /api/actions/approvals/:id/decide` | Approve or reject a pending task |
 | `oa.approval.transfer` | `POST /api/actions/approvals/:id/transfer` | Transfer a pending task to another user |
+| `oa.approval.batch-approve` | `POST /api/actions/approvals/batch-approve` | Approve multiple simple pending tasks with per-item results |
+| `oa.approval.return` | `POST /api/actions/approvals/:id/return` | Return to a previously processed stage with version and reopened-scope confirmation |
+| `oa.approval.remind` | `POST /api/actions/approvals/:id/remind` | Reminder by the requester (cooldown enforced) |
 | `oa.approval.withdraw` | `POST /api/actions/approvals/:id/withdraw` | Withdraw an in-flight approval by requester |
 | `oa.approval.comment` | `POST /api/actions/approvals/:id/comments` | Comment on a visible approval |
 

@@ -9,6 +9,9 @@
 | `oa.approval.create` | `POST` | `/api/actions/approvals` | `oa:write` | `write` |
 | `oa.approval.decide` | `POST` | `/api/actions/approvals/{id}/decide` | `oa:write` | `write` |
 | `oa.approval.transfer` | `POST` | `/api/actions/approvals/{id}/transfer` | `oa:write` | `write` |
+| `oa.approval.batch-approve` | `POST` | `/api/actions/approvals/batch-approve` | `oa:write` | `write` |
+| `oa.approval.return` | `POST` | `/api/actions/approvals/{id}/return` | `oa:write` | `write` |
+| `oa.approval.remind` | `POST` | `/api/actions/approvals/{id}/remind` | `oa:write` | `write` |
 | `oa.approval.withdraw` | `POST` | `/api/actions/approvals/{id}/withdraw` | `oa:write` | `write` |
 | `oa.approval.comment` | `POST` | `/api/actions/approvals/{id}/comments` | `oa:write` | `write` |
 

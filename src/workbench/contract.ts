@@ -9,6 +9,8 @@ import {
   decideActionSchema,
   transferActionSchema,
   commentActionSchema,
+  returnActionSchema,
+  batchApproveActionSchema,
 } from './action-schemas.js';
 
 const object = { type: 'object', additionalProperties: true };
@@ -341,6 +343,22 @@ export function buildOaOpenApiContract(
     },
     '/api/actions/approvals/{id}/withdraw': {
       post: operation('oa.approval.withdraw', '发起人撤回审批', 'post', {
+        parameters: [id],
+      }),
+    },
+    '/api/actions/approvals/batch-approve': {
+      post: operation('oa.approval.batch-approve', '批量同意待办审批', 'post', {
+        requestBody: body(batchApproveActionSchema),
+      }),
+    },
+    '/api/actions/approvals/{id}/return': {
+      post: operation('oa.approval.return', '退回到已处理节点并重新提交', 'post', {
+        parameters: [id],
+        requestBody: body(returnActionSchema),
+      }),
+    },
+    '/api/actions/approvals/{id}/remind': {
+      post: operation('oa.approval.remind', '发起人催办当前待办', 'post', {
         parameters: [id],
       }),
     },
