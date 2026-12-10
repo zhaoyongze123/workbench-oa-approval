@@ -33,7 +33,7 @@ export interface FlowSimulationInput extends TemplateValidationInput {
   maxSteps?: number;
 }
 
-export interface FlowSimulationStage {
+interface FlowSimulationStage {
   id: string;
   name: string;
   kind: 'approval' | 'handling' | 'cc';

@@ -76,7 +76,7 @@ export interface PreviewFlowStageDto {
   unresolved?: boolean;
 }
 
-export interface ReturnCandidateDto {
+interface ReturnCandidateDto {
   targetStageId: string;
   targetStageName: string;
   reopenedStages: Array<{

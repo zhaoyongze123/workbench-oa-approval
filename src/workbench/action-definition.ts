@@ -3,7 +3,7 @@ import type { ZodTypeAny } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 
 /** 仅补充SDK实际路由的参数/响应声明；身份、Scope、方法和路径仍以SDK Registry为准。 */
-export interface ActionDefinition {
+interface ActionDefinition {
   summary: string;
   input?: ZodTypeAny;
   inputLocation?: 'body' | 'query';

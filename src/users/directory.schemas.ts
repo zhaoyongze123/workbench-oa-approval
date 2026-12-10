@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const optionalId = z.string().trim().min(1).max(100);
 
-export const DirectorySearchItemSchema = z
+const DirectorySearchItemSchema = z
   .object({
     kind: z.enum(['person', 'department', 'user_group']),
     query: z.string().trim().min(1).max(100).optional(),

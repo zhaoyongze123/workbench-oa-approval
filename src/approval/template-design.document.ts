@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { applyPatch, compare, type Operation } from 'fast-json-patch';
+import jsonPatch, { type Operation } from 'fast-json-patch';
+const { applyPatch, compare } = jsonPatch;
 import { assertSafePayloadStructure } from '../common/payload-limits.js';
 import {
   parseTemplateDefinition,

@@ -18,7 +18,7 @@ export type TemplateDefinition = z.infer<typeof templateDefinitionSchema>;
 
 const id = z.string().min(1).max(128);
 const lockVersion = z.number().int().nonnegative();
-export const draftSelectorSchema = z
+const draftSelectorSchema = z
   .object({ templateId: id, expectedLockVersion: lockVersion })
   .strict();
 export const saveDraftSchema = z
@@ -159,7 +159,7 @@ export const templateVersionsSchema = z
   .strict();
 
 /** Zod默认剔除未知键；新设计入口必须指出被剔除的配置，防止一次保存造成语义丢失。 */
-export function assertNoDroppedKeys(
+function assertNoDroppedKeys(
   raw: unknown,
   parsed: unknown,
   path = 'definition.flowDefinition',
