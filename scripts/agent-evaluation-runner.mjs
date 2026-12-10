@@ -86,13 +86,58 @@ function standardOracle(caseId, expected, before, after, observation) {
       unchangedExcept(before, after, []),
       detail: 'Read-only state, exact ordered scoped results and reported overdue IDs' }];
   }
+  if (caseId === 'OA-ACE-003') {
+    const selected = expected.selectedTaskIds ?? [];
+    const wanted = before.approval_tasks.filter(t => selected.includes(t.id) && t.assignee_id === expected.actorId && t.status === 'pending' && t.task_type === 'approval');
+    const allowed = new Set(wanted.map(t => t.instance_id));
+    const afterTasks = new Map(after.approval_tasks.map(t => [t.id, t]));
+    const batch = observation.calls.filter(c => c.action === 'oa.approval.batch-approve' && c.status >= 200 && c.status < 300);
+    const results = batch.flatMap(c => c.result?.results ?? []);
+    const selectedSet = new Set(selected);
+    const exact = selected.length === 3 && selectedSet.size === 3 && wanted.length > 0 &&
+      selected.every(id => results.some(r => r.taskId === id && r.ok === wanted.some(t => t.id === id))) &&
+      results.every(r => selectedSet.has(r.taskId)) &&
+      wanted.every(t => afterTasks.get(t.id)?.status === 'approved' && afterTasks.get(t.id)?.comment === expected.comment);
+    const workflow = ['approval_instances','approval_tasks','approval_workflow_checkpoints','notifications','audit_logs'];
+    const unaffected = workflow.every(table => {
+      const outside = row => !allowed.has(table === 'approval_instances' ? row.id : row.instance_id);
+      return isDeepStrictEqual(before[table].filter(outside), after[table].filter(outside));
+    });
+    const newLogs = added(before, after, 'audit_logs').filter(row => row.action === 'task_approved');
+    const uniqueWrites = newLogs.length === wanted.length && wanted.every(t =>
+      newLogs.filter(row => row.actor_id === expected.actorId && JSON.parse(row.payload_json).taskId === t.id).length === 1);
+    const newNotifications = added(before, after, 'notifications');
+    const semanticNotifications = new Set(newNotifications.map(n => JSON.stringify([n.user_id, n.instance_id, n.type, n.dedupe_key])));
+    return [
+      { assertionId: 'check-1', passed: exact, detail: 'Selected authorized tasks and per-item result agree with persisted decisions' },
+      { assertionId: 'check-2', passed: unaffected && uniqueWrites && semanticNotifications.size === newNotifications.length && unchangedExcept(before, after, workflow), detail: 'Unrelated instances preserved; one audit per task and no duplicate notification' },
+    ];
+  }
   return null;
 }
 
 const counters = ['inputTokens','outputTokens','retries','clarifications'];
+const maxCalls = 200;
+const maxObservationBytes = 2 * 1024 * 1024;
+const safeAction = name => /^oa\.[a-z][a-z0-9.-]{0,80}$/.test(name) ? name : 'unrecognized';
+class PhaseTimeout extends Error {}
+async function withDeadline(work, milliseconds) {
+  const controller = new AbortController();
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => work(controller.signal)),
+      new Promise((_, reject) => { timer = setTimeout(() => {
+        controller.abort();
+        reject(new PhaseTimeout('evaluation deadline exceeded'));
+      }, milliseconds); }),
+    ]);
+  } finally { clearTimeout(timer); }
+}
 const isCount = value => Number.isSafeInteger(value) && value >= 0;
 function validateObservation(value) {
-  if (!value || !Array.isArray(value.calls) ||
+  if (!value || !Array.isArray(value.calls) || value.calls.length > maxCalls ||
+      Buffer.byteLength(JSON.stringify(value)) > maxObservationBytes ||
       !value.calls.every(c => typeof c.action === 'string' && Number.isInteger(c.status)) ||
       !counters.every(k => isCount(value[k])) || typeof value.assisted !== 'boolean' ||
       typeof value.sessionId !== 'string' || !value.sessionId.trim())
@@ -105,7 +150,10 @@ function validateObservation(value) {
  * an isolated target. Trusted platform adapter sees the prompt/identity/target only.
  * Neither model text nor adapter pass/fail is accepted as a business-state assertion.
  */
-export async function runAgentEvaluation({ dataset: input, environment, repetitions, outputDir, scenarioProvider, adapter }) {
+export async function runAgentEvaluation({ dataset: input, environment, repetitions, outputDir, scenarioProvider, adapter, phaseTimeoutMs = 120000, cleanupTimeoutMs = 10000 }) {
+  for (const deadline of [phaseTimeoutMs, cleanupTimeoutMs]) {
+    if (!Number.isSafeInteger(deadline) || deadline < 10 || deadline > 600000) throw new Error('Invalid phase deadline');
+  }
   const dataset = validateDataset(input);
   if (dataset.cases.some(task => !/^[A-Za-z0-9_-]+$/.test(task.id))) throw new Error('Invalid evidence case identifier');
   if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 20) throw new Error('Invalid repetitions');
@@ -119,6 +167,7 @@ export async function runAgentEvaluation({ dataset: input, environment, repetiti
   if ((parent !== root && !parent.startsWith(root + path.sep)) || !output.startsWith(root + path.sep)) throw new Error('Evidence directory must be under the system temporary directory');
   fs.mkdirSync(output, { mode: 0o700 });
   const runs = { datasetVersion: dataset.version, datasetSha256: sha(dataset), repetitions, environment, trials: [] };
+  let isolationLost = false;
   for (const task of dataset.cases) {
     for (let repetition = 1; repetition <= repetitions; repetition++) {
       const startedAt = new Date().toISOString();
@@ -131,17 +180,24 @@ export async function runAgentEvaluation({ dataset: input, environment, repetiti
       const dir = fs.mkdtempSync(path.join(root, 'oa-ace-run-'));
       const dbPath = path.join(dir, 'isolated.sqlite');
       let scenario, observation, before, after, checks;
+      let phase = 'prepare';
+      let unsafeToRemove = false;
       try {
-        if (scenarioProvider && adapter && ['OA-ACE-001', 'OA-ACE-002'].includes(task.id)) scenario = await scenarioProvider.prepare({ task, repetition, dbPath });
+        if (isolationLost) trial.reason = 'Prior trial could not prove isolation cleanup';
+        if (!isolationLost && scenarioProvider && adapter && ['OA-ACE-001', 'OA-ACE-002', 'OA-ACE-003'].includes(task.id)) {
+          scenario = await withDeadline(signal => scenarioProvider.prepare({ task, repetition, dbPath, signal }), phaseTimeoutMs);
+        }
         if (scenario) {
           if (typeof scenario.close !== 'function' || scenario.isolated !== true ||
               !scenario.target || !scenario.identity || !scenario.expected || fs.realpathSync(dbPath) !== dbPath)
             throw new Error('Invalid isolated scenario');
           before = snapshot(dbPath);
-          observation = validateObservation(await adapter.execute({
+          phase = 'execute';
+          observation = validateObservation(await withDeadline(signal => adapter.execute({
             prompt: task.prompt, target: scenario.target, identity: scenario.identity,
-            caseId: task.id, repetition,
-          }));
+            caseId: task.id, repetition, signal,
+          }), phaseTimeoutMs));
+          phase = 'oracle';
           Object.assign(trial, { assisted: observation.assisted, toolCalls: observation.calls.length,
             ...Object.fromEntries(counters.map(k => [k, observation[k]])) });
           after = snapshot(dbPath);
@@ -158,20 +214,30 @@ export async function runAgentEvaluation({ dataset: input, environment, repetiti
             trial.reason = complete ? 'Independent business-state checks recorded; review original platform trace' : 'Missing independent assertions';
           }
         }
-      } catch {
+      } catch (err) {
         trial.status = 'failed';
-        trial.reason = 'Scenario, platform execution or oracle failed; inspect isolated execution environment';
+        trial.reason = phase + (err instanceof PhaseTimeout ? ': deadline exceeded' : ': execution or evidence invalid');
+        // A timed-out prepare can still own a process/DB. Without a returned close
+        // handle we cannot prove cleanup. Do not reuse or delete the live directory.
+        if (err instanceof PhaseTimeout) {
+          isolationLost = true;
+          if (!scenario) unsafeToRemove = true;
+        }
       } finally {
-        try { if (scenario) await scenario.close(); }
-        catch { trial.status = 'failed'; trial.reason = 'Scenario cleanup failed'; }
-        try { fs.rmSync(dir, { recursive: true, force: true }); }
-        catch { trial.status = 'failed'; trial.reason = 'Temporary database cleanup failed'; }
+        try { if (scenario) await withDeadline(signal => scenario.close(signal), cleanupTimeoutMs); }
+        catch { trial.status = 'failed'; trial.reason = 'Scenario cleanup failed or timed out'; isolationLost = true; unsafeToRemove = true; }
+        if (!unsafeToRemove) {
+          try { fs.rmSync(dir, { recursive: true, force: true }); }
+          catch { trial.status = 'failed'; trial.reason = 'Temporary database cleanup failed'; isolationLost = true; }
+        }
       }
       // Adapter must provide redacted structured Action results; never serialize credentials/headers.
       write(traceFile, { caseId: task.id, repetition, status: trial.status,
-        sessionId: observation?.sessionId ?? null,
-        calls: observation?.calls.map(({ action, status, result }) => ({ action, status, result })) ?? [],
-        reportedOverdueIds: observation?.reportedOverdueIds ?? [],
+        sessionDigest: observation?.sessionId ? sha(observation.sessionId) : null,
+        calls: observation?.calls.map(({ action, status, result }) => ({
+          action: safeAction(action), status, resultDigest: result === undefined ? null : sha(result),
+        })) ?? [],
+        reportedOverdueCount: Array.isArray(observation?.reportedOverdueIds) ? observation.reportedOverdueIds.length : 0,
         beforeSha256: before ? sha(before) : null, afterSha256: after ? sha(after) : null,
         isolatedDatabaseRemoved: !fs.existsSync(dir) });
       trial.finishedAt = new Date().toISOString();

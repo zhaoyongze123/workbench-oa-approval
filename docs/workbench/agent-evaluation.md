@@ -53,3 +53,7 @@ node scripts/agent-evaluation.mjs test/fixtures/agent-evaluation/tasks.v1.json /
 受信任维护者提供本地配置模块（不是 Agent 输入），默认导出 environment、repetitions、scenarioProvider、adapter。scenarioProvider.prepare({task,repetition,dbPath}) 在 runner 新分配的临时路径创建完整迁移后的合成数据库，启动隔离服务，返回 isolated=true、target、identity、expected、close()。不得连接3108演示库或生产库。未准备场景返回 undefined。adapter.execute({prompt,target,identity,caseId,repetition}) 调用真实 Workbench Session，返回 sessionId、calls（action/status/result，已脱敏的实际结构化结果）、assisted、inputTokens、outputTokens、retries、clarifications，以及查询任务的 reportedOverdueIds（从最终回答独立提取）。不接受模型自述的 passed 字段。live-workbench 还需显式设置 OA_EVAL_ENABLE_LIVE=isolated-test-only，adapter.mode 必须一致；该标志并非真实平台身份或隔离证明。
 
 内置 oracle 001 从数据库核对新实例、字段、发起人、待办及无关历史数据；002 核对只读状态和实际检索结果/超时项（scenario expected 需独立准备 actorId/templateId/from/to/now/amountField，001 需 actorId/templateId/form/assigneeIds）。其余任务无独立oracle时保留阻塞，不视作通过。最终仍需审查消歧、时区、用户可见回复、浏览器/引擎、安全授权轨迹及清理证据。输出目录须为新的系统临时目录，按轮次写 trace.json、oracle.json、runs.json 和 report.json，结束清除隔离数据库。禁止在轨迹写身份凭证、授权头、真实业务内容。当前没有可核实的官方 Agent Session 启动/流式接口和授权测试账号；不编造接口或以 Action 直调冒充真实模型执行。
+
+### 执行器边界补充
+
+执行器新增 prepare/execute/close 分阶段时限及 AbortSignal（维护者提供的适配器必须支持协作取消并确保 close 终止隔离服务）。任一超时中止后续真实执行，未完成轮次保留 blocked。无法证明隔离关闭时保留临时目录供受控清理，不强行删除运行中的数据库。持久化轨迹仅记录允许格式的 Action ID、状态、结果摘要、会话摘要和超时项数量，不保存原始 Action 响应；原始证据应由授权审阅方独立保管。限制单轮200次 Action 与2MiB观测输入。新增003批量审批数据库业务检查，需要可信场景的 selectedTaskIds、actorId、comment，验证逐项状态、授权目标、审计及通知副作用。该检查仍需真实场景初始化与平台执行；其余任务不冒充通过。

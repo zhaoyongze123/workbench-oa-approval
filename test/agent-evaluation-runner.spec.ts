@@ -50,6 +50,29 @@ describe('agent evaluation runner', () => {
       expect(oracle.checks.every((check: { passed: boolean }) => !check.passed)).toBe(true);
     } finally { fs.rmSync(parent, { recursive: true, force: true }); }
   });
+  it('bounds execution, closes isolated DB and blocks subsequent trials on timeout', async () => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'ace-deadline-test-'));
+    let closed = 0;
+    try {
+      const outputDir = path.join(parent, 'evidence');
+      const report = await runAgentEvaluation({ dataset, environment, repetitions: 1, outputDir, phaseTimeoutMs: 30,
+        scenarioProvider: {
+          prepare({ dbPath }: { dbPath: string }) {
+            const db = createDatabase(dbPath);
+            return { isolated: true, target: 'fixture', identity: 'synthetic-member',
+              expected: { actorId: 'member', templateId: 'leave', form: { days: 3 }, assigneeIds: ['manager'] },
+              close: () => { db.sqlite.close(); closed++; } };
+          },
+        },
+        adapter: { mode: 'protocol-fixture', execute({ signal }: { signal: AbortSignal }) {
+          return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+        } },
+      });
+      expect(report).toMatchObject({ counts: { failed: 1, blocked: 14 }, candidateForIndependentReview: false });
+      expect(closed).toBe(1);
+      expect(JSON.parse(fs.readFileSync(path.join(outputDir, 'OA-ACE-001-1', 'trace.json'), 'utf8')).isolatedDatabaseRemoved).toBe(true);
+    } finally { fs.rmSync(parent, { recursive: true, force: true }); }
+  });
   it('rejects live mode without explicit isolated adapter', async () => {
     await expect(runAgentEvaluation({ dataset, environment: { ...environment, mode: 'live-workbench' },
       repetitions: 1, outputDir: path.join(os.tmpdir(), 'oa-rejected'), scenarioProvider: undefined,
