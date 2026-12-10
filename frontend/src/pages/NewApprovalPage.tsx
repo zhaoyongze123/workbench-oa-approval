@@ -136,23 +136,6 @@ export function NewApprovalPage() {
     () => templatesQuery.data?.templates ?? [],
     [templatesQuery.data],
   );
-  const filteredTemplates = useMemo(() => {
-    const q = tplSearch.trim().toLowerCase();
-    return templates.filter((t) => {
-      if (categoryFilter !== '全部' && t.category !== categoryFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        t.name.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q)
-      );
-    }).sort((a, b) => {
-      const favoriteIds = preferencesQuery.data?.preferences.favoriteTemplateIds ?? [];
-      return Number(favoriteIds.includes(b.id)) - Number(favoriteIds.includes(a.id));
-    });
-  }, [templates, tplSearch, categoryFilter, preferencesQuery.data]);
-
   const favoriteMutation = useMutation({
     mutationFn: (favoriteTemplateIds: string[]) => {
       const current = preferencesQuery.data?.preferences;
@@ -165,6 +148,26 @@ export function NewApprovalPage() {
     },
     onError: (error) => toast.error(`更新模板收藏失败：${error.message}`),
   });
+
+  // Pending variables are a reversible projection, not an authoritative cache write.
+  const favoriteIds = favoriteMutation.isPending
+    ? favoriteMutation.variables ?? preferencesQuery.data?.preferences.favoriteTemplateIds
+    : preferencesQuery.data?.preferences.favoriteTemplateIds;
+  const filteredTemplates = useMemo(() => {
+    const q = tplSearch.trim().toLowerCase();
+    return templates.filter((t) => {
+      if (categoryFilter !== '全部' && t.category !== categoryFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q)
+      );
+    }).sort((a, b) => {
+      return Number(Boolean(favoriteIds?.includes(b.id))) - Number(Boolean(favoriteIds?.includes(a.id)));
+    });
+  }, [templates, tplSearch, categoryFilter, favoriteIds]);
 
   const relaunchTemplate = useMemo(() => {
     if (!relaunchFromId || !relaunchQuery.data) return null;
@@ -354,7 +357,7 @@ export function NewApprovalPage() {
             ) : (
               filteredTemplates.map((tpl) => {
                 const isSelected = activeTemplate?.id === tpl.id;
-                const isFavorite = preferencesQuery.data?.preferences.favoriteTemplateIds.includes(tpl.id) ?? false;
+                const isFavorite = favoriteIds?.includes(tpl.id) ?? false;
                 return (
                   <m.div
                     key={tpl.id}
@@ -401,7 +404,9 @@ export function NewApprovalPage() {
                       data-testid={`favorite-template-${tpl.code}`}
                       className="absolute right-2 top-2 h-8 w-8"
                       disabled={favoriteMutation.isPending || !preferencesQuery.data}
+                      aria-busy={favoriteMutation.isPending}
                       onClick={() => {
+                        if (activeTemplate) setSelected(activeTemplate);
                         const current = preferencesQuery.data?.preferences.favoriteTemplateIds ?? [];
                         favoriteMutation.mutate(isFavorite ? current.filter((id) => id !== tpl.id) : [...current, tpl.id]);
                       }}

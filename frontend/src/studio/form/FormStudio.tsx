@@ -14,6 +14,7 @@ import {
   type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
+  type DragMoveEvent,
   type DragStartEvent,
   type DropAnimation,
 } from '@dnd-kit/core';
@@ -146,11 +147,17 @@ export function FormStudio({
 
   // Pointer-first collision detection prevents jitter when dragging across mixed-span cards.
   const collisionDetection: CollisionDetection = useCallback((args) => {
-    const pointerCollisions = pointerWithin(args);
-    if (pointerCollisions.length > 0) return pointerCollisions;
+    const prioritizeFields = (collisions: ReturnType<CollisionDetection>) => {
+      const fields = collisions.filter((collision) => collision.id !== 'form-canvas-dropzone');
+      return fields.length ? fields : collisions;
+    };
+    if (args.pointerCoordinates) {
+      // Outside the canvas, dropping must cancel instead of snapping to the nearest field.
+      return prioritizeFields(pointerWithin(args));
+    }
     const rectCollisions = rectIntersection(args);
-    if (rectCollisions.length > 0) return rectCollisions;
-    return closestCenter(args);
+    if (rectCollisions.length > 0) return prioritizeFields(rectCollisions);
+    return prioritizeFields(closestCenter(args));
   }, []);
 
   const commitControls = (
@@ -359,41 +366,35 @@ export function FormStudio({
     }
   };
 
-  const handleDragOver = (event: DragOverEvent) => {
+  const resolveDropPosition = (event: DragMoveEvent | DragOverEvent | DragEndEvent): 'before' | 'after' => {
     const { active, over } = event;
-    if (!over) {
+    if (!over || over.id === 'form-canvas-dropzone') return 'after';
+    const overItem = parsed.controls.find((item) => item.key === over.id);
+    const sourceIndex = parsed.controls.findIndex((item) => item.key === active.id);
+    const targetIndex = parsed.controls.findIndex((item) => item.key === over.id);
+    // Keep the visual marker consistent with arrayMove's actual destination.
+    if (sourceIndex >= 0 && targetIndex >= 0) return sourceIndex < targetIndex ? 'after' : 'before';
+    const activeRect = active.rect.current.translated ?? active.rect.current.initial;
+    if (!overItem || !activeRect) return 'after';
+    if (overItem.colSpan === 6) {
+      return activeRect.left + activeRect.width / 2 < over.rect.left + over.rect.width / 2 ? 'before' : 'after';
+    }
+    return activeRect.top + activeRect.height / 2 < over.rect.top + over.rect.height / 2 ? 'before' : 'after';
+  };
+
+  const handleDragOver = (event: DragMoveEvent | DragOverEvent) => {
+    if (!event.over) {
       setOverId(null);
       setOverPosition(null);
       return;
     }
-    const overKey = String(over.id);
-    setOverId(overKey);
-
-    if (overKey === 'form-canvas-dropzone') {
-      setOverPosition('after');
-      return;
-    }
-
-    const overItem = parsed.controls.find((c) => c.key === overKey);
-    const activeRect = active.rect.current.translated ?? active.rect.current.initial;
-    if (overItem && activeRect) {
-      if (overItem.colSpan === 6) {
-        const activeCenterX = activeRect.left + activeRect.width / 2;
-        const overCenterX = over.rect.left + over.rect.width / 2;
-        setOverPosition(activeCenterX < overCenterX ? 'before' : 'after');
-      } else {
-        const activeCenterY = activeRect.top + activeRect.height / 2;
-        const overCenterY = over.rect.top + over.rect.height / 2;
-        setOverPosition(activeCenterY < overCenterY ? 'before' : 'after');
-      }
-    } else {
-      setOverPosition('after');
-    }
+    setOverId(String(event.over.id));
+    setOverPosition(resolveDropPosition(event));
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    const dropPos = overPosition;
+    const dropPos = resolveDropPosition(event);
     clearDragState();
     if (!over) return;
 
@@ -414,8 +415,10 @@ export function FormStudio({
 
     if (activeData?.source === 'canvas' && active.id !== over.id) {
       const oldIndex = parsed.controls.findIndex((c) => c.key === active.id);
-      const newIndex = parsed.controls.findIndex((c) => c.key === over.id);
-      if (oldIndex >= 0 && newIndex >= 0) {
+      const newIndex = over.id === 'form-canvas-dropzone'
+        ? parsed.controls.length - 1
+        : parsed.controls.findIndex((c) => c.key === over.id);
+      if (oldIndex >= 0 && newIndex >= 0 && oldIndex !== newIndex) {
         handleMove(oldIndex, newIndex);
       }
     }
@@ -432,6 +435,7 @@ export function FormStudio({
       measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
+      onDragMove={handleDragOver}
       onDragEnd={handleDragEnd}
       onDragCancel={clearDragState}
     >

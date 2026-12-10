@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { format, isValid, parse } from 'date-fns';
 import { CalendarIcon, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -34,42 +34,44 @@ export function DatePicker({
   className,
 }: DatePickerProps) {
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const selected = parseIsoDate(value);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <div className="relative w-full">
-      <PopoverTrigger asChild>
-        <Button
-          id={id}
-          type="button"
-          variant="outline"
-          disabled={disabled}
-          className={cn(
-            'h-9 w-full justify-between px-3 text-left font-normal',
-            !selected && 'text-muted-foreground',
-            selected && !disabled && 'pr-10',
-            className,
-          )}
-        >
-          <span className="flex items-center gap-2 truncate">
-            <CalendarIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <span>{selected ? format(selected, 'yyyy-MM-dd') : placeholder}</span>
-          </span>
-        </Button>
-      </PopoverTrigger>
-      {selected && !disabled && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="清除日期"
-          className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground"
-          onClick={() => { onChange(undefined); setOpen(false); }}
-        >
-          <X data-oa-icon-motion="close" className="h-3.5 w-3.5" />
-        </Button>
-      )}
+        <PopoverTrigger asChild>
+          <Button
+            ref={triggerRef}
+            id={id}
+            type="button"
+            variant="outline"
+            disabled={disabled}
+            className={cn(
+              'h-9 w-full justify-between px-3 text-left font-normal',
+              !selected && 'text-muted-foreground',
+              selected && !disabled && 'pr-10',
+              className,
+            )}
+          >
+            <span className="flex items-center gap-2 truncate">
+              <CalendarIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <span>{selected ? format(selected, 'yyyy-MM-dd') : placeholder}</span>
+            </span>
+          </Button>
+        </PopoverTrigger>
+        {selected && !disabled && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="清除日期"
+            className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground"
+            onClick={() => { onChange(undefined); setOpen(false); triggerRef.current?.focus(); }}
+          >
+            <X data-oa-icon-motion="close" className="h-3.5 w-3.5" />
+          </Button>
+        )}
       </div>
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar

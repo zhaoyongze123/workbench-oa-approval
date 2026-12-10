@@ -65,4 +65,27 @@ test.describe('UX craftsmanship: navigation and recovery', () => {
     await confirm.getByRole('button', { name: '放弃修改并离开' }).click();
     await expect(page.getByRole('heading', { name: '审批工作台' })).toBeVisible();
   });
+  test('optimistic favorite rolls back after a rejected write', async ({ page }) => {
+    await page.goto('/new');
+    const favorite = page.getByTestId('favorite-template-contract_review');
+    await expect(favorite).toBeEnabled();
+    const before = await favorite.getAttribute('aria-pressed');
+    let releaseFailure = () => {};
+    const pending = new Promise<void>((resolve) => { releaseFailure = resolve; });
+    await page.route('**/api/me/preferences', async (route) => {
+      if (route.request().method() !== 'PUT') { await route.continue(); return; }
+      await pending;
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: '模拟收藏失败' }) });
+    });
+    try {
+      await favorite.click();
+      await expect(favorite).toHaveAttribute('aria-pressed', before === 'true' ? 'false' : 'true');
+      await expect(favorite).toBeDisabled();
+    } finally {
+      releaseFailure();
+    }
+    await expect(favorite).toHaveAttribute('aria-pressed', before ?? 'false');
+    await expect(favorite).toBeEnabled();
+    await expect(page.getByText(/更新模板收藏失败/)).toBeVisible();
+  });
 });
