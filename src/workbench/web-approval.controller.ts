@@ -119,6 +119,7 @@ const returnTaskSchema = z.object({
 
 const commentSchema = z.object({
   content: z.string().trim().min(1).max(2000),
+  idempotencyKey: z.string().min(1).max(128).optional(),
 });
 
 @Controller('api')
@@ -354,8 +355,9 @@ export class WebApprovalController {
   }
 
   @Post('approvals/:id/remind')
-  remindInstance(@Req() req: MemberRequest, @Param('id') id: string) {
-    return this.approvals.remindInstance(req.member.localUserId, id, 'web');
+  remindInstance(@Req() req: MemberRequest, @Param('id') id: string, @Body() body: unknown) {
+    const input = z.object({ idempotencyKey: z.string().min(1).max(128).optional() }).strict().parse(body ?? {});
+    return this.approvals.remindInstance(req.member.localUserId, id, 'web', input.idempotencyKey);
   }
 
   @Post('approvals/:id/comments')
@@ -370,6 +372,7 @@ export class WebApprovalController {
       id,
       parsed.content,
       'web',
+      parsed.idempotencyKey,
     );
   }
 

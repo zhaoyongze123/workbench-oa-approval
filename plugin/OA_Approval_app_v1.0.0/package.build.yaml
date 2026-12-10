@@ -17,6 +17,7 @@ skills:
       - oa.preferences.update
       - oa.approval.search
       - oa.approval.read
+      - oa.approval.recover
       - oa.task.search
       - oa.notification.search
       - oa.notification.mark-read

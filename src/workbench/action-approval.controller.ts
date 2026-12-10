@@ -16,6 +16,8 @@ import { ExposeApi, WorkbenchActor } from '@basilos-ai/workbench-sdk/nestjs';
 import {
   approvalPreviewActionSchema,
   approvalReadSchema,
+  approvalRecoverSchema,
+  remindActionSchema,
   notificationSearchSchema,
   notificationMarkReadSchema,
   searchApprovalActionSchema,
@@ -115,6 +117,14 @@ export class ApprovalActionsController {
   @ExposeApi({ id: 'oa.approval.read', scope: 'oa:read', identities: ['user_delegated'] })
   read(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
     return this.approvals.readInstanceSection(this.resolveActorUser(actor).id, approvalReadSchema.parse(body));
+  }
+
+  @Post('recover')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({ id: 'oa.approval.recover', scope: 'oa:read', identities: ['user_delegated'] })
+  recover(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    return this.approvals.recoverOperation(this.resolveActorUser(actor).id, approvalRecoverSchema.parse(body));
   }
 
   @Post('tasks/search')
@@ -304,9 +314,10 @@ export class ApprovalActionsController {
     scope: 'oa:write',
     identities: ['user_delegated'],
   })
-  remind(@WorkbenchActor() actor: Actor, @Param('id') id: string) {
+  remind(@WorkbenchActor() actor: Actor, @Param('id') id: string, @Body() body: unknown) {
     const user = this.resolveActorUser(actor);
-    return this.approvals.remindInstance(user.id, id, 'gateway');
+    const input = remindActionSchema.parse(body ?? {});
+    return this.approvals.remindInstance(user.id, id, 'gateway', input.idempotencyKey);
   }
 
   @Post(':id/comments')

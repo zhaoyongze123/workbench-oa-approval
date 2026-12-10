@@ -94,6 +94,31 @@ actions:
       section: "{{input.section}}"
       limit: "{{input.limit}}"
       offset: "{{input.offset}}"
+  - key: oa.approval.recover
+    name: 恢复本人审批写操作终态
+    description: 按操作类型和原始业务键查询提交凭据。未找到不代表未执行，勿盲目重试。
+    method: POST
+    url: "{{base}}/api/actions/approvals/recover"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      kind:
+        type: string
+        enum: [create, task, comment, remind, withdraw]
+        required: true
+      instanceId:
+        type: string
+      taskId:
+        type: string
+      idempotencyKey:
+        type: string
+    body:
+      kind: "{{input.kind}}"
+      instanceId: "{{input.instanceId}}"
+      taskId: "{{input.taskId}}"
+      idempotencyKey: "{{input.idempotencyKey}}"
   - key: oa.task.search
     name: 查询本人待办任务
     description: 分页查询本人待办，可按真实审批单ID精确过滤。不得代查其他成员。
@@ -762,6 +787,10 @@ actions:
       id:
         type: string
         required: true
+      idempotencyKey:
+        type: string
+    body:
+      idempotencyKey: "{{input.idempotencyKey}}"
   - key: oa.approval.comment
     name: 添加审批评论
     description: 在有权限查看的审批单下发表评论。

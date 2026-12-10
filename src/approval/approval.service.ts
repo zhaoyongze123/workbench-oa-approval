@@ -464,6 +464,7 @@ export class ApprovalService {
         : [];
 
     const commitTx = this.dbCtx.sqlite.transaction(() => {
+      this.assertActiveWriter(requesterId);
       // 并发幂等竞态兜底
       if (input.idempotencyKey) {
         const dup = this.dbCtx.db
@@ -556,7 +557,74 @@ export class ApprovalService {
     return this.getInstance(requesterId, finalId);
   }
 
+  private operationId(actorId: string, instanceId: string, key: string, kind: string) {
+    return 'op_' + createHash('sha256').update(JSON.stringify([actorId, instanceId, kind, key])).digest('hex');
+  }
+
+  private taskOperationHash(action: string, input: Record<string, unknown>) {
+    const payload = Object.fromEntries(Object.entries(input).filter(([k, v]) =>
+      k !== 'channel' && k !== 'injectFailureBeforeNotify' && v !== undefined));
+    return createHash('sha256').update(canonicalStringify({ action, payload })).digest('hex');
+  }
+
+  private assertActiveWriter(actorId: string) {
+    const actor = this.dbCtx.db.select({ active: users.isActive, platform: users.platformActive })
+      .from(users).where(eq(users.id, actorId)).get();
+    if (!actor || actor.active !== 1 || actor.platform !== 1) throw new ForbiddenException('账号不可用');
+  }
+
+  private taskReplay(actorId: string, instanceId: string, taskId: string, hash: string) {
+    this.assertActiveWriter(actorId);
+    const row = this.dbCtx.db.select().from(auditLogs)
+      .where(eq(auditLogs.id, this.operationId(actorId, instanceId, taskId, 'task'))).get();
+    if (!row) return undefined;
+    const payload = JSON.parse(row.payloadJson) as Record<string, unknown>;
+    if (payload.operationHash !== hash) throw new ConflictException('该任务已提交不同操作，先查询终态');
+    return payload;
+  }
+
+  recoverOperation(actorId: string, input: { kind: 'create' | 'task' | 'comment' | 'remind' | 'withdraw'; instanceId?: string; taskId?: string; idempotencyKey?: string }) {
+    this.assertActiveWriter(actorId);
+    const unknown = { found: false as const };
+    if (input.kind === 'create') {
+      const row = this.dbCtx.db.select({ id: approvalInstances.id, status: approvalInstances.status })
+        .from(approvalInstances).where(and(eq(approvalInstances.requesterId, actorId),
+          eq(approvalInstances.idempotencyKey, input.idempotencyKey!))).get();
+      return row ? { found: true as const, instanceId: row.id, currentStatus: row.status, action: 'instance_created' } : unknown;
+    }
+    const row = this.dbCtx.db.select({ id: approvalInstances.id, status: approvalInstances.status, requesterId: approvalInstances.requesterId })
+      .from(approvalInstances).where(and(eq(approvalInstances.id, input.instanceId!), this.instanceQueryWhere(actorId, {}))).get();
+    if (!row) return unknown;
+    const base = { instanceId: row.id, currentStatus: row.status };
+    if (input.kind === 'task') {
+      const task = this.dbCtx.db.select({ id: approvalTasks.id, status: approvalTasks.status })
+        .from(approvalTasks).where(and(eq(approvalTasks.id, input.taskId!), eq(approvalTasks.instanceId, row.id),
+          eq(approvalTasks.assigneeId, actorId))).get();
+      if (!task) return unknown;
+      const log = this.dbCtx.db.select().from(auditLogs).where(eq(auditLogs.id, this.operationId(actorId, row.id, task.id, 'task'))).get();
+      const payload = log ? JSON.parse(log.payloadJson) as Record<string, unknown> : {};
+      return { ...base, found: Boolean(log), taskId: task.id, taskStatus: task.status,
+        ...(log ? { action: log.action, occurredAt: log.createdAt } : {}),
+        ...(typeof payload.newTaskId === 'string' ? { newTaskId: payload.newTaskId } : {}) };
+    }
+    if (input.kind === 'comment') {
+      const id = 'idem_' + createHash('sha256').update(JSON.stringify([actorId, row.id, input.idempotencyKey])).digest('hex');
+      const comment = this.dbCtx.db.select({ id: approvalComments.id, createdAt: approvalComments.createdAt })
+        .from(approvalComments).where(and(eq(approvalComments.id, id), eq(approvalComments.authorId, actorId), eq(approvalComments.instanceId, row.id))).get();
+      return comment ? { ...base, found: true, action: 'comment_added', occurredAt: comment.createdAt } : unknown;
+    }
+    if (row.requesterId !== actorId) return unknown;
+    if (input.kind === 'withdraw') return { ...base, found: row.status === 'withdrawn', ...(row.status === 'withdrawn' ? { action: 'instance_withdrawn' } : {}) };
+    const log = this.dbCtx.db.select().from(auditLogs).where(eq(auditLogs.id,
+      this.operationId(actorId, row.id, input.idempotencyKey!, 'remind'))).get();
+    return log ? { ...base, found: true, action: log.action, occurredAt: log.createdAt } : unknown;
+  }
+
   async decideTask(actorUserId: string, input: DecideTaskInput) {
+    const operationHash = this.taskOperationHash('decide', { ...input });
+    if (this.taskReplay(actorUserId, input.instanceId, input.taskId, operationHash)) {
+      return this.getInstance(actorUserId, input.instanceId);
+    }
     const instance = this.dbCtx.db
       .select()
       .from(approvalInstances)
@@ -683,6 +751,7 @@ export class ApprovalService {
     const expectedLockVersion = instance.lockVersion;
 
     const commitTx = this.dbCtx.sqlite.transaction(() => {
+      this.assertActiveWriter(actorUserId);
       const casRes = this.dbCtx.db
         .update(approvalInstances)
         .set({
@@ -783,12 +852,13 @@ export class ApprovalService {
       this.dbCtx.db
         .insert(auditLogs)
         .values({
-          id: randomUUID(),
+          id: this.operationId(actorUserId, instance.id, input.taskId, 'task'),
           instanceId: instance.id,
           actorId: actorUserId,
           channel,
           action: `task_${input.decision}`,
           payloadJson: JSON.stringify({
+            operationHash: this.taskOperationHash('decide', { ...input }),
             taskId: targetTask.id,
             stageId: currentStageId,
             stageOutcome,
@@ -805,6 +875,9 @@ export class ApprovalService {
   }
 
   transferTask(actorUserId: string, input: TransferTaskInput) {
+    const operationHash = this.taskOperationHash('transfer', { ...input });
+    const replay = this.taskReplay(actorUserId, input.instanceId, input.taskId, operationHash);
+    if (replay) return { ...this.getInstance(actorUserId, input.instanceId), newTaskId: String(replay.newTaskId) };
     const now = new Date().toISOString();
     const channel: ActionChannel = input.channel ?? 'web';
 
@@ -927,12 +1000,13 @@ export class ApprovalService {
       this.dbCtx.db
         .insert(auditLogs)
         .values({
-          id: randomUUID(),
+          id: this.operationId(actorUserId, instance.id, input.taskId, 'task'),
           instanceId: instance.id,
           actorId: actorUserId,
           channel,
           action: 'task_transferred',
           payloadJson: JSON.stringify({
+            operationHash,
             fromTaskId: task.id,
             newTaskId,
             targetUserId: input.targetUserId,
@@ -974,6 +1048,8 @@ export class ApprovalService {
       if (instance.requesterId !== actorUserId) {
         throw new ForbiddenException('仅发起人可撤回审批单');
       }
+      this.assertActiveWriter(actorUserId);
+      if (instance.status === 'withdrawn') return;
       if (instance.status !== 'pending') {
         throw new ConflictException('仅审批中的单据可撤回');
       }
@@ -1038,6 +1114,7 @@ export class ApprovalService {
     channel: ActionChannel = 'web',
     idempotencyKey?: string,
   ) {
+    this.assertActiveWriter(actorUserId);
     const detail = this.getInstance(actorUserId, instanceId);
     const normalized = content.trim();
     if (!normalized || normalized.length > 2000) throw new BadRequestException('评论内容必须为1至2000字符');
@@ -1054,6 +1131,7 @@ export class ApprovalService {
     }
     const now = new Date().toISOString();
     this.dbCtx.sqlite.transaction(() => {
+      this.assertActiveWriter(actorUserId);
       const existing = this.dbCtx.db.select().from(approvalComments).where(eq(approvalComments.id, commentId)).get();
       if (existing) {
         if (existing.content !== normalized) throw new ConflictException('评论幂等键已用于其他内容');
@@ -1181,6 +1259,11 @@ export class ApprovalService {
     const historicalHidden = actorUserId === instance.requesterId
       ? new Set<string>() : historicalHiddenFields(version.flowSchemaVersion, version.flowRulesJson);
     const restrictedFields = historicalHidden ?? new Set(Object.keys(detail.instance.formData));
+    detail.auditLogs = detail.auditLogs.map(log => {
+      const payload = { ...log.payload };
+      delete payload.operationHash;
+      return { ...log, payload };
+    });
     if (actorUserId !== instance.requesterId) {
       detail.instance.formData = Object.fromEntries(Object.entries(detail.instance.formData).filter(([key]) => !restrictedFields.has(key)));
       detail.auditLogs = detail.auditLogs.map(log => ({ ...log, payload: {} }));
@@ -1586,7 +1669,10 @@ export class ApprovalService {
     actorUserId: string,
     instanceId: string,
     channel: ActionChannel = 'web',
+    idempotencyKey?: string,
   ) {
+    return this.dbCtx.sqlite.transaction(() => {
+    this.assertActiveWriter(actorUserId);
     const instance = this.dbCtx.db
       .select()
       .from(approvalInstances)
@@ -1598,6 +1684,9 @@ export class ApprovalService {
     if (instance.requesterId !== actorUserId) {
       throw new ForbiddenException('仅发起人可催办');
     }
+    const receiptId = idempotencyKey ? this.operationId(actorUserId, instanceId, idempotencyKey, 'remind') : randomUUID();
+    const replay = this.dbCtx.db.select().from(auditLogs).where(eq(auditLogs.id, receiptId)).get();
+    if (replay) return { ok: true, remindedUserIds: (JSON.parse(replay.payloadJson) as { remindedUserIds: string[] }).remindedUserIds };
     if (instance.status !== 'pending') {
       throw new ConflictException('审批实例已结束，无法催办');
     }
@@ -1641,16 +1730,16 @@ export class ApprovalService {
       throw new ConflictException('当前没有待处理的审批任务');
     }
 
-    const remindedUserIds = Array.from(
+    const targetUserIds = Array.from(
       new Set(pendingTasks.map((t) => t.assigneeId)),
     );
     const now = new Date().toISOString();
     // Do not copy potentially hidden fields into durable notification text.
     const titleText = instance.id.slice(0, 8);
 
-    const commitTx = this.dbCtx.sqlite.transaction(() => {
-      for (const userId of remindedUserIds) {
-        this.insertNotification({
+    const remindedUserIds: string[] = [];
+      for (const userId of targetUserIds) {
+        if (this.insertNotification({
           id: randomUUID(),
           userId,
           instanceId: instance.id,
@@ -1659,12 +1748,12 @@ export class ApprovalService {
           content: `发起人催办审批单「${titleText}」，请尽快处理`,
           isRead: 0,
           createdAt: now,
-        });
+        })) remindedUserIds.push(userId);
       }
       this.dbCtx.db
         .insert(auditLogs)
         .values({
-          id: randomUUID(),
+          id: receiptId,
           instanceId: instance.id,
           actorId: actorUserId,
           channel,
@@ -1673,10 +1762,8 @@ export class ApprovalService {
           createdAt: now,
         })
         .run();
-    });
-
-    commitTx();
     return { ok: true, remindedUserIds };
+    }).immediate();
   }
 
   async batchApprove(
@@ -1709,10 +1796,12 @@ export class ApprovalService {
             and(
               eq(approvalTasks.id, item.taskId),
               eq(approvalTasks.instanceId, item.instanceId),
+              eq(approvalTasks.assigneeId, actorUserId),
             ),
           )
           .get();
-        if (taskRow?.taskType === 'handling') {
+        if (!taskRow) throw new NotFoundException('待办任务不存在或不可见');
+        if (taskRow.taskType === 'handling') {
           results.push({
             ...item,
             ok: false,
@@ -1754,6 +1843,13 @@ export class ApprovalService {
       channel?: ActionChannel;
     },
   ) {
+    const operationHash = this.taskOperationHash('return', { ...input });
+    const replay = this.taskReplay(actorUserId, input.instanceId, input.taskId, operationHash);
+    if (replay) return {
+      ...(await this.getInstanceWithUpcoming(actorUserId, input.instanceId)),
+      returnImpact: { targetStageId: String(replay.targetStageId),
+        reopenedStageIds: replay.reopenedStageIds as string[], status: replay.committedStatus as 'pending' | 'approved' | 'rejected' },
+    };
     const instance = this.dbCtx.db
       .select()
       .from(approvalInstances)
@@ -1926,6 +2022,7 @@ export class ApprovalService {
     const expectedLockVersion = instance.lockVersion;
 
     const commitTx = this.dbCtx.sqlite.transaction(() => {
+      this.assertActiveWriter(actorUserId);
       const casRes = this.dbCtx.db
         .update(approvalInstances)
         .set({
@@ -2065,12 +2162,14 @@ export class ApprovalService {
       this.dbCtx.db
         .insert(auditLogs)
         .values({
-          id: randomUUID(),
+          id: this.operationId(actorUserId, instance.id, input.taskId, 'task'),
           instanceId: instance.id,
           actorId: actorUserId,
           channel,
           action: 'task_returned',
           payloadJson: JSON.stringify({
+            operationHash,
+            committedStatus: nextStatus,
             fromTaskId: targetTask.id,
             fromStageId: targetTask.stageId,
             targetStageId: resolvedTargetStageId,
@@ -2218,6 +2317,7 @@ export class ApprovalService {
         : null;
 
     const commitTx = this.dbCtx.sqlite.transaction(() => {
+      this.assertActiveWriter(requesterId);
       if (input.idempotencyKey) {
         const dup = this.dbCtx.db
           .select({
@@ -2548,6 +2648,7 @@ export class ApprovalService {
     const expectedLockVersion = instance.lockVersion;
 
     const commitTx = this.dbCtx.sqlite.transaction(() => {
+      this.assertActiveWriter(actorUserId);
       const casRes = this.dbCtx.db
         .update(approvalInstances)
         .set({
@@ -2732,12 +2833,13 @@ export class ApprovalService {
       this.dbCtx.db
         .insert(auditLogs)
         .values({
-          id: randomUUID(),
+          id: this.operationId(actorUserId, instance.id, input.taskId, 'task'),
           instanceId: instance.id,
           actorId: actorUserId,
           channel,
           action: `task_${input.decision}`,
           payloadJson: JSON.stringify({
+            operationHash: this.taskOperationHash('decide', { ...input }),
             taskId: targetTask.id,
             stageId: targetTask.stageId,
             stageOutcome,
@@ -3099,7 +3201,7 @@ export class ApprovalService {
             ),
       )
       .orderBy(desc(notifications.createdAt))
-      .all();
+      .all().map(row => row.type === 'reminder' ? { ...row, content: '发起人催办审批单，请尽快处理' } : row);
   }
 
   listNotificationsPaged(
@@ -3193,8 +3295,8 @@ export class ApprovalService {
     }).immediate();
   }
 
-  private insertNotification(values: typeof notifications.$inferInsert): void {
-    deliverNotification(this.dbCtx, this.settings?.getAllSettings().notification.inAppEnabled !== false, values);
+  private insertNotification(values: typeof notifications.$inferInsert): boolean {
+    return deliverNotification(this.dbCtx, this.settings?.getAllSettings().notification.inAppEnabled !== false, values);
   }
 
   private isPersonalNotificationEnabled(userId: string, category: 'task' | 'result' | 'cc' | 'reminder') {

@@ -124,3 +124,18 @@ export const approvalPreviewActionSchema = z.object({
   formData: z.record(z.unknown()),
   selectedApprovers: z.record(z.array(z.string().min(1).max(100)).max(100)).optional(),
 }).strict();
+
+export const remindActionSchema = z.object({ idempotencyKey: z.string().min(1).max(128).optional() }).strict();
+
+export const approvalRecoverSchema = z.object({
+  kind: z.enum(['create', 'task', 'comment', 'remind', 'withdraw']),
+  instanceId: z.string().min(1).max(100).optional(),
+  taskId: z.string().min(1).max(100).optional(),
+  idempotencyKey: z.string().min(1).max(128).optional(),
+}).strict().superRefine((v, ctx) => {
+  const valid = v.kind === 'create' ? Boolean(v.idempotencyKey && !v.instanceId && !v.taskId)
+    : v.kind === 'task' ? Boolean(v.instanceId && v.taskId && !v.idempotencyKey)
+    : v.kind === 'withdraw' ? Boolean(v.instanceId && !v.taskId && !v.idempotencyKey)
+    : Boolean(v.instanceId && v.idempotencyKey && !v.taskId);
+  if (!valid) ctx.addIssue({ code: z.ZodIssueCode.custom, message: '恢复查询参数与操作类型不匹配' });
+});

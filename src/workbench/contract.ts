@@ -19,6 +19,7 @@ import {
   commentActionSchema,
   returnActionSchema,
   batchApproveActionSchema,
+  remindActionSchema,
 } from './action-schemas.js';
 
 const object = { type: 'object', additionalProperties: true };
@@ -369,6 +370,8 @@ export function buildOaOpenApiContract(
     '/api/actions/approvals/{id}/remind': {
       post: operation('oa.approval.remind', '发起人催办当前待办', 'post', {
         parameters: [id],
+        requestBody: { ...body(remindActionSchema), required: false },
+        responses: { '201': json({ type: 'object', required: ['ok', 'remindedUserIds'], properties: { ok: { type: 'boolean' }, remindedUserIds: { type: 'array', items: text } } }), '400': errorResponse, '401': errorResponse, '403': errorResponse, '404': errorResponse, '409': errorResponse, '503': errorResponse },
       }),
     },
     '/api/actions/approvals/{id}/comments': {
