@@ -1,3 +1,11 @@
+import { DirectoryService } from './users/directory.service.js';
+import { TemplateQueryService } from './approval/template-query.service.js';
+import { TemplateDesignService } from './approval/template-design.service.js';
+import { TemplateValidationService } from './approval/template-validation.service.js';
+import { FlowSimulationService } from './approval/flow-simulation.service.js';
+import { TemplateDesignCapabilitiesService } from './approval/template-design-capabilities.service.js';
+import { DiscoveryActionsController } from './workbench/action-discovery.controller.js';
+import { TemplateDesignActionsController } from './workbench/action-template-design.controller.js';
 import {
   Module,
   type DynamicModule,
@@ -69,10 +77,16 @@ export class AppModule implements NestModule {
             'oa:read': '读取审批模板、审批单与待办任务',
             'oa:write': '发起、审批、转交、撤回与评论审批单',
             'users.sync': '同步成员资料',
+            'oa:org:read': '搜索审批所需人员、部门与用户组',
+            'oa:template:read': '查询模板摘要、配置与版本',
+            'oa:template:design': '设计、校验和模拟审批模板草稿',
+            'oa:template:publish': '发布及管理正式模板生效状态',
           },
         }),
       ],
       controllers: [
+        DiscoveryActionsController,
+        TemplateDesignActionsController,
         HealthController,
         WebApprovalController,
         UserAdminController,
@@ -86,6 +100,12 @@ export class AppModule implements NestModule {
         UserPreferencesController,
       ],
       providers: [
+        DirectoryService,
+        TemplateQueryService,
+        TemplateDesignService,
+        TemplateValidationService,
+        FlowSimulationService,
+        TemplateDesignCapabilitiesService,
         { provide: APP_FILTER, useClass: ZodExceptionFilter },
         { provide: DB_CONTEXT, useValue: dbCtx },
         { provide: APPLICATION_ID, useValue: config.applicationId },

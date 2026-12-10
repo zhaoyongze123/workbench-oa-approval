@@ -1,4 +1,3 @@
-# Local packaging metadata for build-app-zip.mjs; this file is intentionally excluded from the Workbench ZIP.
 skills:
   - key: oa-approval-operations
     entry: oa-approval-operations/SKILL.md
@@ -13,3 +12,20 @@ skills:
       - oa.approval.comment
       - oa.context.get
       - oa.workbench.summary
+  - key: oa-template-design
+    entry: oa-template-design/SKILL.md
+    actionIds:
+      - oa.directory.search
+      - oa.template.capabilities
+      - oa.template.configure
+      - oa.template.diff
+      - oa.template.duplicate
+      - oa.template.get
+      - oa.template.patch
+      - oa.template.publish
+      - oa.template.restore
+      - oa.template.save-draft
+      - oa.template.search
+      - oa.template.simulate
+      - oa.template.validate
+      - oa.template.versions

@@ -76,7 +76,7 @@ describe('PME-4: Notifications Filter/Pagination & Analytics Approver Leaderboar
         ],
       },
     });
-    await templates.publishTemplate(admin.role, tpl.id);
+    await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
     const inst = await approvals.createInstance(requester.id, {
       templateId: tpl.id,

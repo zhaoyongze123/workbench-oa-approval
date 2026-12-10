@@ -270,26 +270,40 @@ function TemplateStudioEditor({
 
   const restoreMutation = useMutation({
     mutationFn: (version: TemplateVersionSummary) =>
-      api.restoreTemplateVersion(template.id, version.id, draftLockVersion),
+      api.restoreTemplateVersion(
+        template.id,
+        version.id,
+        draftLockVersion,
+        version.canRestoreFullDesign ? 'full' : 'form-only',
+      ),
     onSuccess: async (updated, version) => {
       setDraftLockVersion(updated.lockVersion);
       setVersionConflict(false);
+      setName(updated.name);
+      setCategory(updated.category);
+      setDescription(updated.description);
       const nextForm = updated.formSchema ?? { type: 'object', properties: {} };
       const nextUi = updated.uiSchema ?? {};
+      const nextFlow = updated.flowConfig;
       setFormSchema(nextForm);
       setUiSchema(nextUi);
+      setFlowConfig(nextFlow);
       setSavedSnapshot(
         JSON.stringify({
-          name,
-          category,
-          description,
+          name: updated.name,
+          category: updated.category,
+          description: updated.description,
           formSchema: nextForm,
           uiSchema: nextUi,
-          flowConfig,
+          flowConfig: nextFlow,
         }),
       );
       setPendingRestoreVersion(null);
-      toast.success(`已将 v${version.versionNo} 恢复为当前草稿`);
+      toast.success(
+        version.canRestoreFullDesign
+          ? `已将 v${version.versionNo} 的完整设计恢复为草稿；当前生效发起范围保持不变。`
+          : `已仅恢复 v${version.versionNo} 的表单与布局；流程、模板信息和当前生效发起范围保持不变。`,
+      );
       await queryClient.invalidateQueries({ queryKey: ['admin-templates'] });
     },
     onError: (err) => {
@@ -609,7 +623,7 @@ function TemplateStudioEditor({
                                 onClick={() => setPendingRestoreVersion(v)}
                               >
                                 <RotateCcw className="h-3.5 w-3.5" />
-                                恢复为草稿
+                                {v.canRestoreFullDesign ? '恢复完整设计' : '仅恢复表单'}
                               </Button>
                             </div>
                           </TableCell>
@@ -687,8 +701,12 @@ function TemplateStudioEditor({
         open={Boolean(pendingRestoreVersion)}
         onOpenChange={(open) => !open && setPendingRestoreVersion(null)}
         title={`确认将 v${pendingRestoreVersion?.versionNo ?? ''} 恢复为当前草稿？`}
-        description="恢复后将覆盖当前未发布的表单草稿配置，您可在表单设计器中继续编辑或重新发布。"
-        confirmLabel="确认恢复"
+        description={
+          pendingRestoreVersion?.canRestoreFullDesign
+            ? '将恢复该版本的模板信息、表单、布局和流程为当前草稿。当前生效的发起范围保持不变；恢复后可继续编辑或重新发布。'
+            : '该历史版本没有完整的流程设计快照。本操作只恢复表单和布局，保留当前草稿流程、模板信息及当前生效的发起范围。'
+        }
+        confirmLabel={pendingRestoreVersion?.canRestoreFullDesign ? '确认恢复完整设计' : '确认仅恢复表单'}
         loading={restoreMutation.isPending}
         onConfirm={() => {
           if (pendingRestoreVersion) {

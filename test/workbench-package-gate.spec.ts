@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import yaml from 'yaml';
 import JSZip from 'jszip';
-import { buildAppZip, validateContractManifest } from '../scripts/build-app-zip.mjs';
+import { buildAppZip, buildSkillPublishDocument, validateContractManifest } from '../scripts/build-app-zip.mjs';
 
 const sourcePackage = path.resolve('plugin/OA_Approval_app_v1.0.0');
 const tempDirs: string[] = [];
@@ -31,6 +31,7 @@ function fixture() {
       ...Object.keys(action.query ?? {}).map((name) => ({
         name,
         in: 'query',
+        required: action.input[name].required === true,
         schema: { type: action.input[name].type, enum: action.input[name].enum },
       })),
     ];
@@ -97,14 +98,27 @@ describe('Workbench app package consistency gate', () => {
     const output = path.join(f.packageDir, 'out.zip');
     await buildAppZip(output, undefined, f.contract, f.packageDir);
     const zip = await JSZip.loadAsync(fs.readFileSync(output));
-    expect(Object.entries(zip.files).filter(([, entry]) => !entry.dir).map(([name]) => name).sort()).toEqual([
-      'icon.svg',
-      'manifest.yaml',
-      'oa-approval-operations/SKILL.md',
-      'oa-approval-operations/references/operations.md',
-      'oa-workbench-summary/SKILL.md',
-      'oa-workbench-summary/references/guide.md',
-    ]);
+    const expectedFiles = ['icon.svg', 'manifest.yaml'];
+    for (const skill of f.config.skills) {
+      expectedFiles.push(skill.entry);
+      const references = path.join(path.dirname(skill.entry), 'references');
+      if (fs.existsSync(path.join(f.packageDir, references))) {
+        for (const name of fs.readdirSync(path.join(f.packageDir, references), {
+          recursive: true,
+        })) {
+          const relative = path.posix.join(references, String(name));
+          if (fs.statSync(path.join(f.packageDir, relative)).isFile())
+            expectedFiles.push(relative);
+        }
+      }
+    }
+    expect(
+      Object.entries(zip.files)
+        .filter(([, entry]) => !entry.dir)
+        .map(([name]) => name)
+        .sort(),
+    ).toEqual(expectedFiles.sort());
+    expect(zip.file('package.build.yaml')).toBeNull();
   });
 
   it('rejects a Skill reference to a missing file', () => {
@@ -142,6 +156,111 @@ describe('Workbench app package consistency gate', () => {
     f.manifest.actions.find((action: { key: string }) => action.key === 'oa.approval.list').input.unused = { type: 'string' };
     fs.writeFileSync(f.manifestPath, yaml.stringify(f.manifest));
     expect(() => validateContractManifest(f.contract, f.packageDir)).toThrow('未映射输入');
+  });
+
+  it('resolves local schema refs and unions anyOf/oneOf request fields with required intersection', () => {
+    const f = fixture();
+    f.contract.components = { schemas: {
+      CreateRequest: { oneOf: [
+        { $ref: '#/components/schemas/CreateVariantA' },
+        { $ref: '#/components/schemas/CreateVariantB' },
+      ] },
+      CreateVariantA: {
+        type: 'object',
+        properties: {
+          templateId: { type: 'string' },
+          formData: { $ref: '#/components/schemas/RecursiveFormData' },
+          idempotencyKey: { type: 'string' },
+        },
+        required: ['templateId', 'formData', 'idempotencyKey'],
+      },
+      CreateVariantB: {
+        type: 'object',
+        properties: {
+          templateId: { type: 'string' },
+          formData: { $ref: '#/components/schemas/RecursiveFormData' },
+          selectedApprovers: { type: 'object' },
+        },
+        required: ['templateId', 'formData', 'selectedApprovers'],
+      },
+      RecursiveFormData: {
+        type: 'object',
+        properties: { child: { $ref: '#/components/schemas/RecursiveNode' } },
+      },
+      RecursiveNode: {
+        type: 'object',
+        properties: { child: { $ref: '#/components/schemas/RecursiveNode' } },
+      },
+    } };
+    f.contract.paths['/api/actions/approvals'].post.requestBody.content['application/json'].schema = {
+      $ref: '#/components/schemas/CreateRequest',
+    };
+    expect(validateContractManifest(f.contract, f.packageDir).schemaVersion).toBe(2);
+
+    const anyOf = fixture();
+    anyOf.contract.components = structuredClone(f.contract.components);
+    delete anyOf.contract.components.schemas.CreateRequest.oneOf;
+    anyOf.contract.components.schemas.CreateRequest.anyOf = [
+      { $ref: '#/components/schemas/CreateVariantA' },
+      { $ref: '#/components/schemas/CreateVariantB' },
+    ];
+    anyOf.contract.paths['/api/actions/approvals'].post.requestBody.content['application/json'].schema = {
+      $ref: '#/components/schemas/CreateRequest',
+    };
+    expect(validateContractManifest(anyOf.contract, anyOf.packageDir).schemaVersion).toBe(2);
+  });
+
+  it('rejects external, missing, cyclic and mismatched local schema references', () => {
+    const external = fixture();
+    external.contract.paths['/api/actions/approvals'].post.requestBody.content['application/json'].schema = {
+      $ref: 'https://example.com/schema.json',
+    };
+    expect(() => validateContractManifest(external.contract, external.packageDir)).toThrow('仅支持 components/schemas');
+
+    const missing = fixture();
+    missing.contract.paths['/api/actions/approvals'].post.requestBody.content['application/json'].schema = {
+      $ref: '#/components/schemas/Missing',
+    };
+    expect(() => validateContractManifest(missing.contract, missing.packageDir)).toThrow('引用目标不存在');
+
+    const cyclic = fixture();
+    cyclic.contract.components = { schemas: {
+      LoopA: { $ref: '#/components/schemas/LoopB' },
+      LoopB: { $ref: '#/components/schemas/LoopA' },
+    } };
+    cyclic.contract.paths['/api/actions/approvals'].post.requestBody.content['application/json'].schema = {
+      $ref: '#/components/schemas/LoopA',
+    };
+    expect(() => validateContractManifest(cyclic.contract, cyclic.packageDir)).toThrow('直接循环');
+
+    const mismatch = fixture();
+    mismatch.contract.paths['/api/actions/approvals'].post.requestBody.content['application/json'].schema.anyOf = [
+      { type: 'object', properties: { templateId: { type: 'string' }, formData: { type: 'string' } }, required: ['templateId', 'formData'] },
+      { type: 'object', properties: { templateId: { type: 'string' }, formData: { type: 'object' } }, required: ['templateId', 'formData'] },
+    ];
+    expect(() => validateContractManifest(mismatch.contract, mismatch.packageDir)).toThrow('参数类型不一致');
+  });
+
+  it('builds the selected Skill publish payload from package.build.yaml', () => {
+    const f = fixture();
+    fs.mkdirSync(path.join(f.packageDir, 'oa-workbench-summary', 'references'), { recursive: true });
+    fs.writeFileSync(path.join(f.packageDir, 'oa-workbench-summary', 'SKILL.md'), '# Summary\nAction: `oa.approval.list`.\n');
+    fs.writeFileSync(path.join(f.packageDir, 'oa-workbench-summary', 'references', 'guide.md'), '# Guide\n');
+    f.config.skills.push({
+      key: 'oa-workbench-summary',
+      entry: 'oa-workbench-summary/SKILL.md',
+      actionIds: ['oa.approval.list'],
+    });
+    fs.writeFileSync(f.configPath, yaml.stringify(f.config));
+    expect(buildSkillPublishDocument(f.packageDir, 'oa-workbench-summary')).toEqual({
+      key: 'oa-workbench-summary',
+      actionIds: ['oa.approval.list'],
+      files: [
+        { path: 'SKILL.md', content: '# Summary\nAction: `oa.approval.list`.\n' },
+        { path: 'references/guide.md', content: '# Guide\n' },
+      ],
+    });
+    expect(() => buildSkillPublishDocument(f.packageDir)).toThrow('必须指定 --skill-key');
   });
 
   it('rejects unknown and duplicate Action IDs', () => {

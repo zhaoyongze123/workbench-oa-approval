@@ -90,7 +90,7 @@ describe('Approval Domain Hardening & Disk SQLite Persistence', () => {
         ],
       },
     });
-    await templates.publishTemplate(admin.role, tpl.id);
+    await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
     const created = await approvals.createInstance(reqUser.id, {
       templateId: tpl.id,
@@ -160,7 +160,7 @@ describe('Approval Domain Hardening & Disk SQLite Persistence', () => {
         stages: [{ id: 's1', name: 'S1', mode: 'any', assigneeIds: ['non_existent'] }],
       },
     });
-    await expect(templates.publishTemplate(admin.role, badTpl.id)).rejects.toThrow(
+    await expect(templates.publishTemplate(admin.role, badTpl.id, badTpl.lockVersion)).rejects.toThrow(
       /审批人不存在/,
     );
 
@@ -254,7 +254,7 @@ describe('Approval Domain Hardening & Disk SQLite Persistence', () => {
           ],
         },
       });
-      await templates1.publishTemplate(admin.role, tpl.id);
+      await templates1.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
       const created = await approvals1.createInstance(reqUser.id, {
         templateId: tpl.id,
@@ -495,7 +495,11 @@ describe('Approval Domain Hardening & Disk SQLite Persistence', () => {
         ],
       },
     });
-    await templates.publishTemplate('admin', mgrAndRoleTpl.id);
+    await templates.publishTemplate(
+      'admin',
+      mgrAndRoleTpl.id,
+      mgrAndRoleTpl.lockVersion,
+    );
 
     // Missing manager -> rejected with clear error
     await expect(

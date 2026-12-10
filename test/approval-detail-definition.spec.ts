@@ -82,7 +82,7 @@ describe('Approval detail definition snapshot', () => {
           ],
         },
       });
-      await templates.publishTemplate(admin.role, v1.id);
+      await templates.publishTemplate(admin.role, v1.id, v1.lockVersion);
 
       const created = await approvals.createInstance(requester.id, {
         templateId: v1.id,
@@ -123,7 +123,7 @@ describe('Approval detail definition snapshot', () => {
         },
       });
       expect(v2.id).toBe(v1.id);
-      await templates.publishTemplate(admin.role, v2.id);
+      await templates.publishTemplate(admin.role, v2.id, v2.lockVersion);
 
       const historicalDetail = approvals.getInstance(
         requester.id,

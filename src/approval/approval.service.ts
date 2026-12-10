@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import AjvModule from 'ajv';
 import addFormatsModule from 'ajv-formats';
-import { and, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import { AttachmentService } from '../attachment/attachment.service.js';
 import type { DatabaseContext } from '../db/database.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -20,6 +20,7 @@ import {
   approvalInstances,
   approvalTasks,
   approvalTemplateVersions,
+  approvalWorkflowCheckpoints,
   auditLogs,
   notifications,
   userPreferences,
@@ -73,6 +74,29 @@ export interface PreviewFlowStageDto {
   assigneeIds: string[];
   autoPassedReason?: string;
   unresolved?: boolean;
+}
+
+interface ReturnCandidateDto {
+  targetStageId: string;
+  targetStageName: string;
+  reopenedStages: Array<{
+    stageId: string;
+    name: string;
+    mode: 'all' | 'any' | 'sequential';
+    assigneeCount: number;
+    autoPassed: boolean;
+    unresolved: boolean;
+  }>;
+}
+
+interface ReturnCandidateInternal extends ReturnCandidateDto {
+  activationId: string;
+}
+
+function taskNodeBudget(flowRules: Record<string, CompiledStageRuleV2>): number {
+  return Object.entries(flowRules).filter(
+    ([id, rule]) => !id.startsWith('__') && Boolean(rule && typeof rule === 'object'),
+  ).length;
 }
 
 export interface ListInstancesQuery {
@@ -134,6 +158,157 @@ export class ApprovalService {
     this.ajv = new AjvCtor({ allErrors: true, useDefaults: true });
     this.ajv.addKeyword('x-oa');
     addFormats(this.ajv);
+  }
+
+  private insertWorkflowCheckpoint(input: {
+    activationId: string;
+    instanceId: string;
+    parentActivationId: string | null;
+    stateJson: string;
+    waitingStageIds: string[];
+    selectedApprovers?: Record<string, string[]>;
+    createdAt: string;
+  }) {
+    this.dbCtx.db
+      .insert(approvalWorkflowCheckpoints)
+      .values({
+        id: input.activationId,
+        instanceId: input.instanceId,
+        parentActivationId: input.parentActivationId,
+        stateJson: input.stateJson,
+        waitingStageIdsJson: JSON.stringify(input.waitingStageIds),
+        selectedApproversJson: JSON.stringify(input.selectedApprovers ?? {}),
+        createdAt: input.createdAt,
+      })
+      .run();
+  }
+
+  private getReturnCandidates(
+    instance: typeof approvalInstances.$inferSelect,
+    tasks: Array<typeof approvalTasks.$inferSelect>,
+    currentTask: typeof approvalTasks.$inferSelect,
+    flowRules: Record<string, CompiledStageRuleV2>,
+    returnPolicy: 'reject_end' | 'return_to_previous' | 'return_to_stage',
+    returnTargetStageId?: string,
+  ): ReturnCandidateInternal[] {
+    if (returnPolicy === 'reject_end' || !instance.currentActivationId) return [];
+
+    const checkpoints = this.dbCtx.db
+      .select()
+      .from(approvalWorkflowCheckpoints)
+      .where(eq(approvalWorkflowCheckpoints.instanceId, instance.id))
+      .all();
+    const byId = new Map(checkpoints.map((checkpoint) => [checkpoint.id, checkpoint]));
+    const current = byId.get(instance.currentActivationId);
+    if (!current) return [];
+
+    const lineage: typeof checkpoints = [];
+    const seen = new Set<string>();
+    let cursor: (typeof checkpoints)[number] | undefined = current;
+    let invalidLineage = false;
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      lineage.push(cursor);
+      if (cursor.parentActivationId) {
+        const parent = byId.get(cursor.parentActivationId);
+        if (!parent) {
+          invalidLineage = true;
+          break;
+        }
+        cursor = parent;
+      } else {
+        cursor = undefined;
+      }
+    }
+    if (cursor || invalidLineage) return [];
+    lineage.reverse();
+    if (lineage.length < 2) return [];
+
+    const currentRule = flowRules[currentTask.stageId];
+    if (!currentRule) return [];
+    const latestByStage = new Map<string, ReturnCandidateInternal>();
+    for (let checkpointIndex = 0; checkpointIndex < lineage.length - 1; checkpointIndex++) {
+      const checkpoint = lineage[checkpointIndex]!;
+      const waitingStageIds = JSON.parse(checkpoint.waitingStageIdsJson) as string[];
+      // 等待批次中包含当前节点时，它只是同一并行激活的兄弟节点，不是前置节点。
+      if (waitingStageIds.includes(currentTask.stageId)) continue;
+      const selectedApprovers = JSON.parse(
+        checkpoint.selectedApproversJson || '{}',
+      ) as Record<string, string[]>;
+      const ancestorIds = new Set(lineage.slice(0, checkpointIndex).map((c) => c.id));
+      const priorApprovedUserIds = new Set(
+        tasks
+          .filter(
+            (task) =>
+              task.status === 'approved' &&
+              task.activationId !== null &&
+              ancestorIds.has(task.activationId),
+          )
+          .map((task) => task.assigneeId),
+      );
+
+      for (const targetStageId of waitingStageIds) {
+        if (returnPolicy === 'return_to_stage' && targetStageId !== returnTargetStageId) {
+          continue;
+        }
+        const targetRule = flowRules[targetStageId];
+        const targetWasHandled = tasks.some(
+          (task) =>
+            task.activationId === checkpoint.id &&
+            task.stageId === targetStageId &&
+            task.status === 'approved',
+        );
+        if (!targetRule || !targetWasHandled) continue;
+
+        const reopenedStages = waitingStageIds.map((stageId) => {
+          const rule = flowRules[stageId];
+          if (!rule) {
+            return {
+              stageId,
+              name: stageId,
+              mode: 'any' as const,
+              assigneeCount: 0,
+              autoPassed: false,
+              unresolved: true,
+            };
+          }
+          try {
+            const resolved = this.approverResolver.resolveStageApprovers({
+              rule,
+              requesterId: instance.requesterId,
+              formData: JSON.parse(instance.formDataJson) as Record<string, unknown>,
+              selectedApprovers,
+              priorApprovedUserIds,
+            });
+            return {
+              stageId,
+              name: rule.name,
+              mode: rule.mode,
+              assigneeCount: resolved.assigneeIds.length,
+              autoPassed: Boolean(resolved.autoPassedReason),
+              unresolved: false,
+            };
+          } catch {
+            return {
+              stageId,
+              name: rule.name,
+              mode: rule.mode,
+              assigneeCount: 0,
+              autoPassed: false,
+              unresolved: true,
+            };
+          }
+        });
+        latestByStage.set(targetStageId, {
+          targetStageId,
+          targetStageName: targetRule.name,
+          reopenedStages,
+          activationId: checkpoint.id,
+        });
+      }
+    }
+
+    return [...latestByStage.values()];
   }
 
   private validateFormData(
@@ -982,6 +1157,20 @@ export class ApprovalService {
           actionPermissions: rule?.actionPermissions,
           returnPolicy: rule?.returnPolicy ?? 'reject_end',
           returnTargetStageId: rule?.returnTargetStageId,
+          returnCandidates: rule
+            ? this.getReturnCandidates(
+                instance,
+                tasks,
+                myPending,
+                rawRules,
+                rule.returnPolicy ?? 'reject_end',
+                rule.returnTargetStageId,
+              ).map((candidate) => ({
+                targetStageId: candidate.targetStageId,
+                targetStageName: candidate.targetStageName,
+                reopenedStages: candidate.reopenedStages,
+              }))
+            : [],
         };
       }
 
@@ -1006,7 +1195,11 @@ export class ApprovalService {
     const detail = this.getInstance(actorUserId, instanceId);
     const upcomingStages: PreviewFlowStageDto[] = [];
     if (detail.instance.status !== 'pending') {
-      return { ...detail, upcomingStages };
+      return {
+        ...detail,
+        upcomingStages,
+        upcomingStatus: { status: 'complete' as const, truncated: false },
+      };
     }
 
     const row = this.dbCtx.db
@@ -1018,14 +1211,23 @@ export class ApprovalService {
       .where(eq(approvalInstances.id, instanceId))
       .get();
     if (!row?.bpmnStateJson) {
-      return { ...detail, upcomingStages };
+      return {
+        ...detail,
+        upcomingStages,
+        upcomingStatus: { status: 'unavailable' as const, truncated: false },
+      };
     }
 
     const version = this.templates.getVersionById(row.templateVersionId);
     if ((version.flowSchemaVersion ?? 1) !== 2) {
-      return { ...detail, upcomingStages };
+      return {
+        ...detail,
+        upcomingStages,
+        upcomingStatus: { status: 'unavailable' as const, truncated: false },
+      };
     }
 
+    let simulationStatus: 'complete' | 'truncated' | 'failed' = 'complete';
     try {
       const rawRules = JSON.parse(version.flowRulesJson) as Record<string, unknown>;
       const flowRules = rawRules as Record<string, CompiledStageRuleV2>;
@@ -1038,9 +1240,16 @@ export class ApprovalService {
       const visitedCc = new Set<string>();
       const toSignal = Array.from(visitedStages);
       let stateJson = row.bpmnStateJson;
+      let signals = 0;
+      const budget = taskNodeBudget(flowRules);
 
-      for (let hop = 0; hop < 15 && toSignal.length > 0; hop++) {
+      while (toSignal.length > 0) {
+        if (signals >= budget) {
+          simulationStatus = 'truncated';
+          break;
+        }
         const stageId = toSignal.shift()!;
+        signals += 1;
         const step = await this.bpmn.signalStageV2(stateJson, stageId, {
           approved: true,
           outcome: 'approved',
@@ -1099,10 +1308,17 @@ export class ApprovalService {
         }
       }
     } catch {
-      // Ignore simulation errors on historical snapshots so detail view remains available
+      simulationStatus = 'failed';
     }
 
-    return { ...detail, upcomingStages };
+    return {
+      ...detail,
+      upcomingStages,
+      upcomingStatus: {
+        status: simulationStatus,
+        truncated: simulationStatus === 'truncated',
+      },
+    };
   }
 
   async previewFlow(
@@ -1112,7 +1328,11 @@ export class ApprovalService {
       formData: Record<string, unknown>;
       selectedApprovers?: Record<string, string[]>;
     },
-  ): Promise<{ stages: PreviewFlowStageDto[] }> {
+  ): Promise<{
+    stages: PreviewFlowStageDto[];
+    status: 'complete' | 'truncated' | 'not_simulated';
+    truncated: boolean;
+  }> {
     this.templates.assertCanLaunchTemplate(actorUserId, input.templateId);
     const version = this.templates.getLatestPublishedVersion(input.templateId);
     const parsedSchema = JSON.parse(version.formSchemaJson) as Record<string, unknown>;
@@ -1147,7 +1367,7 @@ export class ApprovalService {
           unresolved,
         });
       }
-      return { stages };
+      return { stages, status: 'not_simulated', truncated: false };
     }
 
     const flowRules = rawRules as Record<string, CompiledStageRuleV2>;
@@ -1225,8 +1445,16 @@ export class ApprovalService {
       recordWaiting(step.waitingStageIds);
     }
 
-    for (let hop = 0; hop < 20 && step.status === 'waiting' && toSignal.length > 0; hop++) {
+    const budget = taskNodeBudget(flowRules);
+    let signals = 0;
+    let truncated = false;
+    while (step.status === 'waiting' && toSignal.length > 0) {
+      if (signals >= budget) {
+        truncated = true;
+        break;
+      }
       const stageId = toSignal.shift()!;
+      signals += 1;
       step = await this.bpmn.signalStageV2(step.stateJson, stageId, {
         approved: true,
         outcome: 'approved',
@@ -1238,7 +1466,12 @@ export class ApprovalService {
       }
     }
 
-    return { stages };
+    truncated ||= step.status === 'waiting' && toSignal.length > 0;
+    return {
+      stages,
+      status: truncated ? 'truncated' : 'complete',
+      truncated,
+    };
   }
 
   remindInstance(
@@ -1410,6 +1643,8 @@ export class ApprovalService {
       taskId: string;
       targetStageId?: string;
       comment: string;
+      expectedLockVersion?: number;
+      expectedReopenedStageIds?: string[];
       channel?: ActionChannel;
     },
   ) {
@@ -1424,6 +1659,13 @@ export class ApprovalService {
     if (instance.status !== 'pending') {
       throw new ConflictException('审批实例已结束，无法退回');
     }
+    if (
+      input.expectedLockVersion !== undefined &&
+      (!Number.isInteger(input.expectedLockVersion) ||
+        input.expectedLockVersion !== instance.lockVersion)
+    ) {
+      throw new ConflictException('退回预览已过期，请刷新审批详情并重新确认影响范围');
+    }
 
     const allTasks = this.dbCtx.db
       .select()
@@ -1431,8 +1673,8 @@ export class ApprovalService {
       .where(eq(approvalTasks.instanceId, instance.id))
       .all();
     const targetTask = allTasks.find((t) => t.id === input.taskId);
-    if (!targetTask) {
-      throw new NotFoundException('审批任务不存在');
+    if (!targetTask || targetTask.status !== 'pending') {
+      throw new NotFoundException('待办任务不存在或已处理');
     }
     this.policy.assertCanActOnTask(actorUserId, targetTask);
 
@@ -1452,74 +1694,126 @@ export class ApprovalService {
     }
 
     let resolvedTargetStageId: string | undefined;
+    if (!currentRule) {
+      throw new BadRequestException('当前审批节点缺少有效流程规则，无法退回');
+    }
+    if (!instance.currentActivationId) {
+      throw new ConflictException(
+        '该历史审批单没有安全的流程恢复快照，无法自动退回。请驳回后由发起人重新提交，或联系管理员处理。',
+      );
+    }
+    const candidates = this.getReturnCandidates(
+      instance,
+      allTasks,
+      targetTask,
+      flowRules,
+      returnPolicy,
+      currentRule.returnTargetStageId,
+    );
+    if (candidates.length === 0) {
+      throw new BadRequestException('当前流程没有可安全退回的已处理节点');
+    }
+
     if (returnPolicy === 'return_to_stage') {
-      resolvedTargetStageId =
-        input.targetStageId ?? currentRule?.returnTargetStageId;
-    } else if (returnPolicy === 'return_to_previous') {
-      const prevApproved = allTasks
-        .filter(
-          (t) =>
-            t.status === 'approved' && t.stageId !== targetTask.stageId,
-        )
-        .at(-1);
-      resolvedTargetStageId = prevApproved?.stageId;
-    }
-
-    if (!resolvedTargetStageId) {
-      throw new BadRequestException('当前为首节点或未配置退回目标节点，无法退回');
-    }
-    if (resolvedTargetStageId === targetTask.stageId) {
-      throw new BadRequestException('不能退回到当前所在节点');
-    }
-    const destRule = flowRules[resolvedTargetStageId];
-    if (!destRule) {
-      throw new BadRequestException('目标退回节点不存在');
-    }
-
-    const formData = JSON.parse(instance.formDataJson) as Record<
-      string,
-      unknown
-    >;
-
-    // Rewind BPMN state by replaying from start until waitingStageIds includes resolvedTargetStageId
-    let step = await this.bpmn.startProcessV2(version.bpmnXml, {
-      form: formData,
-      requesterId: instance.requesterId,
-    });
-
-    for (let hop = 0; hop < 20 && step.status === 'waiting'; hop++) {
-      if (step.waitingStageIds.includes(resolvedTargetStageId)) {
-        break;
-      }
-      const nextToSignal = step.waitingStageIds[0];
-      if (!nextToSignal) break;
-      step = await this.bpmn.signalStageV2(step.stateJson, nextToSignal, {
-        approved: true,
-        outcome: 'approved',
-        form: formData,
+      resolvedTargetStageId = currentRule.returnTargetStageId;
+    } else if (input.targetStageId) {
+      resolvedTargetStageId = input.targetStageId;
+    } else if (candidates.length === 1) {
+      resolvedTargetStageId = candidates[0]!.targetStageId;
+    } else {
+      throw new BadRequestException({
+        message: '当前并行流程有多个可退回节点，请先选择退回目标',
+        targetStageIds: candidates.map((candidate) => candidate.targetStageId),
       });
     }
-
-    if (
-      step.status !== 'waiting' ||
-      !step.waitingStageIds.includes(resolvedTargetStageId)
-    ) {
-      throw new BadRequestException('目标退回节点不在当前审批路径中');
+    const selectedCandidate = candidates.find(
+      (candidate) => candidate.targetStageId === resolvedTargetStageId,
+    );
+    if (!selectedCandidate) {
+      throw new BadRequestException('目标节点不在本轮实际经过的可退回路径中');
+    }
+    if (input.expectedReopenedStageIds) {
+      const expected = [...input.expectedReopenedStageIds].sort();
+      const actual = selectedCandidate.reopenedStages.map((stage) => stage.stageId).sort();
+      if (
+        new Set(expected).size !== expected.length ||
+        expected.length !== actual.length ||
+        expected.some((stageId, index) => stageId !== actual[index])
+      ) {
+        throw new ConflictException('退回影响范围已变化，请刷新审批详情并重新确认');
+      }
+    }
+    const targetCheckpoint = this.dbCtx.db
+      .select()
+      .from(approvalWorkflowCheckpoints)
+      .where(
+        and(
+          eq(approvalWorkflowCheckpoints.id, selectedCandidate.activationId),
+          eq(approvalWorkflowCheckpoints.instanceId, instance.id),
+        ),
+      )
+      .get();
+    if (!targetCheckpoint) {
+      throw new ConflictException('目标流程活动快照已缺失，未提交退回');
     }
 
-    const resolvedAssignees = this.approverResolver.resolveStageApprovers({
-      rule: destRule,
+    const formData = JSON.parse(instance.formDataJson) as Record<string, unknown>;
+    const selectedApprovers = JSON.parse(
+      targetCheckpoint.selectedApproversJson || '{}',
+    ) as Record<string, string[]>;
+    const waitingStageIds = JSON.parse(
+      targetCheckpoint.waitingStageIdsJson,
+    ) as string[];
+    const checkpointRows = this.dbCtx.db
+      .select()
+      .from(approvalWorkflowCheckpoints)
+      .where(eq(approvalWorkflowCheckpoints.instanceId, instance.id))
+      .all();
+    const checkpointById = new Map(
+      checkpointRows.map((checkpoint) => [checkpoint.id, checkpoint]),
+    );
+    const ancestorIds = new Set<string>();
+    let ancestorId = targetCheckpoint.parentActivationId;
+    while (ancestorId && !ancestorIds.has(ancestorId)) {
+      ancestorIds.add(ancestorId);
+      const ancestor = checkpointById.get(ancestorId);
+      ancestorId = ancestor?.parentActivationId ?? null;
+    }
+    const priorApprovedUserIds = new Set(
+      allTasks
+        .filter(
+          (task) =>
+            task.status === 'approved' &&
+            task.activationId !== null &&
+            ancestorIds.has(task.activationId),
+        )
+        .map((task) => task.assigneeId),
+    );
+
+    // 直接恢复已持久化等待快照，不重放前缀条件；引擎只在后续signal时接收当前表单值。
+    const resolved = await this.resolveV2AutoPasses({
+      initialStep: {
+        status: 'waiting',
+        waitingStageIds,
+        ccTriggeredIds: [],
+        stateJson: targetCheckpoint.stateJson,
+      },
+      flowRules,
       requesterId: instance.requesterId,
       formData,
-      priorApprovedUserIds: new Set(),
+      selectedApprovers,
+      priorApprovedUserIds,
+      existingWaitingStageIds: new Set(),
+      stageNodeBudget: taskNodeBudget(flowRules),
     });
-    const nextAssigneeIds =
-      destRule.mode === 'sequential'
-        ? resolvedAssignees.assigneeIds.slice(0, 1)
-        : resolvedAssignees.assigneeIds;
-    if (nextAssigneeIds.length === 0) {
-      throw new BadRequestException('目标退回节点未匹配到可用审批人');
-    }
+    const restoredWaitingStageIds = resolved.step.waitingStageIds;
+    const nextStatus =
+      resolved.step.status === 'waiting' && restoredWaitingStageIds.length > 0
+        ? 'pending'
+        : 'approved';
+    const nextActivationId = nextStatus === 'pending' ? randomUUID() : null;
+    const nextStageSummary =
+      nextStatus === 'pending' ? restoredWaitingStageIds.join(',') : null;
 
     const now = new Date().toISOString();
     const channel: ActionChannel = input.channel ?? 'web';
@@ -1529,8 +1823,10 @@ export class ApprovalService {
       const casRes = this.dbCtx.db
         .update(approvalInstances)
         .set({
-          currentStageId: resolvedTargetStageId,
-          bpmnStateJson: step.stateJson,
+          status: nextStatus,
+          currentStageId: nextStageSummary,
+          currentActivationId: nextActivationId,
+          bpmnStateJson: resolved.step.stateJson,
           lockVersion: expectedLockVersion + 1,
           updatedAt: now,
         })
@@ -1545,6 +1841,19 @@ export class ApprovalService {
         throw new ConflictException('并发冲突，请重试');
       }
 
+      if (nextActivationId) {
+        this.insertWorkflowCheckpoint({
+          activationId: nextActivationId,
+          instanceId: instance.id,
+          // 从恢复节点截断旧分支，后续退回不会再次回到已作废的历史后缀。
+          parentActivationId: targetCheckpoint.parentActivationId,
+          stateJson: resolved.step.stateJson,
+          waitingStageIds: restoredWaitingStageIds,
+          selectedApprovers,
+          createdAt: now,
+        });
+      }
+
       this.dbCtx.db
         .update(approvalTasks)
         .set({
@@ -1553,7 +1862,12 @@ export class ApprovalService {
           comment: input.comment,
           handledAt: now,
         })
-        .where(eq(approvalTasks.id, targetTask.id))
+        .where(
+          and(
+            eq(approvalTasks.id, targetTask.id),
+            eq(approvalTasks.status, 'pending'),
+          ),
+        )
         .run();
 
       for (const other of allTasks) {
@@ -1561,41 +1875,86 @@ export class ApprovalService {
           this.dbCtx.db
             .update(approvalTasks)
             .set({ status: 'canceled', handledAt: now })
-            .where(eq(approvalTasks.id, other.id))
+            .where(
+              and(
+                eq(approvalTasks.id, other.id),
+                eq(approvalTasks.status, 'pending'),
+              ),
+            )
             .run();
         }
       }
 
-      const destDueAt = destRule.timeoutHours
-        ? new Date(Date.now() + destRule.timeoutHours * 3600_000).toISOString()
-        : null;
-
-      nextAssigneeIds.forEach((assigneeId, idx) => {
-        this.dbCtx.db
-          .insert(approvalTasks)
-          .values({
+      for (const stage of resolved.newStageTasks) {
+        const dueAt = stage.rule.timeoutHours
+          ? new Date(Date.now() + stage.rule.timeoutHours * 3600_000).toISOString()
+          : null;
+        stage.assigneeIds.forEach((assigneeId, idx) => {
+          this.dbCtx.db
+            .insert(approvalTasks)
+            .values({
+              id: randomUUID(),
+              instanceId: instance.id,
+              stageId: stage.stageId,
+              assigneeId,
+              taskType: stage.rule.taskType,
+              activationId: nextActivationId,
+              stepOrder: idx,
+              dueAt,
+              status: 'pending',
+              createdAt: now,
+            })
+            .run();
+          this.insertNotification({
             id: randomUUID(),
+            userId: assigneeId,
             instanceId: instance.id,
-            stageId: resolvedTargetStageId!,
-            assigneeId,
-            taskType: destRule.taskType,
-            stepOrder: idx,
-            dueAt: destDueAt,
-            status: 'pending',
+            type: 'task_returned',
+            title: '审批单已退回至您的环节',
+            content: `审批单 ${instance.id} 已退回至「${stage.rule.name}」，原因：${input.comment}`,
+            isRead: 0,
             createdAt: now,
-          })
-          .run();
+          });
+        });
+      }
+
+      this.insertCcNotifications(
+        instance.id,
+        resolved.allCcIds,
+        ((JSON.parse(version.flowRulesJson) as Record<string, unknown>).__ccRules ??
+          {}) as Record<string, CompiledCcRuleV2>,
+        instance.requesterId,
+        formData,
+        now,
+      );
+
+      if (nextStatus === 'approved') {
         this.insertNotification({
           id: randomUUID(),
-          userId: assigneeId,
+          userId: instance.requesterId,
           instanceId: instance.id,
-          type: 'task_returned',
-          title: '审批单已退回至您的环节',
-          content: `审批单 ${instance.id} 被退回至「${destRule.name}」，原因：${input.comment}`,
+          type: 'instance_approved',
+          title: '审批已通过',
+          content: `您的审批单 ${instance.id} 最终结果为：approved`,
           isRead: 0,
           createdAt: now,
         });
-      });
+      }
+
+      for (const event of resolved.autoPassEvents) {
+        this.dbCtx.db
+          .insert(auditLogs)
+          .values({
+            id: randomUUID(),
+            instanceId: instance.id,
+            actorId: actorUserId,
+            channel,
+            action: 'stage_auto_passed',
+            payloadJson: JSON.stringify(event),
+            createdAt: now,
+          })
+          .run();
+      }
 
       this.dbCtx.db
         .insert(auditLogs)
@@ -1609,6 +1968,7 @@ export class ApprovalService {
             fromTaskId: targetTask.id,
             fromStageId: targetTask.stageId,
             targetStageId: resolvedTargetStageId,
+            reopenedStageIds: restoredWaitingStageIds,
             comment: input.comment,
           }),
           createdAt: now,
@@ -1617,7 +1977,14 @@ export class ApprovalService {
     });
 
     commitTx();
-    return this.getInstanceWithUpcoming(actorUserId, instance.id);
+    return {
+      ...(await this.getInstanceWithUpcoming(actorUserId, instance.id)),
+      returnImpact: {
+        targetStageId: resolvedTargetStageId,
+        reopenedStageIds: restoredWaitingStageIds,
+        status: nextStatus,
+      },
+    };
   }
 
   private async resolveV2AutoPasses(params: {
@@ -1628,6 +1995,7 @@ export class ApprovalService {
     selectedApprovers?: Record<string, string[]>;
     priorApprovedUserIds: Set<string>;
     existingWaitingStageIds: Set<string>;
+    stageNodeBudget: number;
   }) {
     let step = params.initialStep;
     const allCcIds = [...step.ccTriggeredIds];
@@ -1638,7 +2006,8 @@ export class ApprovalService {
       assigneeIds: string[];
     }> = [];
 
-    for (let hop = 0; hop < 20 && step.status === 'waiting'; hop++) {
+    const signaledStageIds = new Set<string>();
+    while (step.status === 'waiting') {
       const newlyEntered = step.waitingStageIds.filter(
         (id) => !params.existingWaitingStageIds.has(id),
       );
@@ -1665,6 +2034,15 @@ export class ApprovalService {
       }
 
       if (autoPassedStageId) {
+        if (
+          signaledStageIds.has(autoPassedStageId) ||
+          signaledStageIds.size >= params.stageNodeBudget
+        ) {
+          throw new ConflictException(
+            '流程推进超出模板审批节点预算，未提交本次状态变更',
+          );
+        }
+        signaledStageIds.add(autoPassedStageId);
         step = await this.bpmn.signalStageV2(step.stateJson, autoPassedStageId, {
           approved: true,
           outcome: 'approved',
@@ -1720,12 +2098,14 @@ export class ApprovalService {
       selectedApprovers: input.selectedApprovers,
       priorApprovedUserIds: new Set<string>(),
       existingWaitingStageIds: new Set<string>(),
+      stageNodeBudget: taskNodeBudget(flowRules),
     });
 
     const instanceId = randomUUID();
     const now = new Date().toISOString();
     const channel: ActionChannel = input.channel ?? 'web';
     const nextStatus = resolved.step.status === 'waiting' ? 'pending' : 'approved';
+    const activationId = nextStatus === 'pending' ? randomUUID() : null;
     const currentStageSummary =
       resolved.step.waitingStageIds.length > 0
         ? resolved.step.waitingStageIds.join(',')
@@ -1765,6 +2145,7 @@ export class ApprovalService {
           idempotencyPayloadHash: payloadHash,
           status: nextStatus,
           currentStageId: currentStageSummary,
+          currentActivationId: activationId,
           formDataJson: JSON.stringify(input.formData),
           bpmnStateJson: resolved.step.stateJson,
           lockVersion: 0,
@@ -1772,6 +2153,18 @@ export class ApprovalService {
           updatedAt: now,
         })
         .run();
+
+      if (activationId) {
+        this.insertWorkflowCheckpoint({
+          activationId,
+          instanceId,
+          parentActivationId: null,
+          stateJson: resolved.step.stateJson,
+          waitingStageIds: resolved.step.waitingStageIds,
+          selectedApprovers: input.selectedApprovers,
+          createdAt: now,
+        });
+      }
 
       for (const st of resolved.newStageTasks) {
         const dueAt = st.rule.timeoutHours
@@ -1786,6 +2179,7 @@ export class ApprovalService {
               stageId: st.stageId,
               assigneeId,
               taskType: st.rule.taskType,
+              activationId,
               stepOrder: idx,
               dueAt,
               status: 'pending',
@@ -1866,6 +2260,34 @@ export class ApprovalService {
     }
     this.policy.assertCanActOnTask(actorUserId, targetTask);
 
+    const currentCheckpoint = instance.currentActivationId
+      ? this.dbCtx.db
+          .select()
+          .from(approvalWorkflowCheckpoints)
+          .where(
+            and(
+              eq(approvalWorkflowCheckpoints.id, instance.currentActivationId),
+              eq(approvalWorkflowCheckpoints.instanceId, instance.id),
+            ),
+          )
+          .get()
+      : undefined;
+    if (instance.currentActivationId && !currentCheckpoint) {
+      throw new ConflictException('流程活动快照缺失，未提交本次审批操作');
+    }
+    // 升级前已发起的实例没有历史checkpoint；只以数据库中当前引擎状态和待办建立迁移时的安全起点。
+    const bootstrapActivationId = instance.currentActivationId ? null : randomUUID();
+    const baseActivationId = instance.currentActivationId ?? bootstrapActivationId!;
+    const checkpointSelectedApprovers = currentCheckpoint
+      ? (JSON.parse(currentCheckpoint.selectedApproversJson || '{}') as Record<
+          string,
+          string[]
+        >)
+      : {};
+    const checkpointWaitingStageIds = currentCheckpoint
+      ? (JSON.parse(currentCheckpoint.waitingStageIdsJson) as string[])
+      : [...new Set(allTasks.filter((task) => task.status === 'pending').map((task) => task.stageId))];
+
     const rawRules = JSON.parse(version.flowRulesJson) as Record<string, unknown>;
     const ccRules = (rawRules.__ccRules ?? {}) as Record<string, CompiledCcRuleV2>;
     const flowRules = rawRules as Record<string, CompiledStageRuleV2>;
@@ -1944,6 +2366,8 @@ export class ApprovalService {
     let nextInstanceStatus = instance.status;
     let nextStageSummary: string | null = instance.currentStageId;
     let nextBpmnStateJson = instance.bpmnStateJson;
+    let nextActivationId: string | null = baseActivationId;
+    let nextCheckpointWaitingStageIds = checkpointWaitingStageIds;
     let newStageTasks: Array<{
       stageId: string;
       rule: CompiledStageRuleV2;
@@ -1955,6 +2379,7 @@ export class ApprovalService {
     if (stageOutcome === 'rejected') {
       nextInstanceStatus = 'rejected';
       nextStageSummary = null;
+      nextActivationId = null;
       nextBpmnStateJson = JSON.stringify({
         terminated: true,
         reason: 'rejected',
@@ -1982,10 +2407,13 @@ export class ApprovalService {
         flowRules,
         requesterId: instance.requesterId,
         formData: updatedFormData,
+        selectedApprovers: checkpointSelectedApprovers,
         priorApprovedUserIds,
         existingWaitingStageIds: existingWaiting,
+        stageNodeBudget: taskNodeBudget(flowRules),
       });
       nextBpmnStateJson = resolved.step.stateJson;
+      nextCheckpointWaitingStageIds = resolved.step.waitingStageIds;
       allCcIds = resolved.allCcIds;
       autoPassEvents = resolved.autoPassEvents;
       newStageTasks = resolved.newStageTasks;
@@ -1997,9 +2425,11 @@ export class ApprovalService {
       if (resolved.step.status === 'waiting' && activeStages.size > 0) {
         nextInstanceStatus = 'pending';
         nextStageSummary = [...activeStages].join(',');
+        nextActivationId = randomUUID();
       } else {
         nextInstanceStatus = 'approved';
         nextStageSummary = null;
+        nextActivationId = null;
       }
     }
 
@@ -2013,6 +2443,7 @@ export class ApprovalService {
         .set({
           status: nextInstanceStatus,
           currentStageId: nextStageSummary,
+          currentActivationId: nextActivationId,
           formDataJson: JSON.stringify(updatedFormData),
           bpmnStateJson: nextBpmnStateJson,
           lockVersion: expectedLockVersion + 1,
@@ -2027,6 +2458,42 @@ export class ApprovalService {
         .run();
       if (casRes.changes !== 1) {
         throw new ConflictException('并发审批冲突，请刷新后重试');
+      }
+
+      if (bootstrapActivationId) {
+        this.insertWorkflowCheckpoint({
+          activationId: bootstrapActivationId,
+          instanceId: instance.id,
+          parentActivationId: null,
+          stateJson: instance.bpmnStateJson,
+          waitingStageIds: checkpointWaitingStageIds,
+          selectedApprovers: checkpointSelectedApprovers,
+          createdAt: now,
+        });
+        // 旧实例没有激活记录，只能把这次事务前仍待办的阶段作为安全起点。
+        // 不补造更早历史；为当前待办写入首次可证实的激活标识。
+        this.dbCtx.db
+          .update(approvalTasks)
+          .set({ activationId: bootstrapActivationId })
+          .where(
+            and(
+              eq(approvalTasks.instanceId, instance.id),
+              eq(approvalTasks.status, 'pending'),
+              isNull(approvalTasks.activationId),
+            ),
+          )
+          .run();
+      }
+      if (nextActivationId && nextActivationId !== baseActivationId) {
+        this.insertWorkflowCheckpoint({
+          activationId: nextActivationId,
+          instanceId: instance.id,
+          parentActivationId: baseActivationId,
+          stateJson: nextBpmnStateJson,
+          waitingStageIds: nextCheckpointWaitingStageIds,
+          selectedApprovers: checkpointSelectedApprovers,
+          createdAt: now,
+        });
       }
 
       const taskRes = this.dbCtx.db
@@ -2073,6 +2540,7 @@ export class ApprovalService {
             stageId: targetTask.stageId,
             assigneeId: nextSeqAssignee.assigneeId,
             taskType: stageRule.taskType,
+            activationId: nextActivationId,
             stepOrder: nextSeqAssignee.stepOrder,
             dueAt: seqDueAt,
             status: 'pending',
@@ -2094,6 +2562,7 @@ export class ApprovalService {
               stageId: st.stageId,
               assigneeId,
               taskType: st.rule.taskType,
+              activationId: nextActivationId,
               stepOrder: idx,
               dueAt: stageDueAt,
               status: 'pending',
@@ -2188,6 +2657,7 @@ export class ApprovalService {
     for (const ccId of [...new Set(ccNodeIds)]) {
       const rule = ccRules[ccId];
       if (!rule) continue;
+      const insertedRecipients: string[] = [];
       const recipients = this.approverResolver.resolveCcRecipients(
         rule,
         requesterId,
@@ -2197,7 +2667,7 @@ export class ApprovalService {
         const deliveryVisible =
           this.isPersonalNotificationEnabled(userId, 'cc') &&
           this.settings?.getAllSettings().notification.inAppEnabled !== false;
-        this.dbCtx.db
+        const inserted = this.dbCtx.db
           .insert(notifications)
           .values({
             id: randomUUID(),
@@ -2213,7 +2683,9 @@ export class ApprovalService {
           })
           .onConflictDoNothing()
           .run();
+        if (inserted.changes > 0) insertedRecipients.push(userId);
       }
+      if (insertedRecipients.length === 0) continue;
       this.dbCtx.db
         .insert(auditLogs)
         .values({
@@ -2222,7 +2694,7 @@ export class ApprovalService {
           actorId: requesterId,
           channel: 'web',
           action: 'cc_sent',
-          payloadJson: JSON.stringify({ ccNodeId: ccId, recipients }),
+          payloadJson: JSON.stringify({ ccNodeId: ccId, recipients: insertedRecipients }),
           createdAt: now,
         })
         .run();

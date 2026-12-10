@@ -109,7 +109,7 @@ describe('B2: Launch Policy, List/Post-Completion Masking, Attachments & Reminde
         ],
       },
     });
-    await templates.publishTemplate(admin.role, tpl.id);
+    await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
     templates.setLaunchPolicy(admin.role, tpl.id, {
       mode: 'restricted',
       allowedGroupIds: [grp.id],

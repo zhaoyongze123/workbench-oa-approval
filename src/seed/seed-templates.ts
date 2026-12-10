@@ -45,7 +45,7 @@ export async function seedDefaultTemplates(
       ],
     },
   });
-  await templates.publishTemplate(adminRole, leave.id);
+  await templates.publishTemplate(adminRole, leave.id, leave.lockVersion);
 
   const expense = templates.saveDraft(adminRole, {
     code: 'expense_reimbursement',
@@ -85,7 +85,7 @@ export async function seedDefaultTemplates(
       ],
     },
   });
-  await templates.publishTemplate(adminRole, expense.id);
+  await templates.publishTemplate(adminRole, expense.id, expense.lockVersion);
 
   const purchase = templates.saveDraft(adminRole, {
     code: 'purchase_request',
@@ -156,7 +156,7 @@ export async function seedDefaultTemplates(
       ],
     },
   });
-  await templates.publishTemplate(adminRole, purchase.id);
+  await templates.publishTemplate(adminRole, purchase.id, purchase.lockVersion);
 
   const contract = templates.saveDraft(adminRole, {
     code: 'contract_review',
@@ -221,7 +221,7 @@ export async function seedDefaultTemplates(
       ],
     },
   });
-  await templates.publishTemplate(adminRole, contract.id);
+  await templates.publishTemplate(adminRole, contract.id, contract.lockVersion);
 
   const onboarding = templates.saveDraft(adminRole, {
     code: 'employee_onboarding',
@@ -267,7 +267,7 @@ export async function seedDefaultTemplates(
       ],
     },
   });
-  await templates.publishTemplate(adminRole, onboarding.id);
+  await templates.publishTemplate(adminRole, onboarding.id, onboarding.lockVersion);
 
   const general = templates.saveDraft(adminRole, {
     code: 'general_approval',
@@ -294,7 +294,7 @@ export async function seedDefaultTemplates(
       ],
     },
   });
-  await templates.publishTemplate(adminRole, general.id);
+  await templates.publishTemplate(adminRole, general.id, general.lockVersion);
 
   return { leave, expense, purchase, contract, onboarding, general };
 }

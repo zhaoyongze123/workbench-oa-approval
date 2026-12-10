@@ -164,11 +164,15 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
       .filter((operation) => operation['x-workbench-action'] !== 'users.sync')
       .map((operation) => operation['x-workbench-action'])
       .sort();
-    expect(validatedManifest.actions.map((action) => action.key).sort()).toEqual(registeredBusinessActions);
+    expect(validatedManifest.actions.map((action) => action.key).sort()).toEqual(
+      registeredBusinessActions,
+    );
     expect(manifest.actions.map((action) => action.key).sort()).toEqual(contractActions);
     const totalContractOperations = Object.values(contract.paths)
       .flatMap((methods) => Object.keys(methods))
-      .filter((method) => ['get', 'post', 'put', 'patch', 'delete'].includes(method)).length;
+      .filter((method) =>
+        ['get', 'post', 'put', 'patch', 'delete'].includes(method),
+      ).length;
     expect(totalContractOperations).toBe(registeredBusinessActions.length + 1);
 
     const legacyActions = [
@@ -177,8 +181,18 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
       ['oa.approval.get', 'GET', '/api/actions/approvals/{id}', 'oa:read'],
       ['oa.approval.create', 'POST', '/api/actions/approvals', 'oa:write'],
       ['oa.approval.decide', 'POST', '/api/actions/approvals/{id}/decide', 'oa:write'],
-      ['oa.approval.transfer', 'POST', '/api/actions/approvals/{id}/transfer', 'oa:write'],
-      ['oa.approval.withdraw', 'POST', '/api/actions/approvals/{id}/withdraw', 'oa:write'],
+      [
+        'oa.approval.transfer',
+        'POST',
+        '/api/actions/approvals/{id}/transfer',
+        'oa:write',
+      ],
+      [
+        'oa.approval.withdraw',
+        'POST',
+        '/api/actions/approvals/{id}/withdraw',
+        'oa:write',
+      ],
       ['oa.approval.comment', 'POST', '/api/actions/approvals/{id}/comments', 'oa:write'],
     ] as const;
     for (const [id, method, route, scope] of legacyActions) {
@@ -197,7 +211,11 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
       });
     }
     expect(contract['x-workbench-scopes'].map((s) => s.code).sort()).toEqual([
+      'oa:org:read',
       'oa:read',
+      'oa:template:design',
+      'oa:template:publish',
+      'oa:template:read',
       'oa:write',
       'users.sync',
     ]);
@@ -240,7 +258,7 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
         ],
       },
     });
-    await templates.publishTemplate(admin.role, tpl.id);
+    await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
     // users.sync
     const syncToken = signActionToken(
@@ -607,7 +625,7 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
           ],
         },
       });
-      await templates.publishTemplate(admin.role, template.id);
+      await templates.publishTemplate(admin.role, template.id, template.lockVersion);
 
       const created = await request(server)
         .post('/api/actions/approvals')
@@ -722,6 +740,253 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
           signActionToken('9101', 'oa.workbench.summary', 'GET', 'oa:read'),
         )
         .expect(403);
+    } finally {
+      await app.close();
+      dbCtx.sqlite.close();
+    }
+  });
+  it('executes Agent design → Web read/edit → precise Agent patch → simulation → bound publish with isolation and CAS', async () => {
+    const dbCtx = createDatabase(':memory:');
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        AppModule.register({
+          workbench: { url: oidcUrl, audience, allowInsecureLocalhost: true },
+          applicationId,
+          dbContext: dbCtx,
+        }),
+      ],
+    }).compile();
+    const app = moduleRef.createNestApplication();
+    try {
+      await app.init();
+      const userSvc = moduleRef.get(UserService);
+      const admin = userSvc.upsertLocalUser({
+        id: 'design-admin',
+        workbenchUserId: '9900',
+        displayName: '设计管理员',
+        role: 'admin',
+      });
+      const member = userSvc.upsertLocalUser({
+        id: 'design-member',
+        workbenchUserId: '9901',
+        displayName: '审批人',
+      });
+      const server = app.getHttpServer();
+      const call = (
+        id: string,
+        path: string,
+        body: unknown,
+        scope = 'oa:template:design',
+        wb = '9900',
+      ) =>
+        request(server)
+          .post(`/api/actions/template-design/${path}`)
+          .set('x-workbench-gateway-actor', signActionToken(wb, id, 'POST', scope))
+          .send(body);
+      const definition = {
+        code: 'agent-roundtrip',
+        name: '采购申请',
+        description: '真实链路验证',
+        category: '采购',
+        formSchema: {
+          type: 'object',
+          required: ['amount'],
+          properties: {
+            amount: { type: 'number', title: '采购金额', minimum: 0, default: 5000 },
+            reason: { type: 'string', title: '申请事由', maxLength: 300 },
+            lines: {
+              type: 'array',
+              title: '采购明细',
+              items: {
+                type: 'object',
+                required: ['qty'],
+                properties: { qty: { type: 'integer', title: '数量', minimum: 1 } },
+              },
+            },
+          },
+        },
+        uiSchema: {
+          'ui:order': ['amount', 'reason', 'lines'],
+          amount: { 'ui:options': { decimalPrecision: 2 } },
+        },
+        flowDefinition: {
+          schemaVersion: 2,
+          nodes: [
+            { id: 'start_1', kind: 'start', data: { title: '发起' } },
+            {
+              id: 'approve_1',
+              kind: 'approval',
+              data: {
+                title: '采购审批',
+                assigneeType: 'users',
+                assigneeIds: [member.id],
+                mode: 'all',
+                emptyApproverPolicy: 'admin',
+                duplicatePolicy: 'keep',
+              },
+            },
+            { id: 'end_1', kind: 'end', data: { title: '结束' } },
+          ],
+        },
+      };
+      expect(
+        (
+          await call(
+            'oa.template.save-draft',
+            'save-draft',
+            { definition },
+            'oa:template:design',
+            '9901',
+          )
+        ).status,
+      ).toBe(403);
+      expect(
+        (await call('oa.template.save-draft', 'save-draft', { definition }, 'oa:write'))
+          .status,
+      ).toBe(403);
+      const unknown = structuredClone(definition) as typeof definition & {
+        flowDefinition: { extra?: string };
+      };
+      unknown.flowDefinition.extra = 'must-not-drop';
+      expect(
+        (await call('oa.template.save-draft', 'save-draft', { definition: unknown }))
+          .status,
+      ).toBe(400);
+      const saved = await call('oa.template.save-draft', 'save-draft', { definition });
+      expect(saved.status, saved.text).toBe(200);
+      let selector = {
+        templateId: saved.body.templateId,
+        expectedLockVersion: saved.body.lockVersion,
+      };
+      const read = await request(server)
+        .get('/api/admin/templates')
+        .set('x-workbench-user-assertion', signBrowserToken('9900', '设计管理员'))
+        .set('x-workbench-user-id', '9900')
+        .set('x-workbench-identity-mode', 'user');
+      expect(read.status, read.text).toBe(200);
+      expect(
+        read.body.templates.find(
+          (item: { id: string }) => item.id === selector.templateId,
+        ).formSchema.properties.lines.items.properties.qty.type,
+      ).toBe('integer');
+      const templates = moduleRef.get(TemplateService);
+      const web = templates.saveDraft(admin.role, {
+        ...definition,
+        name: '采购申请（Web更新）',
+        templateId: selector.templateId,
+        expectedLockVersion: selector.expectedLockVersion,
+      });
+      const stale = await call('oa.template.patch', 'patch', {
+        ...selector,
+        operations: [
+          { op: 'replace', path: '/formSchema/properties/amount/default', value: 8000 },
+        ],
+      });
+      expect(stale.status).toBe(409);
+      selector = {
+        templateId: selector.templateId,
+        expectedLockVersion: web.lockVersion,
+      };
+      const patched = await call('oa.template.patch', 'patch', {
+        ...selector,
+        operations: [
+          { op: 'test', path: '/name', value: '采购申请（Web更新）' },
+          { op: 'replace', path: '/formSchema/properties/amount/default', value: 8000 },
+        ],
+      });
+      expect(patched.status, patched.text).toBe(200);
+      expect(templates.getTemplateById(selector.templateId).formSchema).toEqual({
+        ...definition.formSchema,
+        properties: {
+          ...definition.formSchema.properties,
+          amount: { ...definition.formSchema.properties.amount, default: 8000 },
+        },
+      });
+      selector.expectedLockVersion = patched.body.lockVersion;
+      const invalid = await call('oa.template.patch', 'patch', {
+        ...selector,
+        operations: [
+          { op: 'replace', path: '/name', value: '不会写入' },
+          {
+            op: 'replace',
+            path: '/flowDefinition/nodes/1/data/assigneeIds',
+            value: ['missing-user'],
+          },
+        ],
+      });
+      expect(invalid.status, invalid.text).toBe(400);
+      expect(templates.getTemplateById(selector.templateId).name).toBe(
+        '采购申请（Web更新）',
+      );
+      const changesBefore = (
+        dbCtx.sqlite.prepare('select total_changes() as n').get() as { n: number }
+      ).n;
+      const simulation = await call('oa.template.simulate', 'simulate', {
+        ...selector,
+        scenarios: [
+          {
+            key: 'purchase-8000',
+            requesterId: admin.id,
+            formData: { amount: 8000, lines: [{ qty: 2 }] },
+          },
+        ],
+      });
+      expect(simulation.status, simulation.text).toBe(200);
+      expect(simulation.body.cases[0].status).toBe('completed');
+      expect(
+        (dbCtx.sqlite.prepare('select total_changes() as n').get() as { n: number }).n,
+      ).toBe(changesBefore);
+      const validation = await call('oa.template.validate', 'validate', selector);
+      expect(validation.status, validation.text).toBe(200);
+      expect(validation.body.canPublish).toBe(true);
+      const publishBody = {
+        ...selector,
+        definitionDigest: validation.body.definitionDigest,
+        confirmedChangeDigest: validation.body.publishConfirmationDigest,
+      };
+      expect(
+        (await call('oa.template.publish', 'publish', publishBody, 'oa:template:design'))
+          .status,
+      ).toBe(403);
+      const published = await call(
+        'oa.template.publish',
+        'publish',
+        publishBody,
+        'oa:template:publish',
+      );
+      expect(published.status, published.text).toBe(200);
+      expect(published.body.versionNo).toBe(1);
+      expect(
+        (await call('oa.template.publish', 'publish', publishBody, 'oa:template:publish'))
+          .status,
+      ).toBe(409);
+      const version = templates.getVersionById(published.body.versionId);
+      expect(JSON.parse(version.designSnapshotJson!).flowDefinition.nodes[1].id).toBe(
+        'approve_1',
+      );
+      expect(
+        dbCtx.db
+          .select()
+          .from((await import('../src/db/schema.js')).approvalInstances)
+          .all(),
+      ).toHaveLength(0);
+      const created = await request(server)
+        .post('/api/actions/approvals')
+        .set(
+          'x-workbench-gateway-actor',
+          signActionToken('9900', 'oa.approval.create', 'POST', 'oa:write'),
+        )
+        .send({
+          templateId: selector.templateId,
+          formData: { amount: 8000, lines: [{ qty: 2 }] },
+          idempotencyKey: 'design-executable',
+        });
+      expect(created.status, created.text).toBe(201);
+      expect(
+        created.body.tasks.some(
+          (task: { assigneeId: string }) => task.assigneeId === member.id,
+        ),
+      ).toBe(true);
     } finally {
       await app.close();
       dbCtx.sqlite.close();

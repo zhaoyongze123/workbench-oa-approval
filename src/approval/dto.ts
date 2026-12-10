@@ -1,3 +1,4 @@
+import { parseLaunchPolicyStrict } from './launch-policy.js';
 export interface InstanceRow {
   id: string;
   templateId: string;
@@ -121,17 +122,14 @@ export interface TemplateLaunchPolicy {
 }
 
 export function parseLaunchPolicy(raw: string | null | undefined): TemplateLaunchPolicy {
-  if (!raw) return { mode: 'all' };
-  try {
-    const parsed = JSON.parse(raw) as Partial<TemplateLaunchPolicy>;
-    return {
-      mode: parsed.mode === 'restricted' ? 'restricted' : 'all',
-      allowedUserIds: Array.isArray(parsed.allowedUserIds) ? parsed.allowedUserIds : [],
-      allowedGroupIds: Array.isArray(parsed.allowedGroupIds) ? parsed.allowedGroupIds : [],
-    };
-  } catch {
-    return { mode: 'all' };
-  }
+  // 损坏策略保持拒绝发起，不能在旧Web/Agent入口退化为全员开放。
+  return (
+    parseLaunchPolicyStrict(raw) ?? {
+      mode: 'restricted',
+      allowedUserIds: [],
+      allowedGroupIds: [],
+    }
+  );
 }
 
 export function toTemplateDto(row: TemplateRow) {
@@ -159,10 +157,7 @@ export function toTemplateDto(row: TemplateRow) {
   };
 }
 
-export function toPublishedTemplateDto(
-  row: TemplateRow,
-  version: TemplateVersionRow,
-) {
+export function toPublishedTemplateDto(row: TemplateRow, version: TemplateVersionRow) {
   return {
     id: row.id,
     versionId: version.id,
