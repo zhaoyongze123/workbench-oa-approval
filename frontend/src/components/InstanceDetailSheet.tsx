@@ -1,3 +1,4 @@
+import { useDirtyNavigation } from '@/lib/view-state';
 import { useEffect, useMemo, useState } from 'react';
 import Form from '@rjsf/shadcn';
 import type { RJSFSchema } from '@rjsf/utils';
@@ -271,6 +272,7 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
     },
   });
 
+  useDirtyNavigation(Boolean(decisionComment.trim() || commentText.trim() || Object.keys(editedFields).length || transferTarget));
   const currentUserId = meQuery.data?.user.localUserId;
   const myPendingTask = detail?.tasks.find(
     (t) => t.status === 'pending' && t.assigneeId === currentUserId,

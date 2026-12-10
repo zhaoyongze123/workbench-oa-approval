@@ -1,3 +1,4 @@
+import { useSessionViewState } from '@/lib/view-state';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -51,14 +52,14 @@ const EMPTY_SCOPE_MESSAGES: Record<string, string> = {
 
 export function WorkbenchPage() {
   const queryClient = useQueryClient();
-  const [scope, setScope] = useState<'todo' | 'done' | 'initiated' | 'cc' | 'all'>('todo');
-  const [scopeOwnerUserId, setScopeOwnerUserId] = useState<string | null>(null);
-  const [templateFilter, setTemplateFilter] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<string>('');
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [scope, setScope] = useSessionViewState<'todo' | 'done' | 'initiated' | 'cc' | 'all'>('workbench:scope', 'todo');
+  const [scopeOwnerUserId, setScopeOwnerUserId] = useSessionViewState<string | null>('workbench:scopeOwnerUserId', null);
+  const [templateFilter, setTemplateFilter] = useSessionViewState<string>('workbench:templateFilter', '');
+  const [statusFilter, setStatusFilter] = useSessionViewState<string>('workbench:statusFilter', '');
+  const [searchInput, setSearchInput] = useSessionViewState('workbench:searchInput', '');
+  const [debouncedSearch, setDebouncedSearch] = useState(() => searchInput.trim());
+  const [page, setPage] = useSessionViewState('workbench:page', 1);
+  const [pageSize, setPageSize] = useSessionViewState('workbench:pageSize', 10);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedItems, setSelectedItems] = useState<Record<string, string>>({});
   const [batchConfirmOpen, setBatchConfirmOpen] = useState(false);
@@ -82,7 +83,7 @@ export function WorkbenchPage() {
       setScope(preferredScope);
       setScopeOwnerUserId(currentUserId);
     }
-  }, [currentUserId, preferencesQuery.data, scopeOwnerUserId]);
+  }, [currentUserId, preferencesQuery.data, scopeOwnerUserId, setScope, setScopeOwnerUserId]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -93,7 +94,7 @@ export function WorkbenchPage() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) {
+      if (event.defaultPrevented || event.isComposing || event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || document.querySelector('[role="dialog"][data-state="open"]')) {
         return;
       }
       const target = event.target as HTMLElement | null;
@@ -186,7 +187,7 @@ export function WorkbenchPage() {
     [templatesQuery.data],
   );
 
-  const filteredRows = listQuery.data?.items ?? [];
+  const filteredRows = useMemo(() => listQuery.data?.items ?? [], [listQuery.data]);
 
   const selectableTodoRows = useMemo(
     () =>
@@ -212,7 +213,16 @@ export function WorkbenchPage() {
               row.id.slice(0, 8),
           ),
         cell: (ctx) => (
-          <div className="font-medium">{String(ctx.getValue())}</div>
+          <button
+            type="button"
+            className="cursor-pointer rounded-sm text-left font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={(event) => {
+              event.stopPropagation();
+              setSelectedId(ctx.row.original.id);
+            }}
+          >
+            {String(ctx.getValue())}
+          </button>
         ),
       },
       {
@@ -324,6 +334,7 @@ export function WorkbenchPage() {
     tplMap,
     userMap,
     stageTitleMap,
+    nowMs,
   ]);
 
   const table = useReactTable({
@@ -546,6 +557,7 @@ export function WorkbenchPage() {
             ))}
           </TableHeader>
           <TableBody
+            aria-busy={listQuery.isFetching}
             className={cn(
               'transition-opacity duration-150 ease-[var(--ease-out-expo)]',
               listQuery.isFetching && !listQuery.isLoading ? 'opacity-65' : 'opacity-100',
@@ -563,10 +575,18 @@ export function WorkbenchPage() {
               <TableRow>
                 <TableCell colSpan={columns.length} className="p-0">
                   <EmptyState
-                    title={EMPTY_SCOPE_MESSAGES[activeScope] ?? '暂无审批记录'}
-                    description="你可以发起新的审批申请，或切换其他视图查看历史记录。"
+                    title={templateFilter || statusFilter || debouncedSearch ? '没有符合筛选条件的审批记录' : EMPTY_SCOPE_MESSAGES[activeScope] ?? '暂无审批记录'}
+                    description={templateFilter || statusFilter || debouncedSearch ? '尝试调整筛选条件或清空搜索。' : '你可以发起新的审批申请，或切换其他视图查看历史记录。'}
                     action={
-                      activeScope === 'todo' || activeScope === 'initiated' ? (
+                      templateFilter || statusFilter || debouncedSearch ? (
+                        <Button size="sm" variant="outline" onClick={() => {
+                          setTemplateFilter('');
+                          setStatusFilter('');
+                          setSearchInput('');
+                          setDebouncedSearch('');
+                          setPage(1);
+                        }}>清空筛选</Button>
+                      ) : activeScope === 'todo' || activeScope === 'initiated' ? (
                         <Button asChild size="sm">
                           <Link to="/new">去发起审批</Link>
                         </Button>
@@ -620,6 +640,7 @@ export function WorkbenchPage() {
         title="确认批量同意"
         description={`确认批量同意已选中的 ${selectedCount} 条待办审批任务吗？`}
         confirmLabel="确认批量同意"
+        loading={batchApproveMutation.isPending}
         onConfirm={() => batchApproveMutation.mutate()}
       />
     </div>

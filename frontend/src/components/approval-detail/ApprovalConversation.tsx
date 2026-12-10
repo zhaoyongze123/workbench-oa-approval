@@ -87,6 +87,11 @@ export function ApprovalConversation({
             disabled={sending}
             onFocus={() => setComposing(true)}
             onChange={(event) => onChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.key !== 'Enter' || (!event.metaKey && !event.ctrlKey)) return;
+              event.preventDefault();
+              if (value.trim() && !sending) onSend();
+            }}
           />
           <PresenceSlide show={Boolean(composing || value)}>
             <div className="flex justify-end gap-2">
@@ -105,6 +110,8 @@ export function ApprovalConversation({
                 variant="secondary"
                 size="sm"
                 disabled={!value.trim() || sending}
+                aria-busy={sending}
+                title="Ctrl / Cmd + Enter"
                 onClick={onSend}
               >
                 {sending ? '发送中…' : '发送'}

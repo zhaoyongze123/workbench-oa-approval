@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
+import { Hint } from './tooltip';
 
 const buttonVariants = cva(
   'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] active:scale-[0.98] motion-reduce:active:scale-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 cursor-pointer',
@@ -36,18 +37,23 @@ export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
+  /** Optional explanatory hint; null disables the automatic icon-label tooltip. */
+  tooltip?: React.ReactNode;
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
+  ({ className, variant, size, asChild = false, tooltip, title, ...props }, ref) => {
     const Comp = asChild ? Slot : 'button';
-    return (
+    const label = tooltip === null ? null : tooltip ?? title ?? (size === 'icon' ? props['aria-label'] : undefined);
+    const control = (
       <Comp
         className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
+        title={props.disabled ? title : undefined}
         {...props}
       />
     );
+    return <Hint label={props.disabled ? undefined : label}>{control}</Hint>;
   },
 );
 export { buttonVariants };

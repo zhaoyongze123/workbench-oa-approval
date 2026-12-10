@@ -12,7 +12,7 @@ import {
   MOTION_DURATION,
   MOTION_EASE,
   MOTION_SPRING,
-  TOP_LOADER_DELAY_MS,
+  getTopLoaderTransition,
   formatAnimatedNumber,
   getStaggerDelay,
 } from '@/lib/motion';
@@ -297,33 +297,17 @@ export function TopLoadingBar({ className }: { className?: string }) {
   const active = isFetching > 0;
 
   useEffect(() => {
-    let showTimer: ReturnType<typeof setTimeout> | undefined;
-    let hideTimer: ReturnType<typeof setTimeout> | undefined;
-
-    if (active) {
-      showTimer = setTimeout(() => {
-        setPhase('loading');
-      }, TOP_LOADER_DELAY_MS);
-    } else if (phase === 'loading') {
-      const frame = requestAnimationFrame(() => setPhase('completing'));
-      hideTimer = setTimeout(() => {
-        setPhase('idle');
-      }, 220);
-      return () => {
-        cancelAnimationFrame(frame);
-        if (hideTimer) clearTimeout(hideTimer);
-      };
-    }
-
-    return () => {
-      if (showTimer) clearTimeout(showTimer);
-      if (hideTimer) clearTimeout(hideTimer);
-    };
+    const next = getTopLoaderTransition(phase, active);
+    if (!next) return;
+    const timer = setTimeout(() => setPhase(next.phase), next.delayMs);
+    return () => clearTimeout(timer);
   }, [active, phase]);
 
   return (
     <div
       aria-hidden="true"
+      data-testid="top-loading-bar"
+      data-phase={phase}
       className={cn(
         'pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden',
         className,

@@ -1,3 +1,5 @@
+import { useDirtyNavigation } from '@/lib/view-state';
+import { useDraftWriter } from '@/lib/draft-writer';
 import { useEffect, useMemo, useState } from 'react';
 import Form from '@rjsf/shadcn';
 import type { RJSFSchema } from '@rjsf/utils';
@@ -20,7 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
-import { api, type DirectoryUser, type PublishedTemplate } from '@/lib/api';
+import { api, type DirectoryUser, type PublishedTemplate, type PersonalPreferencesSnapshot } from '@/lib/api';
 import { MOTION_DURATION, MOTION_EASE, MOTION_SPRING, getStaggerDelay } from '@/lib/motion';
 import { buildStageTitleMap, formatStageTitle } from '@/lib/stage-formatter';
 import { cn } from '@/lib/utils';
@@ -79,6 +81,7 @@ export function NewApprovalPage() {
   const [searchParams] = useSearchParams();
   const relaunchFromId = searchParams.get('relaunchFrom');
   const queryClient = useQueryClient();
+  const draftWriter = useDraftWriter();
   const [selected, setSelected] = useState<PublishedTemplate | null>(null);
   const [pendingSwitch, setPendingSwitch] = useState<PublishedTemplate | null>(
     null,
@@ -95,6 +98,7 @@ export function NewApprovalPage() {
   );
   const [dismissedDraftKeys, setDismissedDraftKeys] = useState<Record<string, boolean>>({});
   const [hasUserEdited, setHasUserEdited] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [debouncedPreviewInput, setDebouncedPreviewInput] = useState<{
     templateId: string;
     formData: Record<string, unknown>;
@@ -134,6 +138,29 @@ export function NewApprovalPage() {
     () => templatesQuery.data?.templates ?? [],
     [templatesQuery.data],
   );
+  const favoriteMutation = useMutation({
+    mutationFn: (favoriteTemplateIds: string[]) => {
+      const current = preferencesQuery.data?.preferences;
+      if (!current) throw new Error('个人偏好尚未加载');
+      return api.patchPersonalPreferences({ expectedDigest: preferencesQuery.data!.preferencesDigest, patch: { favoriteTemplateIds } });
+    },
+    onSuccess: async (saved) => {
+      if (queryClient.getQueryData<{ user: { localUserId: string } }>(['me'])?.user.localUserId === currentUserId) {
+        queryClient.setQueryData<PersonalPreferencesSnapshot>(['me-preferences', currentUserId], old => old ? { ...old, ...saved } : old);
+      }
+      await queryClient.invalidateQueries({ queryKey: ['me-preferences', currentUserId] });
+      toast.success('模板收藏已更新');
+    },
+    onError: async (error) => {
+      toast.error(`更新模板收藏失败：${error.message}，正在核对最新状态`);
+      await queryClient.invalidateQueries({ queryKey: ['me-preferences', currentUserId] });
+    },
+  });
+
+  // Pending variables are a reversible projection, not an authoritative cache write.
+  const favoriteIds = favoriteMutation.isPending
+    ? favoriteMutation.variables ?? preferencesQuery.data?.preferences.favoriteTemplateIds
+    : preferencesQuery.data?.preferences.favoriteTemplateIds;
   const filteredTemplates = useMemo(() => {
     const q = tplSearch.trim().toLowerCase();
     return templates.filter((t) => {
@@ -146,23 +173,9 @@ export function NewApprovalPage() {
         t.description.toLowerCase().includes(q)
       );
     }).sort((a, b) => {
-      const favoriteIds = preferencesQuery.data?.preferences.favoriteTemplateIds ?? [];
-      return Number(favoriteIds.includes(b.id)) - Number(favoriteIds.includes(a.id));
+      return Number(Boolean(favoriteIds?.includes(b.id))) - Number(Boolean(favoriteIds?.includes(a.id)));
     });
-  }, [templates, tplSearch, categoryFilter, preferencesQuery.data]);
-
-  const favoriteMutation = useMutation({
-    mutationFn: (favoriteTemplateIds: string[]) => {
-      const current = preferencesQuery.data?.preferences;
-      if (!current) throw new Error('个人偏好尚未加载');
-      return api.updatePersonalPreferences({ ...current, favoriteTemplateIds });
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['me-preferences', currentUserId] });
-      toast.success('模板收藏已更新');
-    },
-    onError: (error) => toast.error(`更新模板收藏失败：${error.message}`),
-  });
+  }, [templates, tplSearch, categoryFilter, favoriteIds]);
 
   const relaunchTemplate = useMemo(() => {
     if (!relaunchFromId || !relaunchQuery.data) return null;
@@ -173,7 +186,8 @@ export function NewApprovalPage() {
   }, [relaunchFromId, relaunchQuery.data, templates]);
 
   const activeTemplate =
-    selected ?? relaunchTemplate ?? filteredTemplates[0] ?? templates[0] ?? null;
+    selected ?? (relaunchFromId && !hasUserEdited ? relaunchTemplate : filteredTemplates[0] ?? templates[0] ?? null);
+  const templateUnavailable = Boolean(activeTemplate && templatesQuery.isSuccess && !templates.some(t => t.id === activeTemplate.id && t.versionId === activeTemplate.versionId));
 
   const defaultTodayData = useMemo(
     () => computeInitialFormData(activeTemplate?.formSchema),
@@ -211,7 +225,7 @@ export function NewApprovalPage() {
     [activeTemplate],
   );
 
-  const draftKey = activeTemplate
+  const draftKey = activeTemplate && currentUserId !== 'anonymous'
     ? `oa_draft_${currentUserId}_${activeTemplate.id}`
     : null;
 
@@ -229,6 +243,7 @@ export function NewApprovalPage() {
       };
       if (parsed.formData && hasFormContent(parsed.formData)) {
         return {
+          raw,
           savedAt: parsed.savedAt ?? new Date().toISOString(),
           formData: parsed.formData,
         };
@@ -238,24 +253,6 @@ export function NewApprovalPage() {
       return null;
     }
   }, [draftKey, relaunchFromId, dismissedDraftKeys, formData]);
-
-  useEffect(() => {
-    if (!draftKey || !hasFormContent(formData)) return;
-    const timer = setTimeout(() => {
-      try {
-        window.localStorage.setItem(
-          draftKey,
-          JSON.stringify({
-            savedAt: new Date().toISOString(),
-            formData,
-          }),
-        );
-      } catch {
-        // ignore storage quota errors
-      }
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [draftKey, formData]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -288,15 +285,17 @@ export function NewApprovalPage() {
             : undefined,
       }),
     enabled: Boolean(debouncedPreviewInput),
-    placeholderData: (prev) => prev,
+    placeholderData: (prev, previousQuery) => previousQuery?.queryKey[1] === debouncedPreviewInput?.templateId ? prev : undefined,
   });
   // 表单未填完时后端无法模拟条件路径，回退到模板静态流程，避免预览区闪烁或空白。
   const previewStages =
-    previewFlowQuery.data?.status === 'not_simulated'
+    debouncedPreviewInput?.templateId !== activeTemplate?.id || previewFlowQuery.data?.status === 'not_simulated'
       ? undefined
       : previewFlowQuery.data?.stages;
 
   const applyTemplateSwitch = (tpl: PublishedTemplate) => {
+    draftWriter.flush();
+    setDismissedDraftKeys((prev) => ({ ...prev, [`oa_draft_${currentUserId}_${tpl.id}`]: false }));
     setSelected(tpl);
     setFormData({});
     setHasUserEdited(true);
@@ -306,8 +305,8 @@ export function NewApprovalPage() {
   };
 
   const handleSelectTemplate = (tpl: PublishedTemplate) => {
-    if (tpl.id === activeTemplate?.id) return;
-    if (hasFormContent(effectiveFormData)) {
+    if (tpl.id === activeTemplate?.id || createMutation.isPending) return;
+    if (hasFormContent(effectiveFormData) || Object.values(selectedApprovers).some(ids => ids.length > 0)) {
       setPendingSwitch(tpl);
       return;
     }
@@ -316,7 +315,7 @@ export function NewApprovalPage() {
 
   const createMutation = useMutation({
     mutationFn: (payload: Record<string, unknown>) => {
-      if (!activeTemplate) throw new Error('请选择审批模板');
+      if (!activeTemplate || templateUnavailable) throw new Error('模板已变化，请保留草稿并重新进入发起页');
       const hasSelfSelect = Object.keys(selectedApprovers).length > 0;
       return api.createInstance({
         templateId: activeTemplate.id,
@@ -326,20 +325,19 @@ export function NewApprovalPage() {
       });
     },
     onSuccess: async () => {
-      if (draftKey) {
-        try {
-          window.localStorage.removeItem(draftKey);
-        } catch {
-          // ignore
-        }
-      }
+      if (draftKey) draftWriter.discard(draftKey);
       setIdempotencyKey(crypto.randomUUID());
       await queryClient.invalidateQueries({ queryKey: ['instances'] });
       toast.success('审批申请已提交');
-      void navigate('/');
+      setSubmitted(true);
     },
     onError: (err) => setSubmitError(err.message),
   });
+
+  useDirtyNavigation(!submitted && (hasFormContent(formData) || Object.values(selectedApprovers).some(ids => ids.length > 0)), !submitted && createMutation.isPending);
+  useEffect(() => {
+    if (submitted && !createMutation.isPending) void navigate('/');
+  }, [submitted, createMutation.isPending, navigate]);
 
   return (
     <div className="space-y-6">
@@ -374,7 +372,7 @@ export function NewApprovalPage() {
             ) : (
               filteredTemplates.map((tpl) => {
                 const isSelected = activeTemplate?.id === tpl.id;
-                const isFavorite = preferencesQuery.data?.preferences.favoriteTemplateIds.includes(tpl.id) ?? false;
+                const isFavorite = favoriteIds?.includes(tpl.id) ?? false;
                 return (
                   <m.div
                     key={tpl.id}
@@ -391,7 +389,9 @@ export function NewApprovalPage() {
                       type="button"
                       data-testid={`tpl-card-${tpl.code}`}
                       onClick={() => handleSelectTemplate(tpl)}
-                      className="w-full cursor-pointer p-3.5 pr-11 text-left transition-transform duration-150 ease-[var(--ease-out-expo)] active:scale-[0.99]"
+                      aria-pressed={isSelected}
+                      disabled={createMutation.isPending}
+                      className="w-full cursor-pointer p-3.5 pr-11 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed transition-[transform,scale] duration-150 ease-[var(--ease-out-expo)] active:scale-[0.99]"
                     >
                       <div className="flex items-center justify-between">
                         <span className="flex items-center gap-2 text-sm font-medium">
@@ -419,7 +419,9 @@ export function NewApprovalPage() {
                       data-testid={`favorite-template-${tpl.code}`}
                       className="absolute right-2 top-2 h-8 w-8"
                       disabled={favoriteMutation.isPending || !preferencesQuery.data}
+                      aria-busy={favoriteMutation.isPending}
                       onClick={() => {
+                        if (activeTemplate) setSelected(activeTemplate);
                         const current = preferencesQuery.data?.preferences.favoriteTemplateIds ?? [];
                         favoriteMutation.mutate(isFavorite ? current.filter((id) => id !== tpl.id) : [...current, tpl.id]);
                       }}
@@ -484,6 +486,8 @@ export function NewApprovalPage() {
                         className="h-6 px-2 text-xs"
                         data-testid="restore-draft-btn"
                         onClick={() => {
+                          if (draftKey) draftWriter.adopt(draftKey, draftBanner.raw);
+                          if (activeTemplate) setSelected(activeTemplate);
                           setFormData(draftBanner.formData);
                           setHasUserEdited(true);
                           if (draftKey) {
@@ -504,7 +508,7 @@ export function NewApprovalPage() {
                         className="h-6 px-2 text-xs text-muted-foreground"
                         onClick={() => {
                           if (draftKey) {
-                            window.localStorage.removeItem(draftKey);
+                            if (!draftWriter.discard(draftKey, draftBanner.raw)) return;
                             setDismissedDraftKeys((prev) => ({
                               ...prev,
                               [draftKey]: true,
@@ -519,6 +523,7 @@ export function NewApprovalPage() {
                   </div>
                 ) : null}
               </PresenceSlide>
+              {templateUnavailable && <p role="alert" className="text-sm text-destructive">模板版本或发起权限已变化。当前编辑仍保留，请核对后重新进入发起页。</p>}
               <PresenceSlide show={Boolean(submitError)}>
                 <div
                   key={submitError ?? 'no-error'}
@@ -549,27 +554,32 @@ export function NewApprovalPage() {
                       uiSchema={visibleUiSchema}
                       formData={effectiveFormData}
                       validator={validator}
+                      disabled={createMutation.isPending || Boolean(draftBanner) || templateUnavailable}
                       widgets={OA_RJSF_WIDGETS}
                       fields={OA_RJSF_FIELDS}
                       templates={OA_RJSF_TEMPLATES}
                       onChange={(evt) => {
+                        if (draftBanner || templateUnavailable || createMutation.isPending) return;
                         const raw = (evt.formData ?? {}) as Record<string, unknown>;
                         const { nextData } = applyFormulasAndLinkage(
                           activeTemplate.formSchema,
                           raw,
                         );
+                        setSelected(activeTemplate);
                         setHasUserEdited(true);
                         setFormData(nextData);
+                        if (draftKey) {
+                          if (hasFormContent(nextData)) draftWriter.schedule(draftKey, nextData);
+                          else draftWriter.discard(draftKey);
+                        }
                         if (submitError) {
                           setIdempotencyKey(crypto.randomUUID());
                           setSubmitError(null);
                         }
                       }}
-                      onSubmit={({ formData: submitted }) =>
-                        createMutation.mutate(
-                          (submitted ?? {}) as Record<string, unknown>,
-                        )
-                      }
+                      onSubmit={({ formData: submitted }) => {
+                        if (!createMutation.isPending && !draftBanner && !templateUnavailable) createMutation.mutate((submitted ?? {}) as Record<string, unknown>);
+                      }}
                     >
                       {flowEntries
                         .filter(([, r]) => r.assigneeType === 'self_select')
@@ -587,12 +597,11 @@ export function NewApprovalPage() {
                                 mode="users-only"
                                 users={usersQuery.data?.users ?? []}
                                 selectedUserIds={picked}
-                                onChangeUsers={(ids) =>
-                                  setSelectedApprovers((prev) => ({
-                                    ...prev,
-                                    [stageId]: ids,
-                                  }))
-                                }
+                                disabled={createMutation.isPending || Boolean(draftBanner) || templateUnavailable}
+                                onChangeUsers={(ids) => {
+                                  setSelected(activeTemplate);
+                                  setSelectedApprovers((prev) => ({ ...prev, [stageId]: ids }));
+                                }}
                                 searchPlaceholder="搜索审批人…"
                               />
                             </div>
@@ -602,7 +611,8 @@ export function NewApprovalPage() {
                         <Button
                           type="submit"
                           data-testid="submit-approval-btn"
-                          disabled={createMutation.isPending}
+                          disabled={createMutation.isPending || Boolean(draftBanner) || templateUnavailable}
+                          aria-busy={createMutation.isPending}
                         >
                           {createMutation.isPending ? '提交中…' : '提交审批'}
                         </Button>
@@ -738,7 +748,7 @@ export function NewApprovalPage() {
         open={Boolean(pendingSwitch)}
         onOpenChange={(open) => !open && setPendingSwitch(null)}
         title="切换审批模板"
-        description="当前表单已填写内容，切换模板将清空已填数据，确认继续吗？"
+        description="当前表单已填写内容，切换模板后将显示另一份表单。已保存的草稿可在返回此模板时恢复。"
         confirmLabel="确认切换"
         onConfirm={() => {
           if (pendingSwitch) applyTemplateSwitch(pendingSwitch);

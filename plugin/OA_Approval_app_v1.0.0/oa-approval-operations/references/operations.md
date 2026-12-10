@@ -40,4 +40,4 @@
 
 `oa.approval.read`：instanceId、section、limit、offset，summary/form/tasks/comments/audit/attachments/upcoming；total为当前分区授权记录数，nextOffset为下一页。表单单字段超过4096字节明确 omitted。`oa.approval.search` 的 filters 最多5项，sort最多1项数值字段，必须指定模板；dueBefore按本人待办期限。`oa.approval.comment` 支持稳定 idempotencyKey，同用户/实例/键重放同内容不新增评论通知，内容不同409；旧无键调用保留兼容。
 
-`oa.preferences.update`（POST `/api/actions/personal/preferences/update`，`oa:write`）：以 `oa.context.get` 的 `preferencesDigest` 为 expectedDigest，patch 支持 notifications（局部合并）、commonComments（列表替换）、defaultWorkbench、favoriteTemplateIds（列表替换，最多100个，新增项必须具备发起权限）。不接受用户ID，冲突409后重新读取。保留旧 Web 整份替换兼容语义。
+`oa.preferences.update`（POST `/api/actions/personal/preferences/update`，`oa:write`）：以 `oa.context.get` 的 `preferencesDigest` 为 expectedDigest，patch 支持 notifications（局部合并）、commonComments（列表替换）、defaultWorkbench、favoriteTemplateIds（列表替换，最多100个，新增项必须具备发起权限）。不接受用户ID，冲突409后重新读取。Web PATCH 与 Agent 共用同一服务和摘要；旧 PUT 保留完整替换契约，但要求 If-Match，否则 428。

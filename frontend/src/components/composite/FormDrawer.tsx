@@ -41,8 +41,8 @@ export function FormDrawer({
   className,
 }: FormDrawerProps) {
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className={cn('flex flex-col overflow-hidden p-0', className)}>
+    <Sheet open={open} onOpenChange={(next) => { if (!submitting || next) onOpenChange(next); }}>
+      <SheetContent showCloseButton={!submitting} aria-busy={submitting} className={cn('flex flex-col overflow-hidden p-0', className)}>
         <SheetHeader className="shrink-0 pr-10">
           <SheetTitle>{title}</SheetTitle>
           {subtitle && (
@@ -71,6 +71,7 @@ export function FormDrawer({
                   type="button"
                   size="sm"
                   disabled={submitting || submitDisabled}
+                  aria-busy={submitting}
                   onClick={onSubmit}
                 >
                   {submitting ? '处理中…' : submitLabel}

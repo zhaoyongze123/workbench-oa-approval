@@ -57,6 +57,7 @@
   --border: oklch(0.915 0 0);
   --input: oklch(0.9 0 0);
   --ring: oklch(0.708 0 0);
+  --chart-2: oklch(0.55 0.13 165);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.205 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -97,6 +98,7 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 14%);
   --ring: oklch(0.556 0 0);
+  --chart-2: oklch(0.74 0.13 165);
   --sidebar: oklch(0.17 0 0);
   --sidebar-foreground: oklch(0.922 0 0);
   --sidebar-primary: oklch(0.922 0 0);
@@ -417,3 +419,13 @@
     scale: none !important;
   }
 }
+
+/* Selection and invalid-state cues remain visible without motion or color-only feedback. */
+@media (prefers-reduced-motion: reduce) {
+  .oa-motion-check :is(path, polyline) { animation: none; stroke-dasharray: none; }
+}
+
+/* Tooltip content is portaled; animate opacity only to avoid moving the collision anchor. */
+@keyframes oa-tooltip-in { from { opacity: 0; } to { opacity: 1; } }
+.oa-motion-tooltip[data-state="delayed-open"], .oa-motion-tooltip[data-state="instant-open"] { animation: oa-tooltip-in var(--motion-instant) var(--ease-out-expo) both; }
+@media (prefers-reduced-motion: reduce) { .oa-motion-tooltip { animation: none !important; } }

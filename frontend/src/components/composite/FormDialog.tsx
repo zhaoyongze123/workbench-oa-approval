@@ -63,8 +63,10 @@ export function FormDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => { if (!submitting || next) onOpenChange(next); }}>
       <DialogContent
+        showCloseButton={!submitting}
+        aria-busy={submitting}
         className={cn(
           'flex max-h-[85dvh] flex-col overflow-hidden p-0',
           SIZE_CLASSES[size],
@@ -103,6 +105,7 @@ export function FormDialog({
                 size="sm"
                 variant={submitVariant}
                 disabled={submitting || submitDisabled}
+                aria-busy={submitting}
               >
                 {submitting ? '处理中…' : submitLabel}
               </Button>

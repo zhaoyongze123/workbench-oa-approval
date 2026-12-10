@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { ViewStateContext, DirtyNavigationContext, createViewStateStore, type NavigationRisk } from '@/lib/view-state';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useIsMutating, useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
   Bell,
@@ -15,14 +17,16 @@ import {
   Users,
 } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate, useNavigationType, useBlocker } from 'react-router-dom';
 import {
   CountTick,
   PageTransition,
   TopLoadingBar,
 } from '@/components/motion/MotionPrimitives';
+import { CommandPalette } from '@/components/composite/CommandPalette';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Hint } from '@/components/ui/tooltip';
 import {
   Select,
   SelectContent,
@@ -49,6 +53,49 @@ const ROUTE_TITLES: Record<string, string> = {
 
 export function AppShell() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const [viewState] = useState(createViewStateStore);
+  const risks = useRef(new Map<symbol, NavigationRisk>());
+  const bypassUnload = useRef(false);
+  const [risk, setRisk] = useState<NavigationRisk>({ dirty: false, busy: false });
+  const [pendingExternal, setPendingExternal] = useState<(() => void) | null>(null);
+  const updateRisk = useCallback((id: symbol, next: NavigationRisk | null) => {
+    if (next) risks.current.set(id, next);
+    else risks.current.delete(id);
+    const values = [...risks.current.values()];
+    const aggregate = { dirty: values.some(v => v.dirty), busy: values.some(v => v.busy) };
+    setRisk(prev => prev.dirty === aggregate.dirty && prev.busy === aggregate.busy ? prev : aggregate);
+  }, []);
+  const mutationCount = useIsMutating();
+  const busy = risk.busy || mutationCount > 0;
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    (risk.dirty || busy) &&
+    (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search));
+  useEffect(() => {
+    if (!risk.dirty && !busy) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (bypassUnload.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [risk.dirty, busy]);
+
+  const performExternal = (action: () => void) => {
+    bypassUnload.current = true;
+    try { action(); } finally {
+      // If navigation is cancelled by the browser, re-arm the guard.
+      window.setTimeout(() => { bypassUnload.current = false; }, 1000);
+    }
+  };
+  const requestExternal = (action: () => void) => {
+    if (!risk.dirty && !busy) { performExternal(action); return; }
+    setPendingExternal(() => action);
+  };
+  const navigationType = useNavigationType();
+  const contentRef = useRef<HTMLElement>(null);
+  const scrollPositions = useRef(new Map<string, number>());
   const [collapsed, setCollapsed] = useState(() => window.matchMedia('(max-width: 767px)').matches);
   const [isDark, setIsDark] = useState(() =>
     document.documentElement.classList.contains('dark'),
@@ -85,6 +132,52 @@ export function AppShell() {
   const isWorkspaceRoute = /^\/templates\/[^/]+\/studio\/?$/.test(
     location.pathname,
   );
+  useLayoutEffect(() => {
+    if (isWorkspaceRoute || !contentRef.current) return;
+    const element = contentRef.current;
+    const target = navigationType === 'POP' ? scrollPositions.current.get(location.key) ?? 0 : 0;
+    let restoring = target > 0;
+    const remember = () => {
+      if (restoring) return;
+      const positions = scrollPositions.current;
+      positions.set(location.key, element.scrollTop);
+      if (positions.size > 40) {
+        const oldest = positions.keys().next().value;
+        if (oldest !== undefined) positions.delete(oldest);
+      }
+    };
+    const restore = () => {
+      if (!restoring) return;
+      element.scrollTop = target;
+      if (Math.abs(element.scrollTop - target) <= 1) {
+        restoring = false;
+        remember();
+      }
+    };
+    const stopRestoring = () => {
+      if (restoring) {
+        restoring = false;
+        remember();
+      }
+    };
+    element.scrollTop = target;
+    restore();
+    const observer = new ResizeObserver(restore);
+    if (restoring && element.firstElementChild) observer.observe(element.firstElementChild);
+    element.addEventListener('scroll', remember, { passive: true });
+    element.addEventListener('wheel', stopRestoring, { passive: true });
+    element.addEventListener('touchstart', stopRestoring, { passive: true });
+    element.addEventListener('pointerdown', stopRestoring);
+    element.addEventListener('keydown', stopRestoring);
+    return () => {
+      observer.disconnect();
+      element.removeEventListener('scroll', remember);
+      element.removeEventListener('wheel', stopRestoring);
+      element.removeEventListener('touchstart', stopRestoring);
+      element.removeEventListener('pointerdown', stopRestoring);
+      element.removeEventListener('keydown', stopRestoring);
+    };
+  }, [location.key, navigationType, isWorkspaceRoute]);
   const pageTitle = isWorkspaceRoute
     ? '模板工作台'
     : (ROUTE_TITLES[location.pathname] ?? (location.pathname === '/me' ? '个人中心' : appName));
@@ -132,6 +225,8 @@ export function AppShell() {
       : []),
   ];
 
+  const requestNavigation = (to: string) => { if (to !== location.pathname) void navigate(to); };
+
   const renderNavItem = (item: {
     to: string;
     label: string;
@@ -139,14 +234,14 @@ export function AppShell() {
     end?: boolean;
     badge?: number;
   }) => (
+    <Hint key={item.to} label={collapsed ? item.label : undefined} side="right">
     <NavLink
-      key={item.to}
       to={item.to}
       end={item.end}
-      title={collapsed ? item.label : undefined}
+      aria-label={item.label}
       className={({ isActive }) =>
         cn(
-          'relative flex items-center rounded-md px-2.5 py-2 text-sm font-medium transition-colors duration-150 ease-[var(--ease-out-expo)] active:scale-[0.985]',
+          'relative flex items-center rounded-md px-2.5 py-2 text-sm font-medium transition-[color,background-color,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           collapsed ? 'justify-center' : 'justify-between',
           isActive
             ? 'text-sidebar-accent-foreground'
@@ -182,11 +277,13 @@ export function AppShell() {
         </>
       )}
     </NavLink>
+    </Hint>
   );
 
   const handleSwitchDevUser = (userId: string) => {
-    setDevUserId(userId);
-    window.location.assign('/');
+    if (userId === getDevUserId()) return;
+    if (!risk.dirty && !busy) { performExternal(() => { setDevUserId(userId); window.location.assign('/'); }); return; }
+    requestExternal(() => { setDevUserId(userId); window.location.assign('/'); });
   };
 
   const toggleTheme = () => {
@@ -199,6 +296,8 @@ export function AppShell() {
 
   return (
     <AbilityProvider value={ability}>
+    <ViewStateContext.Provider value={viewState}>
+    <DirtyNavigationContext.Provider value={{ updateRisk, requestExternal }}>
       <div className="flex h-dvh overflow-hidden bg-background text-foreground">
       <aside
         className={cn(
@@ -222,7 +321,7 @@ export function AppShell() {
           )}
         </div>
 
-        <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto p-2.5">
+        <nav aria-label="主导航" className="min-h-0 flex-1 space-y-4 overflow-y-auto p-2.5">
           <div className="space-y-1">
             {!collapsed && (
               <div className="px-2.5 pb-1 text-[11px] font-medium text-muted-foreground">
@@ -246,10 +345,10 @@ export function AppShell() {
         </nav>
 
         <div className="shrink-0 border-t border-sidebar-border p-3 space-y-2.5">
+          <Hint label={collapsed ? '个人中心' : undefined} side="right">
           <NavLink
             to="/me"
             aria-label="个人中心"
-            title={collapsed ? '个人中心' : undefined}
             className={cn(
               'relative flex items-center gap-2.5 rounded-md px-1.5 py-1.5 transition-colors duration-150 ease-[var(--ease-out-expo)] hover:bg-sidebar-accent/60 active:scale-[0.985]',
               collapsed && 'justify-center',
@@ -278,6 +377,7 @@ export function AppShell() {
               </div>
             )}
           </NavLink>
+          </Hint>
 
           {!collapsed && currentUser?.devAuthEnabled && usersQuery.data && (
             <div className="space-y-1">
@@ -347,11 +447,13 @@ export function AppShell() {
           </div>
 
           <div className="flex items-center gap-2">
+            <CommandPalette onNavigate={requestNavigation} items={[...dailyNavItems, ...adminNavItems, { to: '/me', label: '个人中心' }]} />
             <Button
               variant="ghost"
               size="icon"
               className="h-8 w-8 text-muted-foreground"
               aria-label="切换主题"
+              aria-pressed={isDark}
               onClick={toggleTheme}
             >
               <AnimatePresence mode="wait" initial={false}>
@@ -380,10 +482,11 @@ export function AppShell() {
           </main>
         ) : (
           <main
+            ref={contentRef}
             data-layout="content"
-            className="min-h-0 flex-1 overflow-y-auto"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
           >
-            <div className="mx-auto max-w-6xl p-6">
+            <div className="mx-auto max-w-6xl p-3 sm:p-6">
               <PageTransition routeKey={location.pathname}>
                 <Outlet />
               </PageTransition>
@@ -392,6 +495,30 @@ export function AppShell() {
         )}
       </div>
     </div>
+      <ConfirmDialog
+        open={blocker.state === 'blocked' || pendingExternal !== null}
+        onOpenChange={(open) => {
+          if (open) return;
+          if (blocker.state === 'blocked') blocker.reset();
+          setPendingExternal(null);
+        }}
+        title={busy ? '操作尚未完成' : '离开当前页面？'}
+        description={busy ? '请求仍在处理中，请返回当前页面，确认结果后再离开。' : '当前修改尚未保存，离开后可能丢失这些修改。'}
+        confirmLabel={busy ? '返回当前页面' : '放弃修改并离开'}
+        variant={busy ? 'default' : 'destructive'}
+        onConfirm={() => {
+          if (busy) {
+            if (blocker.state === 'blocked') blocker.reset();
+            setPendingExternal(null);
+            return;
+          }
+          if (blocker.state === 'blocked') blocker.proceed();
+          else if (pendingExternal) performExternal(pendingExternal);
+          setPendingExternal(null);
+        }}
+      />
+    </DirtyNavigationContext.Provider>
+    </ViewStateContext.Provider>
     </AbilityProvider>
   );
 }

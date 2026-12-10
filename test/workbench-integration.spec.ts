@@ -401,6 +401,7 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     };
     await request(server)
       .put('/api/me/preferences')
+      .set('If-Match', '"' + myContext.body.preferencesDigest + '"')
       .set('x-workbench-user-assertion', empJwt)
       .set('x-workbench-user-id', '1001')
       .set('x-workbench-identity-mode', 'user')
@@ -428,6 +429,17 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     });
     await preferencesRequest('1001').send(patchInput).expect(409);
     expect((await contextRequest('1001').expect(200)).body.preferences).toEqual(patched.body.preferences);
+    const webPatch = (method: 'patch' | 'put') => request(server)[method]('/api/me/preferences')
+      .set('x-workbench-user-assertion', empJwt)
+      .set('x-workbench-user-id', '1001')
+      .set('x-workbench-identity-mode', 'user');
+    await webPatch('put').send(customPreferences).expect(428);
+    await webPatch('patch').send({ expectedDigest: beforePatch, patch: { defaultWorkbench: 'all' } }).expect(409);
+    const webSaved = await webPatch('patch').send({ expectedDigest: patched.body.preferencesDigest, patch: { defaultWorkbench: 'all' } }).expect(200);
+    expect(webSaved.body.preferences.notifications.reminder).toBe(false);
+    expect(webSaved.body.preferences.favoriteTemplateIds).toEqual(customPreferences.favoriteTemplateIds);
+    await preferencesRequest('1001').send({ expectedDigest: patched.body.preferencesDigest, patch: { defaultWorkbench: 'todo' } }).expect(409);
+    expect((await contextRequest('1001').expect(200)).body.preferences).toEqual(webSaved.body.preferences);
     const otherContext = await contextRequest('1002').expect(200);
     expect(otherContext.body.user.workbenchUserId).toBe('1002');
     expect(otherContext.body.preferences.commonComments).not.toContain('本人意见');

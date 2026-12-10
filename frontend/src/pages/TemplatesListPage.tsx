@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useDirtyNavigation } from '@/lib/view-state';
+import { useSessionViewState } from '@/lib/view-state';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Copy, Layers, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -39,9 +41,10 @@ const CATEGORIES = [
 export function TemplatesListPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [search, setSearch] = useSessionViewState('templateslist:search', '');
+  const [categoryFilter, setCategoryFilter] = useSessionViewState('templateslist:categoryFilter', 'all');
   const [createOpen, setCreateOpen] = useState(false);
+  const [createdDestination, setCreatedDestination] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
   const [newCode, setNewCode] = useState('');
   const [newCategory, setNewCategory] = useState('通用');
@@ -138,12 +141,17 @@ export function TemplatesListPage() {
       setNewDescription('');
       setCreateError(null);
       toast.success('模板已创建，正在进入设计器');
-      void navigate(`/templates/${created.id}/studio`);
+      setCreatedDestination(`/templates/${created.id}/studio`);
     },
     onError: (err) => {
       setCreateError(err instanceof Error ? err.message : '创建失败');
     },
   });
+
+  useDirtyNavigation(createOpen && Boolean(newName.trim() || newCode.trim() || newDescription.trim()), createMutation.isPending);
+  useEffect(() => {
+    if (createdDestination && !createMutation.isPending) void navigate(createdDestination);
+  }, [createdDestination, createMutation.isPending, navigate]);
 
   const templates = useMemo(
     () => templatesQuery.data?.templates ?? [],

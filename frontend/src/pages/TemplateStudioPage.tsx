@@ -1,3 +1,4 @@
+import { useDirtyNavigation } from '@/lib/view-state';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -153,7 +154,6 @@ function TemplateStudioEditor({
       flowConfig: template.flowConfig,
     }),
   );
-  const [confirmLeave, setConfirmLeave] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [snapshotVersion, setSnapshotVersion] =
     useState<TemplateVersionSummary | null>(null);
@@ -176,20 +176,11 @@ function TemplateStudioEditor({
     [name, category, description, formSchema, uiSchema, flowConfig],
   );
   const isDirty = currentSnapshot !== savedSnapshot;
+  useDirtyNavigation(isDirty);
   const [validationIssues, setValidationIssues] = useState<Array<{
     scope: 'form' | 'flow';
     message: string;
   }> | null>(null);
-
-  useEffect(() => {
-    if (!isDirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [isDirty]);
 
   const fieldCount = Object.keys(
     (formSchema?.properties ?? {}) as Record<string, unknown>,
@@ -208,11 +199,11 @@ function TemplateStudioEditor({
   });
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (snapshot: string) => {
       if (!code.trim() || !name.trim()) {
         throw new Error('模板名称与编码不能为空');
       }
-      return api.saveTemplate({
+      const saved = await api.saveTemplate({
         templateId: template.id,
         expectedLockVersion: draftLockVersion,
         code: code.trim(),
@@ -223,11 +214,12 @@ function TemplateStudioEditor({
         uiSchema,
         flowDefinition: flowConfig,
       });
+      return { ...saved, submittedSnapshot: snapshot };
     },
     onSuccess: async (saved) => {
       setDraftLockVersion(saved.lockVersion);
       setVersionConflict(false);
-      setSavedSnapshot(currentSnapshot);
+      setSavedSnapshot(saved.submittedSnapshot);
       toast.success('草稿已保存');
       await queryClient.invalidateQueries({ queryKey: ['admin-templates'] });
     },
@@ -245,7 +237,7 @@ function TemplateStudioEditor({
 
   const publishMutation = useMutation({
     mutationFn: async () => {
-      const saved = await saveMutation.mutateAsync();
+      const saved = await saveMutation.mutateAsync(currentSnapshot);
       return api.publishTemplate(saved.id, saved.lockVersion);
     },
     onSuccess: async (res) => {
@@ -350,23 +342,17 @@ function TemplateStudioEditor({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      if (!e.defaultPrevented && !e.isComposing && !e.repeat && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (!saveMutation.isPending && !publishMutation.isPending) {
-          saveMutation.mutate();
+          saveMutation.mutate(currentSnapshot);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [saveMutation, publishMutation.isPending]);
-  const handleBack = () => {
-    if (isDirty) {
-      setConfirmLeave(true);
-      return;
-    }
-    void navigate('/templates');
-  };
+  }, [saveMutation, publishMutation.isPending, currentSnapshot]);
+  const handleBack = () => { void navigate('/templates'); };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
@@ -431,8 +417,10 @@ function TemplateStudioEditor({
             size="sm"
             className="gap-1.5"
             data-testid="save-draft-btn"
+            title="保存草稿（Ctrl / Cmd + S）"
+            aria-keyshortcuts="Control+S Meta+S"
             disabled={saveMutation.isPending || publishMutation.isPending}
-            onClick={() => saveMutation.mutate()}
+            onClick={() => saveMutation.mutate(currentSnapshot)}
           >
             <Save className="h-3.5 w-3.5" />
             保存草稿
@@ -670,20 +658,6 @@ function TemplateStudioEditor({
           } finally {
             setIsReloadingLatest(false);
           }
-        }}
-      />
-
-      <ConfirmDialog
-        open={confirmLeave}
-        onOpenChange={setConfirmLeave}
-        title="放弃未保存的修改？"
-        description="当前模板存在未保存的表单或流程修改，离开后将丢失这些更改。"
-        confirmLabel="确认离开"
-        cancelLabel="继续编辑"
-        variant="destructive"
-        onConfirm={() => {
-          setConfirmLeave(false);
-          void navigate('/templates');
         }}
       />
 

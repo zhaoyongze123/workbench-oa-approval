@@ -57,6 +57,13 @@ test.describe('Studio v2 & 6-Template Runtime E2E', () => {
     await expect(page.getByText('发起合同')).toBeVisible();
     await expect(page.getByText('法务审核').first()).toBeVisible();
     await expect(page.getByText('财务审核').first()).toBeVisible();
+    const adder = page.getByTestId('adder-start_contract');
+    await adder.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: '选择流程节点类型' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: '选择流程节点类型' })).toHaveCount(0);
+    await expect(adder).toBeFocused();
     await page.getByTestId('adder-start_contract').click();
     await page.getByRole('button', { name: '抄送人' }).click();
     await expect(page.getByText('抄送：直属主管')).toBeVisible();

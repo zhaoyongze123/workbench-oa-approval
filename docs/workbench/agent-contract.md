@@ -80,3 +80,7 @@ ACE-2后续已开放有界目录与模板发现；退回、催办、批量、附
 ### 统计口径补充
 
 `oa.analytics.query` 基于审批发起时间筛选，状态及SLA是查询时点状态，不是历史时点快照；耗时指标基于有效时间戳的已同意/驳回实例，小时、nearest-rank百分位。Web统计共享同一概览及分组实现。Web CSV/JSON导出超过2000条明确拒绝并提示缩小范围，不再静默截断。历史隐藏字段采用跨版本保守拒绝；金额单位由业务字段定义，服务端不猜测。
+
+### Web 与 Agent 个人偏好并发
+
+Web GET `/api/me/preferences` 与 `oa.context.get` 返回同一本人摘要。Web PATCH 与 Agent `oa.preferences.update` 复用同一事务、白名单、收藏发起权限及 CAS；兼容 PUT 必须携带强 If-Match（带双引号摘要），缺失返回 428，陈旧返回 409。旧客户端必须先读取再提交，不允许盲写。

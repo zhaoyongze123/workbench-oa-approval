@@ -8,6 +8,7 @@ import {
   formatAnimatedNumber,
   getSlideDirectionOffset,
   getStaggerDelay,
+  getTopLoaderTransition,
   shouldIgnoreShortcutTarget,
 } from '../src/lib/motion.ts';
 
@@ -55,4 +56,13 @@ test('shouldIgnoreShortcutTarget protects editable inputs and contentEditable re
   assert.equal(shouldIgnoreShortcutTarget('BODY', false), false);
   assert.equal(shouldIgnoreShortcutTarget('BUTTON', false), false);
   assert.equal(shouldIgnoreShortcutTarget(null, false), false);
+});
+
+test('top loader completes, skips short requests and resumes interrupted completion', () => {
+  assert.deepEqual(getTopLoaderTransition('idle', true), { phase: 'loading', delayMs: 150 });
+  assert.equal(getTopLoaderTransition('idle', false), null);
+  assert.equal(getTopLoaderTransition('loading', true), null);
+  assert.deepEqual(getTopLoaderTransition('loading', false), { phase: 'completing', delayMs: 0 });
+  assert.deepEqual(getTopLoaderTransition('completing', false), { phase: 'idle', delayMs: 220 });
+  assert.deepEqual(getTopLoaderTransition('completing', true), { phase: 'loading', delayMs: 0 });
 });
