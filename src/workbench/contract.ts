@@ -298,6 +298,29 @@ export function buildOaOpenApiContract(
         ],
       }),
     },
+    '/api/actions/approvals/summary': {
+      get: operation('oa.workbench.summary', '读取本人工作台摘要', 'get', {
+        parameters: [],
+        responses: {
+          '200': json({
+            type: 'object',
+            required: ['todo', 'done', 'initiated', 'cc', 'unreadNotifications'],
+            additionalProperties: false,
+            properties: {
+              todo: { type: 'integer', minimum: 0 },
+              done: { type: 'integer', minimum: 0 },
+              initiated: { type: 'integer', minimum: 0 },
+              cc: { type: 'integer', minimum: 0 },
+              unreadNotifications: { type: 'integer', minimum: 0 },
+            },
+          }),
+          '400': errorResponse,
+          '401': errorResponse,
+          '403': errorResponse,
+          '503': errorResponse,
+        },
+      }),
+    },
     '/api/actions/approvals/{id}': {
       get: operation('oa.approval.get', '读取可见审批详情', 'get', { parameters: [id] }),
     },

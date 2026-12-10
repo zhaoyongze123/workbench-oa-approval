@@ -91,6 +91,8 @@ describe('Approval detail definition snapshot', () => {
       const publishedVersionId = created.instance.templateVersionId;
 
       const v2 = templates.saveDraft(admin.role, {
+        templateId: v1.id,
+        expectedLockVersion: templates.getTemplateById(v1.id).lockVersion,
         code: 'approval_detail_snapshot',
         name: '详情快照模板 v2',
         formSchema: {

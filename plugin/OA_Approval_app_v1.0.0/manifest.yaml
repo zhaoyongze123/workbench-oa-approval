@@ -61,6 +61,16 @@ actions:
       limit: "{{input.limit}}"
       offset: "{{input.offset}}"
       search: "{{input.search}}"
+  - key: oa.workbench.summary
+    name: 查询本人工作台摘要
+    description: 返回当前成员的待办、已办、发起、抄送和未读通知计数。
+    method: GET
+    url: "{{base}}/api/actions/approvals/summary"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input: {}
   - key: oa.approval.get
     name: 读取审批单详情
     description: 查看指定审批单的表单数据、任务列表、评论与操作审计记录。

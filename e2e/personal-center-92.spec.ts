@@ -95,10 +95,17 @@ test('个人偏好按身份隔离、持久化并被业务页面消费', async ({
         },
       });
       expect(templateResponse.ok()).toBeTruthy();
-      const template = (await templateResponse.json()) as { id: string; code: string };
+      const template = (await templateResponse.json()) as {
+        id: string;
+        code: string;
+        lockVersion: number;
+      };
       const publishResponse = await page.request.post(
         `/api/templates/${template.id}/publish`,
-        { headers: { 'x-dev-user-id': 'u_admin' } },
+        {
+          headers: { 'x-dev-user-id': 'u_admin' },
+          data: { expectedLockVersion: template.lockVersion },
+        },
       );
       expect(publishResponse.ok()).toBeTruthy();
       return template;
@@ -346,11 +353,15 @@ test('个人偏好按身份隔离、持久化并被业务页面消费', async ({
       },
     });
     expect(ccTemplateResponse.ok()).toBeTruthy();
-    const ccTemplate = (await ccTemplateResponse.json()) as { id: string };
+    const ccTemplate = (await ccTemplateResponse.json()) as {
+      id: string;
+      lockVersion: number;
+    };
     expect(
       (
         await page.request.post(`/api/templates/${ccTemplate.id}/publish`, {
           headers: { 'x-dev-user-id': 'u_admin' },
+          data: { expectedLockVersion: ccTemplate.lockVersion },
         })
       ).ok(),
     ).toBeTruthy();

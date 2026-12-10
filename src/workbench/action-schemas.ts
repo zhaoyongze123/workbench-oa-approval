@@ -8,6 +8,8 @@ export const listActionSchema = z.object({
   offset: z.coerce.number().int().min(0).optional(),
 });
 
+export const summaryActionSchema = z.object({}).strict();
+
 export const createActionSchema = z.object({
   templateId: z.string().min(1),
   formData: z.record(z.unknown()),

@@ -12,3 +12,4 @@ skills:
       - oa.approval.withdraw
       - oa.approval.comment
       - oa.context.get
+      - oa.workbench.summary

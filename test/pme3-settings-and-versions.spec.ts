@@ -84,6 +84,8 @@ describe('PME-3: Template Version Restore & Settings Backend Enforcement', () =>
 
     // Save & publish v2 with extra field
     templates.saveDraft(admin.role, {
+      templateId: tpl.id,
+      expectedLockVersion: templates.getTemplateById(tpl.id).lockVersion,
       code: 'pme3_restore',
       name: '版本恢复测试',
       formSchema: {
@@ -99,7 +101,12 @@ describe('PME-3: Template Version Restore & Settings Backend Enforcement', () =>
 
     const versions = templates.listTemplateVersions(admin.role, tpl.id);
     const v1 = versions.find((v) => v.versionNo === 1)!;
-    const restored = templates.restoreVersionToDraft(admin.role, tpl.id, v1.id);
+    const restored = templates.restoreVersionToDraft(
+      admin.role,
+      tpl.id,
+      v1.id,
+      templates.getTemplateById(tpl.id).lockVersion,
+    );
     expect(Object.keys((restored.formSchema.properties ?? {}) as object)).toEqual([
       'title',
     ]);

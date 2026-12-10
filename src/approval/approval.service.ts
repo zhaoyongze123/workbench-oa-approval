@@ -2256,12 +2256,24 @@ export class ApprovalService {
         sql`${approvalInstances.id} IN (SELECT n.instance_id FROM notifications n WHERE n.user_id = ${actorUserId} AND n.type = 'cc' AND n.instance_id IS NOT NULL)`,
       )
       .get();
+    const unreadNotificationsRow = this.dbCtx.db
+      .select({ count: sql<number>`count(*)` })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.userId, actorUserId),
+          eq(notifications.deliveryVisible, 1),
+          eq(notifications.isRead, 0),
+        ),
+      )
+      .get();
 
     return {
       todo: Number(todoRow?.count ?? 0),
       done: Number(doneRow?.count ?? 0),
       initiated: Number(initiatedRow?.count ?? 0),
       cc: Number(ccRow?.count ?? 0),
+      unreadNotifications: Number(unreadNotificationsRow?.count ?? 0),
     };
   }
 
