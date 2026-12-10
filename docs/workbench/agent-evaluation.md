@@ -7,7 +7,7 @@
 - [固定任务集](../../test/fixtures/agent-evaluation/tasks.v1.json)：15类合成自然语言任务，包含前置条件、所需能力、预期业务/配置/引擎/浏览器/安全断言和清理要求。
 - [证据记账工具](../../scripts/agent-evaluation.mjs)：校验任务集和评估记录，按固定任务×重复次数计算分母，记录未执行、失败、阻塞、跳过、辅助成功、耗时、Token、调用、重试与澄清。
 - [负向测试](../../test/agent-evaluation.spec.ts)：防止删失败项、重复轮次、缺失终态证据、数据集调包、自评成功和本地fixture冒充真实平台。
-- **尚无真实模型执行器或自动业务 oracle**。工具不会调用模型、Workbench或OA接口，也不会核验记录中工件的存在和真实性。报告最多给出“可进入独立审阅的候选”；必须由审阅者检查原始工具轨迹、权限、配置、实际业务终态和浏览器证据后作验收结论。
+- **新增隔离执行框架与两类标准任务的SQLite业务检查**。实际Workbench模型Session调用适配器、完整场景准备和其余13类任务的独立oracle尚未提供，真实运行仍阻塞；原记账工具仍不证明远端工件真实性。报告最多给出“可进入独立审阅的候选”；必须由审阅者检查原始工具轨迹、权限、配置、实际业务终态和浏览器证据后作验收结论。
 - 新任务所需的部分能力尚未实现，必须保留为阻塞或未执行。目标95%/90%/100%当前没有真实测量结果；fixture全过不构成真实Agent成功。
 
 ## 任务准备
@@ -45,3 +45,11 @@ node scripts/agent-evaluation.mjs test/fixtures/agent-evaluation/tasks.v1.json /
 候选门槛要求全部计划轮次有记录、无失败/阻塞/跳过、安全断言无失败，标准自主成功率≥95%、复杂设计≥90%、安全子集100%。该候选条件比单独平均成功率更严格；能力覆盖、语义往返和契约一致性仍需对应专项的逐项证据，不由这15个任务的总分代替。
 
 公开CI只验证工具的防误报逻辑与合成数据结构；真实平台、模型、文件传递、Scope撤权、契约/Skill发布及Revision联调需有真实环境和授权，未执行项如实留在 #112。
+
+## 隔离执行框架（待真实平台接入）
+
+`node scripts/agent-evaluation-runner.mjs test/fixtures/agent-evaluation/tasks.v1.json /tmp/trusted-config.mjs /tmp/oa-evidence-new`
+
+受信任维护者提供本地配置模块（不是 Agent 输入），默认导出 environment、repetitions、scenarioProvider、adapter。scenarioProvider.prepare({task,repetition,dbPath}) 在 runner 新分配的临时路径创建完整迁移后的合成数据库，启动隔离服务，返回 isolated=true、target、identity、expected、close()。不得连接3108演示库或生产库。未准备场景返回 undefined。adapter.execute({prompt,target,identity,caseId,repetition}) 调用真实 Workbench Session，返回 sessionId、calls（action/status/result，已脱敏的实际结构化结果）、assisted、inputTokens、outputTokens、retries、clarifications，以及查询任务的 reportedOverdueIds（从最终回答独立提取）。不接受模型自述的 passed 字段。live-workbench 还需显式设置 OA_EVAL_ENABLE_LIVE=isolated-test-only，adapter.mode 必须一致；该标志并非真实平台身份或隔离证明。
+
+内置 oracle 001 从数据库核对新实例、字段、发起人、待办及无关历史数据；002 核对只读状态和实际检索结果/超时项（scenario expected 需独立准备 actorId/templateId/from/to/now/amountField，001 需 actorId/templateId/form/assigneeIds）。其余任务无独立oracle时保留阻塞，不视作通过。最终仍需审查消歧、时区、用户可见回复、浏览器/引擎、安全授权轨迹及清理证据。输出目录须为新的系统临时目录，按轮次写 trace.json、oracle.json、runs.json 和 report.json，结束清除隔离数据库。禁止在轨迹写身份凭证、授权头、真实业务内容。当前没有可核实的官方 Agent Session 启动/流式接口和授权测试账号；不编造接口或以 Action 直调冒充真实模型执行。
