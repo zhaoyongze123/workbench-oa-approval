@@ -63,6 +63,6 @@ Agent 全业务扩展的能力范围、拟议 Action/Scope、共享设计模型�
 
 ### Browser preference concurrency
 
-`GET /api/me/preferences` returns `preferencesDigest` from the same snapshot as ACE `oa.context.get`. New UI writes use `PATCH /api/me/preferences` with `{expectedDigest, patch}`, validated and committed inside the same immediate SQLite transaction as the ACE action. Browser PATCH additionally supports favoriteTemplateIds; only newly added favorites require current launch access. ACE patch remains restricted to non-resource preference fields. HTTP 409 preserves local edits; re-read, explicitly rebase, then retry. Legacy Web PUT remains compatibility-only and is not safe for concurrent replacement; no current UI calls it. No DB migration.
+`GET /api/me/preferences` returns `preferencesDigest` from the same snapshot as ACE `oa.context.get`. New UI writes use `PATCH /api/me/preferences` with `{expectedDigest, patch}`, validated and committed inside the same immediate SQLite transaction as the ACE action. Both Browser PATCH and ACE support favoriteTemplateIds; newly added favorites require current launch access, existing stale favorites may be retained or removed. HTTP 409 preserves local edits; re-read, explicitly rebase, then retry. Compatibility Web PUT requires a quoted If-Match digest and shares the same transaction; missing/invalid preconditions return 428. No current UI calls PUT. No DB migration.
 
 浏览器完整偏好 PUT 同样需要 `If-Match: "<preferencesDigest>"`，缺失或无效返回 428，摘要过期返回 409；新前端使用 PATCH。两者复用 ACE 同一事务与收藏授权检查。
