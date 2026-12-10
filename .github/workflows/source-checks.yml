@@ -106,7 +106,7 @@ jobs:
           trap 'rm -rf "$report_dir"' EXIT
           set +e
           docker run --rm -v "${{ github.workspace }}:/repo" -v "$report_dir:/report" zricethezav/gitleaks:v8.30.1 \
-            detect --source="/repo" --redact=100 --exit-code 1 --report-format json --report-path /report/findings.json
+            detect --source="/repo" --gitleaks-ignore-path /repo/.gitleaksignore --redact=100 --exit-code 1 --report-format json --report-path /report/findings.json
           scan_status=$?
           set -e
           if [ -f "$report_dir/findings.json" ]; then
@@ -115,7 +115,7 @@ jobs:
           with open(sys.argv[1], encoding="utf-8") as f:
               findings = json.load(f) or []
           for item in findings:
-              print(json.dumps({key: item.get(key) for key in ("RuleID", "File", "StartLine", "Commit")}, ensure_ascii=True))
+              print(json.dumps({key: item.get(key) for key in ("RuleID", "File", "StartLine", "Commit", "Fingerprint")}, ensure_ascii=True))
           PY
           fi
           exit "$scan_status"
