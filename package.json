@@ -33,6 +33,7 @@
     "bpmn-engine": "^26.0.6",
     "bpmn-moddle": "^10.4.0",
     "drizzle-orm": "^0.44.0",
+    "fast-json-patch": "3.1.3",
     "jszip": "^3.10.2",
     "multer": "^2.5.0",
     "reflect-metadata": "0.2.2",
