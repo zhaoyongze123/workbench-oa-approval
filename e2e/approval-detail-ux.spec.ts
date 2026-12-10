@@ -81,7 +81,7 @@ test.describe('审批详情真实后端与浏览器验收', () => {
     const manager = userByName(/张伟/);
     const finance = userByName(/王芳/);
 
-    const template = await apiJson<{ id: string }>(
+    const template = await apiJson<{ id: string; lockVersion: number }>(
       page,
       'post',
       '/api/templates',
@@ -170,7 +170,13 @@ test.describe('审批详情真实后端与浏览器验收', () => {
         },
       },
     );
-    await apiJson(page, 'post', `/api/templates/${template.id}/publish`, adminId);
+    await apiJson(
+      page,
+      'post',
+      `/api/templates/${template.id}/publish`,
+      adminId,
+      { expectedLockVersion: template.lockVersion },
+    );
 
     const uploadedFiles = [];
     for (const name of [
