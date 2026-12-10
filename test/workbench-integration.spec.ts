@@ -211,6 +211,7 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
       });
     }
     expect(contract['x-workbench-scopes'].map((s) => s.code).sort()).toEqual([
+      'oa:analytics:read',
       'oa:org:read',
       'oa:read',
       'oa:template:design',
