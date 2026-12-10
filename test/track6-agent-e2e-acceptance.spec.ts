@@ -207,7 +207,7 @@ describe('Track-6: Full-Platform Web + Agent + Rules + Attachments + Settings Ac
           ],
         },
       });
-      await templates.publishTemplate(admin.role, tpl.id);
+      await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
       const server = app.getHttpServer();
 

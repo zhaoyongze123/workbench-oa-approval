@@ -9,7 +9,7 @@ import { AppModule } from '../dist/app.module.js';
 import { createDatabase } from '../dist/db/database.js';
 import { buildOaOpenApiContract } from '../dist/workbench/contract.js';
 import { publishVersion } from './contract-release.mjs';
-import { validateContractManifest } from './build-app-zip.mjs';
+import { buildSkillPublishDocument, validateContractManifest } from './build-app-zip.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -17,14 +17,17 @@ const { values } = parseArgs({
     version: { type: 'string', default: 'oa.approval.v1' },
     publish: { type: 'boolean', default: false },
     skill: { type: 'boolean', default: false },
+    'skill-key': { type: 'string' },
     state: { type: 'string' },
     document: { type: 'string' },
   },
 });
 async function main() {
+  const skillKey = values['skill-key'];
+  const publishSkill = values.skill || skillKey !== undefined;
   if (!values.version.trim() || values.version.length > 128)
     throw new Error('版本必须为 1–128 个字符');
-  if (values.skill && values.document)
+  if (publishSkill && values.document)
     throw new Error('--document 仅用于契约历史文档，不能用于 Skill');
   if (
     values.publish &&
@@ -37,7 +40,7 @@ async function main() {
     );
   if (values.publish && !values.state)
     throw new Error('发布必须指定 --state 持久化记录路径');
-  if (values.skill && !values.publish) throw new Error('--skill 仅用于显式 --publish');
+  if (publishSkill && !values.publish) throw new Error('Skill 发布必须使用显式 --publish');
   const dbCtx = createDatabase(':memory:');
   const app = await NestFactory.createApplicationContext(
     AppModule.register({
@@ -68,23 +71,8 @@ async function main() {
     const { loadWorkbenchConfig } = await import('../dist/workbench/config.js');
     const config = loadWorkbenchConfig(process.env, { requireCredentials: true });
     const sdk = new WorkbenchClient(config.workbench);
-    const kind = values.skill ? 'skill' : 'contract';
-    const document = values.skill
-      ? {
-          key: 'oa-approval-operations',
-          actionIds: manifest.actions.map((action) => action.key),
-          files: ['SKILL.md', 'references/operations.md'].map((file) => ({
-            path: file,
-            content: fs.readFileSync(
-              new URL(
-                `../plugin/OA_Approval_app_v1.0.0/oa-approval-operations/${file}`,
-                import.meta.url,
-              ),
-              'utf8',
-            ),
-          })),
-        }
-      : contract;
+    const kind = publishSkill ? 'skill' : 'contract';
+    const document = publishSkill ? buildSkillPublishDocument(undefined, skillKey) : contract;
     const result = await publishVersion({
       statePath: values.state,
       binding: {
@@ -98,7 +86,7 @@ async function main() {
       version: values.version,
       document,
       publish: async (doc, version, revision) =>
-        values.skill
+        publishSkill
           ? (await sdk.publishSkill({ ...doc, version, expectedRevision: revision }))
               .revision
           : sdk.publishContract(doc, version, revision),

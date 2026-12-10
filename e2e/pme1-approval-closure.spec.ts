@@ -30,6 +30,9 @@ test.describe('PME-1: Approval Core Experience Closure E2E', () => {
     await page.getByRole('navigation').getByRole('link', { name: '发起审批' }).click();
     await expect(page.getByTestId('tpl-card-purchase_request')).toBeVisible();
     await page.getByTestId('tpl-card-purchase_request').click();
+    // 空表单停留超过预览防抖窗口：条件字段缺失时应回退静态流程，不能返回 500。
+    await page.waitForTimeout(600);
+    await expect(page.getByTestId('dynamic-flow-preview')).toBeVisible();
 
     await page.locator('#root_title').fill('PME1 服务器采购');
     await page.locator('#root_vendor').fill('阿里云计算有限公司');

@@ -1,3 +1,6 @@
+import { buildActionPaths } from './action-definition.js';
+import { discoveryActionDefinitions } from './discovery-action-definitions.js';
+import { templateDesignActionDefinitions } from './template-design-action-definitions.js';
 import { WorkbenchRegistry } from '@basilos-ai/workbench-sdk/nestjs';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import {
@@ -392,9 +395,19 @@ export function buildOaOpenApiContract(
       },
     },
   };
+  const extended = buildActionPaths(registry, {
+    ...discoveryActionDefinitions,
+    ...templateDesignActionDefinitions,
+  });
+  for (const [route, methods] of Object.entries(extended.paths)) {
+    if (Object.hasOwn(paths, route))
+      throw new Error(`扩展契约不得覆盖既有路由：${route}`);
+    Object.assign(paths, { [route]: methods });
+  }
   return registry.openApi({
     openapi: '3.0.3',
     info: { title: 'OA Approval Agent API', version },
     paths,
+    components: extended.components,
   });
 }

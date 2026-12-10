@@ -6,7 +6,7 @@ import { AppModule } from '../src/app.module.js';
 import { ApprovalService } from '../src/approval/approval.service.js';
 import { TemplateService } from '../src/approval/template.service.js';
 import { createDatabase } from '../src/db/database.js';
-import { notifications } from '../src/db/schema.js';
+import { approvalTasks, notifications } from '../src/db/schema.js';
 import { seedDefaultTemplates } from '../src/seed/seed-templates.js';
 import { UserService } from '../src/workbench/user.service.js';
 
@@ -56,6 +56,11 @@ describe('Workflow v2 Engine, Approver Strategies & Field Permissions', () => {
       id: 'u_hr',
       workbenchUserId: '104',
       displayName: 'HR',
+    });
+    const closer = users.upsertLocalUser({
+      id: 'u_close',
+      workbenchUserId: '105',
+      displayName: '归档人',
     });
 
     const tpl = templates.saveDraft(admin.role, {
@@ -136,11 +141,23 @@ describe('Workflow v2 Engine, Approver Strategies & Field Permissions', () => {
               assigneeIds: [hr.id],
             },
           },
+          {
+            id: 'stage_close',
+            kind: 'approval',
+            data: {
+              title: '归档确认',
+              assigneeType: 'users',
+              assigneeIds: [closer.id],
+              mode: 'any',
+              returnPolicy: 'return_to_stage',
+              returnTargetStageId: 'stage_fin',
+            },
+          },
           { id: 'n_end', kind: 'end', data: { title: '结束' } },
         ],
       },
     });
-    await templates.publishTemplate(admin.role, tpl.id);
+    await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
     const created = await approvals.createInstance(req.id, {
       templateId: tpl.id,
@@ -180,6 +197,16 @@ describe('Workflow v2 Engine, Approver Strategies & Field Permissions', () => {
     });
     expect(afterFin.instance.status).toBe('pending');
     expect(afterFin.instance.formData.approvedAmount).toBe(5800);
+    const originalTaskActivationIds = dbCtx.db
+      .select({ id: approvalTasks.id, activationId: approvalTasks.activationId })
+      .from(approvalTasks)
+      .where(eq(approvalTasks.instanceId, created.instance.id))
+      .all();
+    expect(
+      originalTaskActivationIds.find((task) => task.id === finTask.id)?.activationId,
+    ).toBe(
+      originalTaskActivationIds.find((task) => task.id === vpTask.id)?.activationId,
+    );
 
     const module2 = await Test.createTestingModule({
       imports: [
@@ -201,7 +228,78 @@ describe('Workflow v2 Engine, Approver Strategies & Field Permissions', () => {
       taskId: vpTask.id,
       decision: 'approved',
     });
-    expect(afterVp.instance.status).toBe('approved');
+    expect(afterVp.instance.status).toBe('pending');
+    const closeTask = afterVp.tasks.find(
+      (task) => task.status === 'pending' && task.assigneeId === closer.id,
+    )!;
+    const closeDetail = approvals2.getInstance(closer.id, created.instance.id);
+    const finCandidate = closeDetail.returnCandidates?.find(
+      (candidate) => candidate.targetStageId === 'stage_fin',
+    );
+    if (!finCandidate) throw new Error('Expected actual return candidate for stage_fin');
+
+    await expect(
+      approvals2.returnTask(closer.id, {
+        instanceId: created.instance.id,
+        taskId: closeTask.id,
+        targetStageId: 'stage_fin',
+        expectedLockVersion: closeDetail.instance.lockVersion - 1,
+        expectedReopenedStageIds: finCandidate.reopenedStages.map((stage) => stage.stageId),
+        comment: '过期的确认',
+      }),
+    ).rejects.toThrow(ConflictException);
+    await expect(
+      approvals2.returnTask(closer.id, {
+        instanceId: created.instance.id,
+        taskId: closeTask.id,
+        targetStageId: 'stage_fin',
+        expectedLockVersion: closeDetail.instance.lockVersion,
+        expectedReopenedStageIds: ['stage_fin'],
+        comment: '过期的影响范围',
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    const returned = await approvals2.returnTask(closer.id, {
+      instanceId: created.instance.id,
+      taskId: closeTask.id,
+      targetStageId: 'stage_fin',
+      expectedLockVersion: closeDetail.instance.lockVersion,
+      expectedReopenedStageIds: finCandidate.reopenedStages.map((stage) => stage.stageId),
+      comment: '并行节点需重新核对',
+    });
+    expect(returned.returnImpact?.reopenedStageIds).toContain('stage_fin');
+    expect(returned.returnImpact?.reopenedStageIds).toContain('stage_vp');
+    expect(
+      returned.tasks.filter((task) => task.status === 'pending').map((task) => task.stageId).sort(),
+    ).toEqual(['stage_fin', 'stage_vp']);
+
+    const retryFin = returned.tasks.find(
+      (task) => task.status === 'pending' && task.stageId === 'stage_fin',
+    )!;
+    const retryVp = returned.tasks.find(
+      (task) => task.status === 'pending' && task.stageId === 'stage_vp',
+    )!;
+    const afterRetryFin = await approvals2.decideTask(fin.id, {
+      instanceId: created.instance.id,
+      taskId: retryFin.id,
+      decision: 'approved',
+      formDataPatch: { approvedAmount: 5700 },
+    });
+    const afterRetryVp = await approvals2.decideTask(vp.id, {
+      instanceId: created.instance.id,
+      taskId: retryVp.id,
+      decision: 'approved',
+    });
+    const retryClose = afterRetryVp.tasks.find(
+      (task) => task.status === 'pending' && task.assigneeId === closer.id,
+    )!;
+    const completed = await approvals2.decideTask(closer.id, {
+      instanceId: created.instance.id,
+      taskId: retryClose.id,
+      decision: 'approved',
+    });
+    expect(completed.instance.status).toBe('approved');
+    expect(afterRetryFin.instance.formData.approvedAmount).toBe(5700);
 
     const ccNotifs = dbCtx.db
       .select()
@@ -299,7 +397,7 @@ describe('Workflow v2 Engine, Approver Strategies & Field Permissions', () => {
         ],
       },
     });
-    await templates.publishTemplate(admin.role, seqTpl.id);
+    await templates.publishTemplate(admin.role, seqTpl.id, seqTpl.lockVersion);
 
     const inst = await approvals.createInstance(req.id, {
       templateId: seqTpl.id,

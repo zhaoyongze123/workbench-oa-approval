@@ -1,9 +1,13 @@
-import type { ConditionFieldMeta, ConditionFieldValueType } from '@/components/composite/ConditionRuleBuilder';
+import type {
+  ConditionFieldMeta,
+  ConditionFieldValueType,
+} from '@/components/composite/ConditionRuleBuilder';
 import type { DirectoryUser } from '@/lib/api';
+import type { OaConditionOperator } from '../../../../src/shared/form-rules/index.js';
+import { conditionGroupToFeel } from '../../../../src/shared/workflow-validation/index.js';
 import type {
   OaConditionGroup,
   OaConditionItem,
-  OaConditionOperator,
 } from '../../../../src/shared/form-rules/index.js';
 
 export function buildWorkflowConditionFields(
@@ -55,104 +59,18 @@ export function buildWorkflowConditionFields(
   });
 }
 
-function formatFeelLiteral(
-  raw: unknown,
-  valueType: ConditionFieldValueType | undefined,
-): string {
-  if (typeof raw === 'number' && !Number.isNaN(raw)) return String(raw);
-  if (typeof raw === 'boolean') return raw ? 'true' : 'false';
-  const str = String(raw ?? '').trim();
-  if (valueType === 'number' && str !== '' && !Number.isNaN(Number(str))) {
-    return str;
-  }
-  if (valueType === 'boolean' && (str === 'true' || str === 'false')) {
-    return str;
-  }
-  return `"${str.replace(/"/g, '\\"')}"`;
-}
-
-function itemToFeel(
-  item: OaConditionItem,
-  fieldMap: Map<string, ConditionFieldMeta>,
-): string {
-  if (!item.field) return '';
-  const ref = `form.${item.field}`;
-  const valueType = fieldMap.get(item.field)?.valueType;
-
-  switch (item.operator) {
-    case 'isEmpty':
-      return `(${ref} = null or ${ref} = "")`;
-    case 'isNotEmpty':
-      return `(${ref} != null and ${ref} != "")`;
-    case 'eq':
-      return `${ref} = ${formatFeelLiteral(item.value, valueType)}`;
-    case 'neq':
-      return `${ref} != ${formatFeelLiteral(item.value, valueType)}`;
-    case 'gt':
-      return `${ref} > ${formatFeelLiteral(item.value, valueType)}`;
-    case 'gte':
-      return `${ref} >= ${formatFeelLiteral(item.value, valueType)}`;
-    case 'lt':
-      return `${ref} < ${formatFeelLiteral(item.value, valueType)}`;
-    case 'lte':
-      return `${ref} <= ${formatFeelLiteral(item.value, valueType)}`;
-    case 'between': {
-      const parts = Array.isArray(item.value)
-        ? item.value
-        : String(item.value ?? '').split(',');
-      const min = formatFeelLiteral(parts[0] ?? 0, 'number');
-      const max = formatFeelLiteral(parts[1] ?? 0, 'number');
-      return `(${ref} >= ${min} and ${ref} <= ${max})`;
-    }
-    case 'contains':
-      return `contains(${ref}, ${formatFeelLiteral(item.value, 'text')})`;
-    case 'notContains':
-      return `not(contains(${ref}, ${formatFeelLiteral(item.value, 'text')}))`;
-    case 'in': {
-      const vals = Array.isArray(item.value)
-        ? item.value
-        : String(item.value ?? '')
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean);
-      if (vals.length === 0) return '';
-      const list = vals.map((v) => formatFeelLiteral(v, valueType)).join(', ');
-      return `list contains([${list}], ${ref})`;
-    }
-    case 'notIn': {
-      const vals = Array.isArray(item.value)
-        ? item.value
-        : String(item.value ?? '')
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean);
-      if (vals.length === 0) return '';
-      const list = vals.map((v) => formatFeelLiteral(v, valueType)).join(', ');
-      return `not(list contains([${list}], ${ref}))`;
-    }
-    default:
-      return '';
-  }
-}
-
 export function oaGroupToFeel(
   group: OaConditionGroup,
   fields: ConditionFieldMeta[],
 ): string {
-  const fieldMap = new Map(fields.map((f) => [f.key, f]));
-  const joiner = group.combinator === 'or' ? ' or ' : ' and ';
-
-  const parts = group.rules
-    .map((child) => {
-      if ('combinator' in child && Array.isArray(child.rules)) {
-        const sub = oaGroupToFeel(child, fields);
-        return sub ? `(${sub})` : '';
-      }
-      return itemToFeel(child as OaConditionItem, fieldMap);
-    })
-    .filter(Boolean);
-
-  return parts.join(joiner);
+  const feel = conditionGroupToFeel(
+    group,
+    fields.map((field) => ({
+      key: field.key,
+      valueType: field.valueType as ConditionFieldValueType,
+    })),
+  );
+  return feel ?? '';
 }
 
 const OP_MAP: Record<string, OaConditionOperator> = {

@@ -384,7 +384,7 @@ export function FormCanvas({
             共 {controls.length} 个控件
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {onOpenRules && (
             <Button
               type="button"

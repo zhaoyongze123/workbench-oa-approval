@@ -290,6 +290,11 @@ export function NewApprovalPage() {
     enabled: Boolean(debouncedPreviewInput),
     placeholderData: (prev) => prev,
   });
+  // 表单未填完时后端无法模拟条件路径，回退到模板静态流程，避免预览区闪烁或空白。
+  const previewStages =
+    previewFlowQuery.data?.status === 'not_simulated'
+      ? undefined
+      : previewFlowQuery.data?.stages;
 
   const applyTemplateSwitch = (tpl: PublishedTemplate) => {
     setSelected(tpl);
@@ -616,7 +621,7 @@ export function NewApprovalPage() {
             </CardContent>
           </Card>
 
-          {activeTemplate && (previewFlowQuery.data?.stages?.length || flowEntries.length > 0) && (
+          {activeTemplate && (previewStages?.length || flowEntries.length > 0) && (
             <Card>
               <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
                 <CardTitle className="flex items-center gap-2 text-sm font-semibold">
@@ -636,7 +641,7 @@ export function NewApprovalPage() {
                   className="relative pl-5 space-y-3 before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-px before:bg-border"
                 >
                   <AnimatePresence mode="popLayout" initial={false}>
-                    {(previewFlowQuery.data?.stages ??
+                    {(previewStages ??
                       flowEntries.map(([stageId, rule]) => ({
                         id: stageId,
                         name: formatStageTitle(stageId, stageTitleMap),

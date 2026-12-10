@@ -1,8 +1,17 @@
 import { EventEmitter } from 'node:events';
 import { Injectable } from '@nestjs/common';
-import { evaluate as evaluateFeel, parseExpression } from '@bpmn-io/feelin';
 import { BpmnModdle } from 'bpmn-moddle';
 import { Engine } from 'bpmn-engine';
+import {
+  evaluateSafeFeel,
+  validateFeelSyntax,
+  type FeelEvaluationTrace,
+} from '../shared/workflow-validation/feel.js';
+
+export {
+  evaluateSafeFeel,
+  validateFeelSyntax,
+} from '../shared/workflow-validation/feel.js';
 
 export interface WorkflowStepResult {
   status: 'waiting' | 'completed';
@@ -17,6 +26,30 @@ export interface WorkflowStepV2Result {
   stateJson: string;
 }
 
+function asError(err: unknown): Error {
+  if (err instanceof Error) return err;
+  if (err && typeof err === 'object') {
+    const value = err as Record<string, unknown>;
+    const content = value.content as Record<string, unknown> | undefined;
+    if (content?.error !== undefined) return asError(content.error);
+    for (const key of ['message', 'err', 'error', 'cause']) {
+      const nested = value[key];
+      if (typeof nested === 'string' && key === 'message')
+        return new Error(nested, { cause: err });
+      if (nested !== undefined && nested !== err) {
+        const parsed = asError(nested);
+        if (parsed.message !== '[object Object]') return parsed;
+      }
+    }
+    try {
+      return new Error(JSON.stringify(err), { cause: err });
+    } catch {
+      return new Error(Object.prototype.toString.call(err), { cause: err });
+    }
+  }
+  return new Error(String(err));
+}
+
 const ALLOWED_BPMN_TYPES = new Set([
   'bpmn:Definitions',
   'bpmn:Process',
@@ -29,61 +62,6 @@ const ALLOWED_BPMN_TYPES = new Set([
   'bpmn:SequenceFlow',
   'bpmn:FormalExpression',
 ]);
-
-const FORBIDDEN_EXPR_PATTERNS = [
-  /\bprocess\b/,
-  /\bglobal(?:This)?\b/,
-  /\brequire\s*\(/,
-  /\bimport\s*\(/,
-  /\beval\s*\(/,
-  /\bFunction\s*\(/,
-  /\b__proto__\b/,
-  /\bconstructor\b/,
-];
-
-function stripFeelPrefix(rawExpression: string): string {
-  const trimmed = rawExpression.trim();
-  return trimmed.startsWith('=') ? trimmed.slice(1).trim() : trimmed;
-}
-
-export function validateFeelSyntax(rawExpression: string): string {
-  const expr = stripFeelPrefix(rawExpression);
-  if (!expr) {
-    throw new Error('Empty FEEL expression is not allowed');
-  }
-  for (const pattern of FORBIDDEN_EXPR_PATTERNS) {
-    if (pattern.test(expr)) {
-      throw new Error(`Unsafe expression rejected: ${expr}`);
-    }
-  }
-  const tree = parseExpression(expr, {}, undefined);
-  let hasError = false;
-  tree.iterate({
-    enter(node: { type: { isError: boolean } }) {
-      if (node.type.isError) {
-        hasError = true;
-      }
-    },
-  });
-  if (hasError) {
-    throw new Error(`Invalid FEEL syntax: ${expr}`);
-  }
-  return expr;
-}
-
-export function evaluateSafeFeel(
-  rawExpression: string,
-  context: Record<string, unknown>,
-): unknown {
-  const expr = validateFeelSyntax(rawExpression);
-  const result = evaluateFeel(expr, context);
-  if (result.warnings && result.warnings.length > 0) {
-    throw new Error(
-      `Invalid FEEL expression "${expr}": ${result.warnings.map((w) => w.message).join('; ')}`,
-    );
-  }
-  return result.value;
-}
 
 export async function assertSafeBpmnXml(bpmnXml: string): Promise<void> {
   const moddle = new BpmnModdle();
@@ -140,7 +118,7 @@ export async function assertSafeBpmnXml(bpmnXml: string): Promise<void> {
   inspectNode(rootElement);
 }
 
-function createFeelExpressions() {
+function createFeelExpressions(conditionTrace?: FeelEvaluationTrace[]) {
   return {
     resolveExpression(expression: string) {
       return (scope?: Record<string, unknown>) => {
@@ -148,10 +126,14 @@ function createFeelExpressions() {
           scope?.environment as { variables?: Record<string, unknown> } | undefined
         )?.variables;
         const content = scope?.content as Record<string, unknown> | undefined;
-        const value = evaluateSafeFeel(expression, {
-          ...envVars,
-          ...content,
-        });
+        const value = evaluateSafeFeel(
+          expression,
+          {
+            ...envVars,
+            ...content,
+          },
+          (entry) => conditionTrace?.push(entry),
+        );
         if (typeof value !== 'boolean') {
           throw new Error(
             `FEEL condition "${expression}" must evaluate to a boolean, got ${typeof value}`,
@@ -261,7 +243,7 @@ export class BpmnWorkflowAdapter {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        reject(err instanceof Error ? err : new Error(String(err)));
+        reject(asError(err));
       };
 
       listener.on('activity.wait', (elementApi) => {
@@ -308,6 +290,7 @@ export class BpmnWorkflowAdapter {
     bpmnXml: string,
     variables: Record<string, unknown>,
     timeoutMs = 15000,
+    conditionTrace?: FeelEvaluationTrace[],
   ): Promise<WorkflowStepV2Result> {
     await assertSafeBpmnXml(bpmnXml);
     const ccTriggeredIds: string[] = [];
@@ -315,7 +298,7 @@ export class BpmnWorkflowAdapter {
     const engine = new Engine({
       name: 'oa-approval-v2',
       source: bpmnXml,
-      expressions: createFeelExpressions(),
+      expressions: createFeelExpressions(conditionTrace),
       variables,
       extensions: {
         ccCapture(activity: {
@@ -349,6 +332,7 @@ export class BpmnWorkflowAdapter {
     stageId: string,
     variables: Record<string, unknown>,
     timeoutMs = 15000,
+    conditionTrace?: FeelEvaluationTrace[],
   ): Promise<WorkflowStepV2Result> {
     const parsedState = JSON.parse(stateJson) as Record<string, unknown>;
     if (parsedState?.terminated === true) {
@@ -359,7 +343,7 @@ export class BpmnWorkflowAdapter {
 
     const ccTriggeredIds: string[] = [];
     const engine = new Engine({
-      expressions: createFeelExpressions(),
+      expressions: createFeelExpressions(conditionTrace),
       extensions: {
         ccCapture(activity: {
           id: string;
@@ -435,7 +419,7 @@ export class BpmnWorkflowAdapter {
         settled = true;
         clearTimeout(timer);
         if (immediateHandle) clearImmediate(immediateHandle);
-        reject(err instanceof Error ? err : new Error(String(err)));
+        reject(asError(err));
       };
 
       const finish = async () => {
@@ -455,7 +439,7 @@ export class BpmnWorkflowAdapter {
             stateJson: JSON.stringify(state),
           });
         } catch (err) {
-          reject(err instanceof Error ? err : new Error(String(err)));
+          reject(asError(err));
         }
       };
 
@@ -502,9 +486,14 @@ export class BpmnWorkflowAdapter {
 
       engine.once('error', fail);
 
-      trigger(listener, (v) => {
-        armed = v;
-      }, waitingIds, scheduleCheck).catch(fail);
+      trigger(
+        listener,
+        (v) => {
+          armed = v;
+        },
+        waitingIds,
+        scheduleCheck,
+      ).catch(fail);
     });
   }
 }

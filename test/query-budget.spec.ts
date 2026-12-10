@@ -70,7 +70,7 @@ describe('SQLite Query Budget & Index Plan Guardrails', () => {
         ],
       },
     });
-    await templates.publishTemplate(admin.role, draft.id);
+    await templates.publishTemplate(admin.role, draft.id, draft.lockVersion);
 
     for (let i = 0; i < 30; i++) {
       await approvals.createInstance(requester.id, {

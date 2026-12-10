@@ -111,12 +111,8 @@ describe('Form Builder JSON Schema Lossless Round-Trip', () => {
       op: '>=',
       value: '5000',
     });
-    expect(formatFeelHuman('form.amount >= 5000', fields)).toBe(
-      '报销金额 大于等于 5000',
-    );
-    expect(
-      parseSimpleFeel('form.amount > 100 and form.urgent = true'),
-    ).toBeNull();
+    expect(formatFeelHuman('form.amount >= 5000', fields)).toBe('报销金额 大于等于 5000');
+    expect(parseSimpleFeel('form.amount > 100 and form.urgent = true')).toBeNull();
   });
 });
 
@@ -163,9 +159,13 @@ describe('Form Studio Control Catalog & Linkage Round-Trip', () => {
     );
     expect(parsed.controls[0]?.defaultValue).toBe('默认文本');
     expect(parsed.controls[0]?.pattern).toBe('^[a-z]+$');
-    expect(parsed.controls.find((c) => c.controlType === 'select')?.displayStyle).toBe('radio');
+    expect(parsed.controls.find((c) => c.controlType === 'select')?.displayStyle).toBe(
+      'radio',
+    );
     expect(parsed.controls.find((c) => c.controlType === 'user')?.multiple).toBe(true);
-    expect(parsed.controls.find((c) => c.controlType === 'user')?.defaultCurrentUser).toBe(true);
+    expect(
+      parsed.controls.find((c) => c.controlType === 'user')?.defaultCurrentUser,
+    ).toBe(true);
     expect(validateFormDesign(parsed.controls)).toEqual([]);
     expect(parsed.controls[0]?.rawSchemaExtras['x-custom-attr']).toBe('keep-me');
     expect(parsed.rootExtras.title).toBe('测试表单');
@@ -257,5 +257,132 @@ describe('Form Studio Control Catalog & Linkage Round-Trip', () => {
       [type.key]: '选项一',
     });
     expect(matched.dynamicRequiredKeys.has(invoice.key)).toBe(true);
+  });
+});
+
+describe('Agent 与 Studio 结构化配置往返', () => {
+  it('修改普通标题时保留 x-oa 扩展、整数、数字枚举、子表约束及 UI 选项', () => {
+    const schema = {
+      type: 'object',
+      required: ['qty'],
+      'x-oa': { extensionVersion: 3, tenantPolicy: { locked: true } },
+      properties: {
+        subject: {
+          type: 'string',
+          title: '事由',
+          'x-oa': { controlType: 'text', customPolicy: { source: 'agent' } },
+        },
+        qty: { type: 'integer', title: '数量', minimum: 1, maximum: 50 },
+        priority: { type: 'integer', title: '等级', enum: [1, 2, 3], default: 2 },
+        items: {
+          type: 'array',
+          title: '明细',
+          minItems: 1,
+          maxItems: 20,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['qty'],
+            properties: {
+              qty: {
+                type: 'integer',
+                title: '数量',
+                minimum: 1,
+                maximum: 100,
+                'x-extra': { preserved: true },
+              },
+              cost: { type: 'number', title: '单价', minimum: 0, maximum: 9999 },
+            },
+          },
+        },
+      },
+    };
+    const ui = {
+      subject: { 'ui:options': { colSpan: 6, customDisplay: 'keep' } },
+      items: {
+        items: {
+          qty: { 'ui:help': '最多100' },
+          cost: { 'ui:widget': 'CurrencyWidget', 'ui:options': { decimalPlaces: 3 } },
+        },
+      },
+    };
+    const parsed = schemaToControls(schema, ui);
+    parsed.controls.find((c) => c.key === 'subject')!.title = '采购事由';
+    const next = controlsToSchema(
+      parsed.controls,
+      parsed.rootExtras,
+      parsed.rootUiExtras,
+      parsed.rules,
+    );
+    const props = next.formSchema.properties as Record<string, Record<string, unknown>>;
+    expect(props.subject.title).toBe('采购事由');
+    expect(props.subject['x-oa']).toMatchObject({ customPolicy: { source: 'agent' } });
+    expect(props.qty).toMatchObject({ type: 'integer', minimum: 1, maximum: 50 });
+    expect(props.priority).toMatchObject({
+      type: 'integer',
+      enum: [1, 2, 3],
+      default: 2,
+    });
+    expect(props.items).toMatchObject({
+      minItems: 1,
+      maxItems: 20,
+      items: schema.properties.items.items,
+    });
+    expect(next.formSchema['x-oa']).toEqual(schema['x-oa']);
+    expect(next.uiSchema.subject).toMatchObject(ui.subject);
+    expect(next.uiSchema.items).toMatchObject(ui.items);
+  });
+
+  it('显式修改已支持的选项能覆盖保留值，不会被扩展保留逻辑锁住', () => {
+    const parsed = schemaToControls(
+      {
+        type: 'object',
+        properties: {
+          amount: { type: 'number', 'x-oa': { controlType: 'currency' } },
+          owner: {
+            type: 'array',
+            items: { type: 'string' },
+            'x-oa': { controlType: 'user', defaultCurrentUser: true },
+          },
+        },
+      },
+      {
+        amount: {
+          'ui:widget': 'CurrencyWidget',
+          'ui:options': {
+            colSpan: 6,
+            decimalPlaces: 4,
+            showUppercaseRmb: false,
+            customDisplay: 'keep',
+          },
+        },
+        owner: { 'ui:widget': 'UserPickerWidget', 'ui:options': { multiple: true } },
+      },
+    );
+    const amount = parsed.controls.find((c) => c.key === 'amount')!;
+    amount.colSpan = 12;
+    amount.decimalPlaces = 2;
+    amount.showUppercaseRmb = true;
+    const owner = parsed.controls.find((c) => c.key === 'owner')!;
+    owner.multiple = false;
+    owner.defaultCurrentUser = false;
+    const next = controlsToSchema(
+      parsed.controls,
+      parsed.rootExtras,
+      parsed.rootUiExtras,
+      parsed.rules,
+    );
+    expect(next.uiSchema.amount).toMatchObject({
+      'ui:options': { decimalPlaces: 2, showUppercaseRmb: true, customDisplay: 'keep' },
+    });
+    expect(
+      (next.uiSchema.amount as Record<string, Record<string, unknown>>)['ui:options'],
+    ).not.toHaveProperty('colSpan');
+    expect(
+      (next.formSchema.properties as Record<string, Record<string, unknown>>).owner[
+        'x-oa'
+      ],
+    ).not.toHaveProperty('defaultCurrentUser');
+    expect(next.uiSchema.owner).toMatchObject({ 'ui:options': { multiple: false } });
   });
 });

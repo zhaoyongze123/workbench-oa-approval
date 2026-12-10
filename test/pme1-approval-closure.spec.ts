@@ -130,7 +130,7 @@ describe('PME-1: Approval Core Experience Closure', () => {
         ],
       },
     });
-    await templates.publishTemplate(admin.role, expenseTpl.id);
+    await templates.publishTemplate(admin.role, expenseTpl.id, expenseTpl.lockVersion);
 
     const leaveTpl = templates.saveDraft(admin.role, {
       code: 'pme1_leave',
@@ -158,7 +158,7 @@ describe('PME-1: Approval Core Experience Closure', () => {
         ],
       },
     });
-    await templates.publishTemplate(admin.role, leaveTpl.id);
+    await templates.publishTemplate(admin.role, leaveTpl.id, leaveTpl.lockVersion);
 
     // 1. previewFlow reflects conditional branch dynamically
     const smallPreview = await approvals.previewFlow(requester.id, {

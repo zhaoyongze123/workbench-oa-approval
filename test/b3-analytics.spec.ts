@@ -87,7 +87,7 @@ describe('B3: Analytics Aggregation, Hidden Field Guard & Export', () => {
         ],
       },
     });
-    await templates.publishTemplate(admin.role, tpl.id);
+    await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
     const inst1 = await approvals.createInstance(emp.id, {
       templateId: tpl.id,

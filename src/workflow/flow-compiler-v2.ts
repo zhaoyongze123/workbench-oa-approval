@@ -16,7 +16,56 @@ function escapeXml(raw: string): string {
 }
 
 function sanitizeBpmnId(raw: string): string {
-  return raw.replace(/[^a-zA-Z0-9_]/g, '_');
+  // FlowDefinitionV2 的 ID 已受 XML NCName 子集约束，保留原值以保证规则、退回目标与 BPMN ID 一致。
+  return raw;
+}
+
+function assertCompilerSafeIds(flow: FlowDefinitionV2): void {
+  const ids = new Map<string, string>();
+  const add = (id: string, source: string) => {
+    const previous = ids.get(id);
+    if (previous)
+      throw new Error(`BPMN ID collision "${id}" between ${previous} and ${source}`);
+    ids.set(id, source);
+  };
+  add('start_event', 'process start');
+  add('end_event', 'process end');
+  const stack = [...flow.nodes];
+  while (stack.length) {
+    const node = stack.pop()!;
+    const path = `node ${node.id}`;
+    if (node.kind === 'approval' || node.kind === 'handling') add(node.id, path);
+    if (node.kind === 'cc') add(`cc_${node.id.replace(/^cc_/, '')}`, path);
+    if (node.kind === 'condition_split') {
+      add(`xgw_split_${node.id}`, path);
+      add(`xgw_join_${node.id}`, path);
+      const defaults = (node.branches ?? []).filter(
+        (branch) => !branch.data.conditionFeel?.trim(),
+      );
+      if (defaults.length !== 1)
+        throw new Error(
+          `Condition split ${node.id} must have exactly one default branch`,
+        );
+      for (const branch of node.branches ?? []) {
+        if ((branch.branches ?? []).length > 0)
+          add(`xgw_b_${branch.id}`, `branch ${branch.id}`);
+      }
+    }
+    if (node.kind === 'parallel_split') {
+      add(`pgw_fork_${node.id}`, path);
+      add(`pgw_join_${node.id}`, path);
+      for (const branch of node.branches ?? []) {
+        if ((branch.branches ?? []).length > 0)
+          add(`xgw_pb_${branch.id}`, `branch ${branch.id}`);
+      }
+    }
+    if (node.branches) stack.push(...node.branches);
+  }
+  // Sequence-flow IDs are generated as flow_N; reject IDs in that namespace before emitting XML.
+  for (const id of ids.keys()) {
+    if (/^flow_\d+$/.test(id))
+      throw new Error(`BPMN ID "${id}" uses the reserved sequence-flow namespace`);
+  }
 }
 
 interface CompileContext {
@@ -32,7 +81,12 @@ function nextFlowId(ctx: CompileContext): string {
   return `flow_${ctx.seq}`;
 }
 
-function link(ctx: CompileContext, from: string, to: string, conditionFeel?: string): string {
+function link(
+  ctx: CompileContext,
+  from: string,
+  to: string,
+  conditionFeel?: string,
+): string {
   const id = nextFlowId(ctx);
   if (conditionFeel?.trim()) {
     const safeExpr = validateFeelSyntax(conditionFeel);
@@ -42,7 +96,9 @@ function link(ctx: CompileContext, from: string, to: string, conditionFeel?: str
         `    </bpmn:sequenceFlow>`,
     );
   } else {
-    ctx.flows.push(`    <bpmn:sequenceFlow id="${id}" sourceRef="${from}" targetRef="${to}" />`);
+    ctx.flows.push(
+      `    <bpmn:sequenceFlow id="${id}" sourceRef="${from}" targetRef="${to}" />`,
+    );
   }
   return id;
 }
@@ -64,7 +120,9 @@ function compileSequence(
 
     if (node.kind === 'approval' || node.kind === 'handling') {
       const taskId = sanitizeBpmnId(node.id);
-      ctx.elements.push(`    <bpmn:userTask id="${taskId}" name="${escapeXml(node.data.title)}" />`);
+      ctx.elements.push(
+        `    <bpmn:userTask id="${taskId}" name="${escapeXml(node.data.title)}" />`,
+      );
       ctx.flowRules[taskId] = {
         nodeId: taskId,
         name: node.data.title,
@@ -97,7 +155,9 @@ function compileSequence(
 
     if (node.kind === 'cc') {
       const ccId = `cc_${sanitizeBpmnId(node.id).replace(/^cc_/, '')}`;
-      ctx.elements.push(`    <bpmn:task id="${ccId}" name="${escapeXml(node.data.title)}" />`);
+      ctx.elements.push(
+        `    <bpmn:task id="${ccId}" name="${escapeXml(node.data.title)}" />`,
+      );
       ctx.ccRules[ccId] = {
         nodeId: ccId,
         name: node.data.title,
@@ -120,13 +180,10 @@ function compileSequence(
       const splitGw = `xgw_split_${sanitizeBpmnId(node.id)}`;
       const joinGw = `xgw_join_${sanitizeBpmnId(node.id)}`;
 
-      // Determine default branch: last branch without conditionFeel, or last branch overall
-      const defaultIdx = (() => {
-        for (let i = branches.length - 1; i >= 0; i--) {
-          if (!branches[i].data.conditionFeel?.trim()) return i;
-        }
-        return branches.length - 1;
-      })();
+      // 编译前已验证唯一空条件分支；禁止将任意有条件分支降级为默认分支。
+      const defaultIdx = branches.findIndex(
+        (branch) => !branch.data.conditionFeel?.trim(),
+      );
 
       const branchAnchors: string[] = [];
       let defaultFlowId = '';
@@ -197,6 +254,7 @@ export interface CompiledFlowV2Result {
 }
 
 export function compileFlowV2ToBpmn(flow: FlowDefinitionV2): CompiledFlowV2Result {
+  assertCompilerSafeIds(flow);
   const ctx: CompileContext = {
     elements: ['    <bpmn:startEvent id="start_event" />'],
     flows: [],

@@ -411,7 +411,7 @@ describe('Authoritative Backend Rule Execution & Publish Guardrails', () => {
         ],
       },
     });
-    await templates.publishTemplate(admin.role, tpl.id);
+    await templates.publishTemplate(admin.role, tpl.id, tpl.lockVersion);
 
     // 1. Static required field hidden by rule -> allowed to omit AND dirty value stripped on submit!
     const created = await approvals.createInstance(req.id, {
@@ -498,7 +498,7 @@ describe('Authoritative Backend Rule Execution & Publish Guardrails', () => {
       },
     });
     await expect(
-      templates.publishTemplate(admin.role, cyclicTpl.id),
+      templates.publishTemplate(admin.role, cyclicTpl.id, cyclicTpl.lockVersion),
     ).rejects.toThrow(BadRequestException);
 
     await mod.close();

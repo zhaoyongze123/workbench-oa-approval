@@ -21,6 +21,15 @@
 | oa.approval.withdraw | oa:write | id；发起人及可撤回状态/设置 | 已结束或不允许撤回拒绝 |
 | oa.approval.comment | oa:write | id/content；实例可见性与节点评论权限 | 无通用写入幂等键，未知结果须先读详情核对，不自动重试 |
 
+| oa.directory.search | oa:org:read | 最多20组真实人员/部门/用户组查询，总候选200；最小资料与活跃人员 | 只读，单字中文可搜索；不接受执行者ID |
+| oa.template.search / oa.template.get | oa:template:read | 成员仅可发起摘要与当前表单；管理员按draft/published/version分区读取 | 损坏范围拒绝开放；旧历史标明缺快照 |
+| oa.template.capabilities | oa:template:design | 实际15控件、规则/流程枚举与按需模型，管理员 | 仅支持新V2设计，不推断平台能力 |
+| oa.template.save-draft / oa.template.patch | oa:template:design | 完整草稿/原子RFC6902；更新强制ID+锁版本，未知流程字段拒绝 | CAS409；失败整批不写，未知结果按code/版本摘要核对 |
+| oa.template.validate / oa.template.simulate / oa.template.diff | oa:template:design | 权威校验/真实引擎无写入模拟/精确差异；最多20样例、100步、整批10秒 | 截断/失败不算完成；返回结构化路径与预算 |
+| oa.template.publish | oa:template:publish | 管理员、读取版本、定义摘要及本次确认摘要必填；Web与Agent统一校验 | CAS生成不可变完整设计快照；旧确认409 |
+| oa.template.versions / oa.template.restore / oa.template.duplicate | read / design / design | 版本摘要有界；恢复经diff确认，legacy仅显式form-only；复制固定code | 恢复生成新草稿，不修改在途实例或生效范围；重复code409 |
+| oa.template.configure | oa:template:publish | 启停/发起范围先计划再确认，CAS与审计；不接受草稿patch暗改 | 立即影响新发起，旧确认或版本不符409 |
+
 `src/workbench/action-schemas.ts` 是运行时参数事实源；OpenAPI 通过成熟的 Zod → JSON Schema 转换生成相同参数约束。`WorkbenchRegistry` 从实际路由装饰器提供路径、方法、Scope 和身份元数据。响应声明核心对象及集合，不将未知扩展字段当成完整静态模型。`validateContractManifest()` 校验业务 Action 数量、ID/路径/方法/Scope/参数及 Skill 引用。`users.sync` 是平台基础回调，不放进用户操作 Skill 的业务 Action。
 
 ## 预览与发布
@@ -31,7 +40,7 @@ node scripts/export-contract.mjs --output /tmp/oa-contract.json --version oa.app
 # 显式发布需要真实环境配置和授权；以下仅为操作说明，本专项没有对真实平台执行。
 node scripts/export-contract.mjs --publish --version oa.approval.v2 --state ./data/workbench-contract-release.json
 # 回退内容须在历史文档中显式更新 info.version，并以新的 --version 发布；不能隐式重放旧版本。
-node scripts/export-contract.mjs --publish --skill --version 1.1.0 --state ./data/workbench-skill-release.json
+node scripts/export-contract.mjs --publish --skill --skill-key oa-template-design --version 1.1.0 --state ./data/workbench-template-skill-release.json
 ```
 
 预览只初始化内存业务容器，不联系 Workbench，也不打开演示库。发布使用统一校验后的服务端配置，凭证绝不进入契约、Skill、前端或发布记录。Skill 发布额外依赖目标 Workbench 部署支持该接口及授予本应用 `skills.publish`；合同发布也必须确认部署的 contracts 能力。命令行具备能力不代表目标部署已支持。
@@ -49,4 +58,4 @@ node scripts/export-contract.mjs --publish --skill --version 1.1.0 --state ./dat
 旧版本带自选审批人的幂等记录未包含该选人载荷哈希；新版本对此采用更完整的载荷哈希。这类旧请求重试可能返回409，需核对原单据后使用新的幂等键，不能直接重复提交。
 
 ACE-4首批仅开放本人上下文读取，复用UserService.getSessionProfile与UserPreferencesService。组织写入、偏好写入、分析和受控设置仍未在Agent开放；真实Workbench发现和授权待联调。
-ACE-2首批仅新增本人工作台摘要；目录、退回、催办、批量、附件与列表效率仍按Issue分批交付，不等于全域完成。真实Workbench联调后续进行。
+ACE-2后续已开放有界目录与模板发现；退回、催办、批量、附件等按Issue逐项验收。模板完整设计链与SDK/多Skill应用包仅完成本地验证，不能据此将六专项或真实Workbench联调判定完成。
