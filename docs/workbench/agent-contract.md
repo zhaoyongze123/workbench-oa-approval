@@ -21,6 +21,7 @@
 | oa.admin.user.search / oa.admin.user.get | oa:org:admin:read | 委托管理员，账号摘要及业务计数，不返回审计快照 | 有界查询 |
 | oa.admin.user.role / oa.admin.user.status | oa:org:admin:role / oa:org:admin:status | 独立Scope，计划确认，绑定原状态、待办和承接人；禁止直接取消运行中待办 | 摘要冲突409，需重新确认；不允许自降权或停用最后管理员 |
 | oa.admin.organization.change | oa:org:admin:write | 委托管理员；部门/组创建更新删除、用户归属，计划确认；引用保护 | 不包含角色/状态；摘要冲突需重新确认 |
+| oa.approval.read | oa:read | 按分区有界查询，历史字段保守过滤，审计元信息，受限预测不开放 | 只读，明确省略大字段及预测状态 |
 | oa.context.get | oa:read | 无参数，仅本人平台身份、OA组织摘要及业务偏好；不含模拟头像/资料URL，不授予管理权限 | 查询可重试，no-store/private；未知参数400 |
 | oa.workbench.summary | oa:read | 无参数，仅本人todo/done/initiated/cc与可见未读计数，与Web共用摘要服务 | 查询可重试；未知参数400；无权/停用拒绝 |
 | oa.template.list | oa:read | 仅当前成员可发起的已发布模板 | 查询可重试 |

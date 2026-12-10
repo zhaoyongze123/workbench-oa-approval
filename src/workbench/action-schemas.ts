@@ -32,6 +32,7 @@ export const transferActionSchema = z.object({
 
 export const commentActionSchema = z.object({
   content: z.string().trim().min(1).max(2000),
+  idempotencyKey: z.string().min(1).max(128).optional(),
 });
 
 // 退回必须绑定读取版本与已确认的重开节点，避免 Agent 绕过 Web 端确认直接退回。
@@ -61,6 +62,19 @@ const pageInput = {
   offset: z.number().int().min(0).max(1000000).default(0),
 };
 
+const businessField = z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/).max(100);
+const businessFilter = z.object({
+  field: businessField, operator: z.enum(['eq', 'gt', 'gte', 'lt', 'lte']),
+  value: z.union([z.string().max(500), z.number().finite(), z.boolean()]),
+}).strict().superRefine((v, ctx) => {
+  if (v.operator !== 'eq' && typeof v.value !== 'number') ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['value'], message: '范围筛选必须使用数值' });
+});
+export const approvalReadSchema = z.object({
+  instanceId: z.string().min(1).max(100),
+  section: z.enum(['summary', 'form', 'tasks', 'comments', 'audit', 'attachments', 'upcoming']),
+  ...pageInput,
+}).strict();
+
 export const searchApprovalActionSchema = z.object({
   scope: z.enum(['all', 'initiated', 'todo', 'done', 'cc']).default('all'),
   status: z.enum(['pending', 'approved', 'rejected', 'withdrawn']).optional(),
@@ -69,8 +83,14 @@ export const searchApprovalActionSchema = z.object({
   createdFrom: z.string().datetime().optional(),
   createdTo: z.string().datetime().optional(),
   order: z.enum(['asc', 'desc']).default('desc'),
+  filters: z.array(businessFilter).max(5).optional(),
+  sort: z.array(z.object({ field: businessField, direction: z.enum(['asc', 'desc']) }).strict()).max(1).optional(),
+  dueBefore: z.string().datetime().optional(),
   ...pageInput,
 }).strict().superRefine((value, ctx) => {
+  if ((value.filters?.length || value.sort?.length) && !value.templateId) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['templateId'], message: '业务字段筛选排序必须指定模板' });
+  }
   if (value.createdFrom && value.createdTo && Date.parse(value.createdFrom) > Date.parse(value.createdTo)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['createdTo'], message: '结束时间不得早于开始时间' });
   }

@@ -15,6 +15,7 @@ import type { Actor } from '@basilos-ai/workbench-sdk';
 import { ExposeApi, WorkbenchActor } from '@basilos-ai/workbench-sdk/nestjs';
 import {
   approvalPreviewActionSchema,
+  approvalReadSchema,
   notificationSearchSchema,
   notificationMarkReadSchema,
   searchApprovalActionSchema,
@@ -104,7 +105,16 @@ export class ApprovalActionsController {
       ...input,
       createdFrom: input.createdFrom ? new Date(input.createdFrom).toISOString() : undefined,
       createdTo: input.createdTo ? new Date(input.createdTo).toISOString() : undefined,
+      dueBefore: input.dueBefore ? new Date(input.dueBefore).toISOString() : undefined,
     });
+  }
+
+  @Post('read')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({ id: 'oa.approval.read', scope: 'oa:read', identities: ['user_delegated'] })
+  read(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    return this.approvals.readInstanceSection(this.resolveActorUser(actor).id, approvalReadSchema.parse(body));
   }
 
   @Post('tasks/search')
@@ -312,6 +322,6 @@ export class ApprovalActionsController {
   ) {
     const user = this.resolveActorUser(actor);
     const parsed = commentActionSchema.parse(body);
-    return this.approvals.addComment(user.id, id, parsed.content, 'gateway');
+    return this.approvals.addComment(user.id, id, parsed.content, 'gateway', parsed.idempotencyKey);
   }
 }

@@ -35,3 +35,7 @@
 ## 附件元信息
 
 - `oa.attachment.search`（oa:read）：instanceId 可选，默认本人上传且可见附件；指定审批单时按本人对象权限及历史字段权限过滤，limit默认20最大100，offset，返回total和nextOffset。管理员角色不会在Agent查询中自动获得全局附件访问。无文件内容、链接、storageKey。Workbench文件协议待真实平台核验。
+
+## 按需详情与可靠评论
+
+`oa.approval.read`：instanceId、section、limit、offset，summary/form/tasks/comments/audit/attachments/upcoming；total为当前分区授权记录数，nextOffset为下一页。表单单字段超过4096字节明确 omitted。`oa.approval.search` 的 filters 最多5项，sort最多1项数值字段，必须指定模板；dueBefore按本人待办期限。`oa.approval.comment` 支持稳定 idempotencyKey，同用户/实例/键重放同内容不新增评论通知，内容不同409；旧无键调用保留兼容。

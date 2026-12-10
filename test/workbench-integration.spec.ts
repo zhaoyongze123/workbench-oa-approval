@@ -567,6 +567,11 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     expect(accounts.body.items).toHaveLength(1);
     expect(accounts.body.items[0]).not.toHaveProperty('email');
 
+    const section = await request(server).post('/api/actions/approvals/read')
+      .set('x-workbench-gateway-actor', signActionToken('1001', 'oa.approval.read', 'POST', 'oa:read'))
+      .send({ instanceId: createRes.body.instance.id, section: 'summary' }).expect(200);
+    expect(section.body.items).toHaveLength(1);
+    expect(section.body).not.toHaveProperty('auditLogs');
     const instanceId = createRes.body.instance.id as string;
     expect('bpmnStateJson' in createRes.body.instance).toBe(false);
 

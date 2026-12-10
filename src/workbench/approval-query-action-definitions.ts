@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ActionDefinitions } from './action-definition.js';
-import { searchApprovalActionSchema, searchTaskActionSchema } from './action-schemas.js';
+import { approvalReadSchema, searchApprovalActionSchema, searchTaskActionSchema } from './action-schemas.js';
 
 const page = {
   total: z.number().int().nonnegative(),
@@ -26,6 +26,18 @@ export const approvalQueryActionDefinitions = {
         createdAt: z.string(),
         updatedAt: z.string(),
       })),
+    }),
+    responseCode: 200,
+  },
+  'oa.approval.read': {
+    summary: '按需读取审批摘要、授权表单字段、任务、评论、审计元信息、附件及后续预测',
+    input: approvalReadSchema,
+    output: z.object({
+      ...page,
+      summary: z.object({ id: z.string(), requesterId: z.string(), templateId: z.string(), templateVersionId: z.string(), status: z.string(), currentStageId: z.string().nullable(), lockVersion: z.number().int(), createdAt: z.string(), updatedAt: z.string() }),
+      section: z.enum(['summary', 'form', 'tasks', 'comments', 'audit', 'attachments', 'upcoming']),
+      items: z.array(z.record(z.unknown())),
+      prediction: z.record(z.unknown()).optional(),
     }),
     responseCode: 200,
   },

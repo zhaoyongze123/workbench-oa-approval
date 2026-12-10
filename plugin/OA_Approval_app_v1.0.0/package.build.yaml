@@ -15,6 +15,7 @@ skills:
       - oa.approval.comment
       - oa.context.get
       - oa.approval.search
+      - oa.approval.read
       - oa.task.search
       - oa.notification.search
       - oa.notification.mark-read

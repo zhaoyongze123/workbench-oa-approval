@@ -14,7 +14,7 @@ actions:
       - oa:read
   - key: oa.approval.search
     name: 查询本人可见审批摘要
-    description: 按范围、状态、模板、发起人、UTC创建时间分页查询审批摘要，不返回表单或所有待办。详情使用oa.approval.get。
+    description: 按范围、状态、模板、发起人、UTC创建时间分页查询审批摘要，不返回表单或所有待办。详情优先使用oa.approval.read，旧oa.approval.get兼容。指定模板后支持授权标量筛选和数值排序。
     method: POST
     url: "{{base}}/api/actions/approvals/search"
     identityMode: user_delegated
@@ -41,6 +41,12 @@ actions:
         type: string
         enum: [asc, desc]
         default: desc
+      filters:
+        type: array
+      sort:
+        type: array
+      dueBefore:
+        type: string
       limit:
         type: integer
         default: 20
@@ -55,6 +61,37 @@ actions:
       createdFrom: "{{input.createdFrom}}"
       createdTo: "{{input.createdTo}}"
       order: "{{input.order}}"
+      filters: "{{input.filters}}"
+      sort: "{{input.sort}}"
+      dueBefore: "{{input.dueBefore}}"
+      limit: "{{input.limit}}"
+      offset: "{{input.offset}}"
+  - key: oa.approval.read
+    name: 按分区读取审批详情
+    description: 只读指定审批分区，稳定分页；历史隐藏字段不可读取；后续预测不等于事实。
+    method: POST
+    url: "{{base}}/api/actions/approvals/read"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      instanceId:
+        type: string
+        required: true
+      section:
+        type: string
+        enum: [summary, form, tasks, comments, audit, attachments, upcoming]
+        required: true
+      limit:
+        type: integer
+        default: 20
+      offset:
+        type: integer
+        default: 0
+    body:
+      instanceId: "{{input.instanceId}}"
+      section: "{{input.section}}"
       limit: "{{input.limit}}"
       offset: "{{input.offset}}"
   - key: oa.task.search
@@ -669,8 +706,11 @@ actions:
       content:
         type: string
         required: true
+      idempotencyKey:
+        type: string
     body:
       content: "{{input.content}}"
+      idempotencyKey: "{{input.idempotencyKey}}"
   - key: oa.directory.search
     name: 按条件批量查找有效人员、部门和用户组
     description: 按条件批量查找有效人员、部门和用户组。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。

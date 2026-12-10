@@ -108,6 +108,9 @@ export interface ListInstancesQuery {
   createdFrom?: string;
   createdTo?: string;
   order?: 'asc' | 'desc';
+  filters?: Array<{ field: string; operator: 'eq' | 'gt' | 'gte' | 'lt' | 'lte'; value: string | number | boolean }>;
+  sort?: Array<{ field: string; direction: 'asc' | 'desc' }>;
+  dueBefore?: string;
   limit?: number;
   offset?: number;
 }
@@ -1028,15 +1031,29 @@ export class ApprovalService {
     instanceId: string,
     content: string,
     channel: ActionChannel = 'web',
+    idempotencyKey?: string,
   ) {
     const detail = this.getInstance(actorUserId, instanceId);
+    const normalized = content.trim();
+    if (!normalized || normalized.length > 2000) throw new BadRequestException('评论内容必须为1至2000字符');
+    const commentId = idempotencyKey
+      ? 'idem_' + createHash('sha256').update(JSON.stringify([actorUserId, instanceId, idempotencyKey])).digest('hex')
+      : randomUUID();
+    const replay = this.dbCtx.db.select().from(approvalComments).where(eq(approvalComments.id, commentId)).get();
+    if (replay) {
+      if (replay.content !== normalized) throw new ConflictException('评论幂等键已用于其他内容');
+      return detail;
+    }
     if ('actionPermissions' in detail && detail.actionPermissions?.comment === false) {
       throw new ForbiddenException('当前审批环节禁止发表评论');
     }
     const now = new Date().toISOString();
-    const commentId = randomUUID();
-
     this.dbCtx.sqlite.transaction(() => {
+      const existing = this.dbCtx.db.select().from(approvalComments).where(eq(approvalComments.id, commentId)).get();
+      if (existing) {
+        if (existing.content !== normalized) throw new ConflictException('评论幂等键已用于其他内容');
+        return;
+      }
       this.dbCtx.db
         .insert(approvalComments)
         .values({
@@ -1083,7 +1100,7 @@ export class ApprovalService {
           createdAt: now,
         });
       }
-    })();
+    }).immediate();
 
     return this.getInstance(actorUserId, instanceId);
   }
@@ -1211,6 +1228,71 @@ export class ApprovalService {
       }
     }
     return detail;
+  }
+
+  async readInstanceSection(actorId: string, input: { instanceId: string; section: 'summary' | 'form' | 'tasks' | 'comments' | 'audit' | 'attachments' | 'upcoming'; limit: number; offset: number }) {
+    const instance = this.dbCtx.db.select().from(approvalInstances)
+      .where(and(eq(approvalInstances.id, input.instanceId), this.instanceQueryWhere(actorId, {}))).get();
+    if (!instance) throw new NotFoundException('审批实例不存在或不可见');
+    const { id, requesterId, templateId, templateVersionId, status, currentStageId, lockVersion, createdAt, updatedAt } = instance;
+    const { section, limit, offset } = input;
+    const summary = { id, requesterId, templateId, templateVersionId, status, currentStageId, lockVersion, createdAt, updatedAt };
+    const page = (items: unknown[], total: number) => ({ summary, section, items, total, limit, offset, nextOffset: offset + items.length < total ? offset + items.length : null });
+    if (section === 'summary') return page(offset === 0 ? [summary] : [], 1);
+    if (section === 'attachments') {
+      const result = this.attachments.searchMetadata(actorId, { instanceId: id, limit, offset });
+      return page(result.items, result.total);
+    }
+    if (section === 'tasks') {
+      const where = eq(approvalTasks.instanceId, id);
+      const total = this.dbCtx.db.select({ count: sql<number>`count(*)` }).from(approvalTasks).where(where).get()?.count ?? 0;
+      const rows = this.dbCtx.db.select({
+        id: approvalTasks.id, stageId: approvalTasks.stageId, assigneeId: approvalTasks.assigneeId,
+        taskType: approvalTasks.taskType, status: approvalTasks.status, dueAt: approvalTasks.dueAt,
+        createdAt: approvalTasks.createdAt, handledAt: approvalTasks.handledAt,
+      }).from(approvalTasks).where(where).orderBy(asc(approvalTasks.createdAt), asc(approvalTasks.id)).limit(limit).offset(offset).all();
+      return page(rows, total);
+    }
+    if (section === 'comments') {
+      const where = eq(approvalComments.instanceId, id);
+      const total = this.dbCtx.db.select({ count: sql<number>`count(*)` }).from(approvalComments).where(where).get()?.count ?? 0;
+      const rows = this.dbCtx.db.select({ id: approvalComments.id, authorId: approvalComments.authorId,
+        content: approvalComments.content, createdAt: approvalComments.createdAt }).from(approvalComments)
+        .where(where).orderBy(desc(approvalComments.createdAt), desc(approvalComments.id)).limit(limit).offset(offset).all();
+      return page(rows, total);
+    }
+    if (section === 'audit') {
+      const where = eq(auditLogs.instanceId, id);
+      const total = this.dbCtx.db.select({ count: sql<number>`count(*)` }).from(auditLogs).where(where).get()?.count ?? 0;
+      const rows = this.dbCtx.db.select({ id: auditLogs.id, actorId: auditLogs.actorId, channel: auditLogs.channel,
+        action: auditLogs.action, createdAt: auditLogs.createdAt }).from(auditLogs)
+        .where(where).orderBy(desc(auditLogs.createdAt), desc(auditLogs.id)).limit(limit).offset(offset).all();
+      return page(rows, total);
+    }
+    const version = this.templates.getVersionById(templateVersionId);
+    const raw = JSON.parse(instance.formDataJson) as Record<string, unknown>;
+    const hidden = new Set<string>();
+    if (actorId !== requesterId && version.flowSchemaVersion === 2) {
+      const rules = JSON.parse(version.flowRulesJson) as Record<string, CompiledStageRuleV2>;
+      for (const rule of Object.values(rules)) {
+        for (const [key, permission] of Object.entries(rule?.fieldPermissions ?? {})) if (permission === 'hidden') hidden.add(key);
+      }
+    }
+    if (section === 'upcoming') {
+      // Engine snapshots may contain original hidden inputs. Do not simulate for a restricted viewer.
+      if (actorId !== requesterId && hidden.size > 0) return { ...page([], 0), prediction: { status: 'unavailable', reason: 'restricted_historical_fields', assumption: 'all_approved' } };
+      const result = await this.getInstanceWithUpcoming(actorId, id);
+      return { ...page(result.upcomingStages.slice(offset, offset + limit), result.upcomingStages.length),
+        prediction: { ...result.upcomingStatus, assumption: 'all_approved' } };
+    }
+    const keys = Object.keys(raw).filter(key => !hidden.has(key)).sort();
+    // Do not silently truncate a field; return an explicit omission marker for oversized values.
+    const rows = keys.slice(offset, offset + limit).map(field => {
+      const value = raw[field];
+      const bytes = Buffer.byteLength(JSON.stringify(value));
+      return bytes > 4096 ? { field, omitted: true, bytes } : { field, value, omitted: false, bytes };
+    });
+    return page(rows, keys.length);
   }
 
   async getInstanceWithUpcoming(actorUserId: string, instanceId: string) {
@@ -2938,10 +3020,51 @@ export class ApprovalService {
     };
   }
 
+  // Select a declared scalar business field from the instance's own published version.
+  // A historical hidden permission excludes that field before WHERE/count/order, even for admins.
+  private authorizedScalar(actorId: string, field: string, type: 'number' | 'string' | 'boolean') {
+    const data = sql`CASE WHEN json_valid(${approvalInstances.formDataJson}) THEN ${approvalInstances.formDataJson} ELSE '{}' END`;
+    const schema = sql`CASE WHEN json_valid(v.form_schema_json) THEN v.form_schema_json ELSE '{}' END`;
+    const rules = sql`CASE WHEN json_valid(v.flow_rules_json) THEN v.flow_rules_json ELSE '{}' END`;
+    const scalar = type === 'number' ? sql`f.type IN ('integer', 'real')` : type === 'string' ? sql`f.type = 'text'` : sql`f.type IN ('true','false')`;
+    const declared = type === 'number' ? sql`json_extract(p.value, '$.type') IN ('integer','number')` : sql`json_extract(p.value, '$.type') = ${type}`;
+    return sql`(SELECT f.value FROM approval_template_versions v
+      JOIN json_each(${data}) f ON f.key = ${field}
+      WHERE v.id = ${approvalInstances.templateVersionId} AND ${scalar}
+        AND EXISTS (SELECT 1 FROM json_each(${schema}, '$.properties') p
+          WHERE p.key = ${field} AND p.type = 'object' AND ${declared})
+        AND (${approvalInstances.requesterId} = ${actorId} OR v.flow_schema_version = 1 OR (
+          v.flow_schema_version = 2 AND json_valid(v.flow_rules_json) AND json_type(${rules}) = 'object'
+          AND NOT EXISTS (SELECT 1 FROM json_each(${rules}) stage
+            JOIN json_each(CASE WHEN stage.type = 'object' THEN stage.value ELSE '{}' END, '$.fieldPermissions') permission
+            WHERE permission.key = ${field} AND permission.value = 'hidden')
+        )) LIMIT 1)`;
+  }
+
   searchInstances(actorUserId: string, query: ListInstancesQuery) {
     const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
     const offset = Math.max(query.offset ?? 0, 0);
-    const where = this.instanceQueryWhere(actorUserId, query);
+    if ((query.filters?.length || query.sort?.length) && !query.templateId) throw new BadRequestException('业务字段筛选排序必须指定模板');
+    const filterSql = (query.filters ?? []).map((filter) => {
+      const type = typeof filter.value;
+      if (type !== 'number' && type !== 'string' && type !== 'boolean') throw new BadRequestException('仅支持标量筛选');
+      const value = type === 'boolean' ? Number(filter.value) : filter.value;
+      const field = this.authorizedScalar(actorUserId, filter.field, type);
+      switch (filter.operator) {
+        case 'eq': return sql`${field} = ${value}`;
+        case 'gt': return sql`${field} > ${value}`;
+        case 'gte': return sql`${field} >= ${value}`;
+        case 'lt': return sql`${field} < ${value}`;
+        case 'lte': return sql`${field} <= ${value}`;
+      }
+    });
+    const sort = query.sort?.[0];
+    const numericSort = sort ? this.authorizedScalar(actorUserId, sort.field, 'number') : undefined;
+    const where = and(
+      this.instanceQueryWhere(actorUserId, query), ...filterSql,
+      numericSort ? sql`${numericSort} IS NOT NULL` : undefined,
+      query.dueBefore ? sql`EXISTS (SELECT 1 FROM approval_tasks t WHERE t.instance_id = ${approvalInstances.id} AND t.assignee_id = ${actorUserId} AND t.status = 'pending' AND t.due_at <= ${query.dueBefore})` : undefined,
+    );
     const direction = query.order === 'asc' ? asc : desc;
     const total = Number(this.dbCtx.db.select({ count: sql<number>`count(*)` })
       .from(approvalInstances).where(where).get()?.count ?? 0);
@@ -2956,7 +3079,7 @@ export class ApprovalService {
       createdAt: approvalInstances.createdAt,
       updatedAt: approvalInstances.updatedAt,
     }).from(approvalInstances).where(where)
-      .orderBy(direction(approvalInstances.createdAt), direction(approvalInstances.id))
+      .orderBy(...(numericSort ? [(sort?.direction === 'asc' ? asc : desc)(numericSort)] : []), direction(approvalInstances.createdAt), direction(approvalInstances.id))
       .limit(limit).offset(offset).all();
     return { items, total, limit, offset, nextOffset: offset + items.length < total ? offset + items.length : null };
   }

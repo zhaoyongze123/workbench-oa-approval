@@ -182,6 +182,19 @@ describe('B2: Launch Policy, List/Post-Completion Masking, Attachments & Reminde
     expect(approvals.listInstances(approver.id, { search: '合规申请' }).total).toBe(1);
     expect(approvals.listInstances(allowedUser.id, { search: 'TOP_SECRET_888' }).total).toBe(1);
     expect(approvals.searchInstances(outsider.id, { templateId: tpl.id }).total).toBe(0);
+    const hiddenFilter = { templateId: tpl.id, filters: [{ field: 'salarySecret', operator: 'eq' as const, value: 'TOP_SECRET_888' }] };
+    expect(approvals.searchInstances(approver.id, hiddenFilter).total).toBe(0);
+    expect(approvals.searchInstances(allowedUser.id, hiddenFilter).total).toBe(1);
+    const fields = await approvals.readInstanceSection(approver.id, { instanceId: created.instance.id, section: 'form', limit: 20, offset: 0 });
+    expect(JSON.stringify(fields)).not.toContain('TOP_SECRET_888');
+    expect(JSON.stringify(fields)).not.toContain(privateFile.id);
+    const forecast = await approvals.readInstanceSection(approver.id, { instanceId: created.instance.id, section: 'upcoming', limit: 20, offset: 0 });
+    expect(forecast.prediction?.status).toBe('unavailable');
+    await expect(approvals.readInstanceSection(outsider.id, { instanceId: created.instance.id, section: 'tasks', limit: 20, offset: 0 })).rejects.toThrow();
+    approvals.addComment(allowedUser.id, created.instance.id, '幂等评论', 'gateway', 'retry-comment-1');
+    approvals.addComment(allowedUser.id, created.instance.id, '幂等评论', 'gateway', 'retry-comment-1');
+    expect(approvals.getInstance(allowedUser.id, created.instance.id).comments.filter(c => c.content === '幂等评论')).toHaveLength(1);
+    expect(() => approvals.addComment(allowedUser.id, created.instance.id, '不同内容', 'gateway', 'retry-comment-1')).toThrow();
     expect(approvals.searchMyTodoTasks(outsider.id, { instanceId: created.instance.id }).total).toBe(0);
 
     // Attachment is now linked & authorized for approver, forbidden for outsider
