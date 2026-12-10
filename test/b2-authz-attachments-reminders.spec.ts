@@ -294,6 +294,11 @@ describe('B2: Launch Policy, List/Post-Completion Masking, Attachments & Reminde
       .run();
     const cleaned = attachmentService.cleanupOrphanedAttachments(1000);
     expect(cleaned).toBe(1);
+    expect(attachmentService.cleanupOrphanedAttachments(1000)).toBe(0);
+    expect(fs.existsSync(attachmentService.getAuthorizedAttachment(allowedUser.id, allowedUser.role, uploaded.id).filePath)).toBe(true);
+    await expect(approvals.createInstance(allowedUser.id, {
+      templateId: tpl.id, formData: { title: '清理后不可关联', salarySecret: 'secret', files: [orphan] },
+    })).rejects.toThrow(ForbiddenException);
 
     expect(() => attachmentService.deleteAttachment(admin.id, admin.role, uploaded.id)).toThrow(ForbiddenException);
     expect(() => attachmentService.deleteAttachment(admin.id, admin.role, privateFile.id)).toThrow(ForbiddenException);

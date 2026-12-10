@@ -395,6 +395,7 @@ export class ApprovalService {
   }
 
   async createInstance(requesterId: string, input: CreateInstanceInput) {
+    this.assertActiveWriter(requesterId);
     const payloadHash = input.idempotencyKey
       ? computeIdempotencyHash(input.templateId, input.formData, input.selectedApprovers)
       : null;
@@ -1116,28 +1117,21 @@ export class ApprovalService {
     idempotencyKey?: string,
   ) {
     this.assertActiveWriter(actorUserId);
-    const detail = this.getInstance(actorUserId, instanceId);
     const normalized = content.trim();
     if (!normalized || normalized.length > 2000) throw new BadRequestException('评论内容必须为1至2000字符');
     const commentId = idempotencyKey
       ? 'idem_' + createHash('sha256').update(JSON.stringify([actorUserId, instanceId, idempotencyKey])).digest('hex')
       : randomUUID();
-    const replay = this.dbCtx.db.select().from(approvalComments).where(eq(approvalComments.id, commentId)).get();
-    if (replay) {
-      if (replay.content !== normalized) throw new ConflictException('评论幂等键已用于其他内容');
-      return detail;
-    }
-    if ('actionPermissions' in detail && detail.actionPermissions?.comment === false) {
-      throw new ForbiddenException('当前审批环节禁止发表评论');
-    }
     const now = new Date().toISOString();
     this.dbCtx.sqlite.transaction(() => {
       this.assertActiveWriter(actorUserId);
+      const detail = this.getInstance(actorUserId, instanceId);
       const existing = this.dbCtx.db.select().from(approvalComments).where(eq(approvalComments.id, commentId)).get();
       if (existing) {
         if (existing.content !== normalized) throw new ConflictException('评论幂等键已用于其他内容');
         return;
       }
+      if ('actionPermissions' in detail && detail.actionPermissions?.comment === false) throw new ForbiddenException('当前审批环节禁止发表评论');
       this.dbCtx.db
         .insert(approvalComments)
         .values({
@@ -2146,6 +2140,8 @@ export class ApprovalService {
         instance.requesterId,
         formData,
         now,
+        actorUserId,
+        channel,
       );
 
       if (nextStatus === 'approved') {
@@ -2423,7 +2419,7 @@ export class ApprovalService {
         });
       }
 
-      this.insertCcNotifications(instanceId, resolved.allCcIds, ccRules, requesterId, input.formData, now);
+      this.insertCcNotifications(instanceId, resolved.allCcIds, ccRules, requesterId, input.formData, now, requesterId, channel);
 
       for (const ev of resolved.autoPassEvents) {
         this.dbCtx.db
@@ -2817,6 +2813,8 @@ export class ApprovalService {
         instance.requesterId,
         updatedFormData,
         now,
+        actorUserId,
+        channel,
       );
 
       for (const ev of autoPassEvents) {
@@ -2882,6 +2880,8 @@ export class ApprovalService {
     requesterId: string,
     formData: Record<string, unknown>,
     now: string,
+    actorId: string,
+    channel: ActionChannel,
   ) {
     for (const ccId of [...new Set(ccNodeIds)]) {
       const rule = ccRules[ccId];
@@ -2920,8 +2920,8 @@ export class ApprovalService {
         .values({
           id: randomUUID(),
           instanceId,
-          actorId: requesterId,
-          channel: 'web',
+          actorId,
+          channel,
           action: 'cc_sent',
           payloadJson: JSON.stringify({ ccNodeId: ccId, recipients: insertedRecipients }),
           createdAt: now,

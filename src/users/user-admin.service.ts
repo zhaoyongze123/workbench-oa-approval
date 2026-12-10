@@ -349,7 +349,7 @@ export class UserAdminService {
         return this.updateUserRole(actorId, targetUserId, change.role);
       }
       return this.updateUserStatus(actorId, targetUserId, change.isActive, change.reassignToUserId
-        ? { pendingTaskPolicy: 'reassign', reassignToUserId: change.reassignToUserId } : undefined);
+        ? { pendingTaskPolicy: 'reassign', reassignToUserId: change.reassignToUserId } : undefined, 'gateway');
     }).immediate();
   }
 
@@ -444,6 +444,7 @@ export class UserAdminService {
     targetUserId: string,
     isActive: boolean,
     policy?: DisableUserPolicy,
+    channel: 'web' | 'gateway' = 'web',
   ) {
     if (actorId === targetUserId && !isActive) {
       throw new BadRequestException('不允许停用当前登录账号');
@@ -550,7 +551,7 @@ export class UserAdminService {
               });
               this.dbCtx.db.insert(auditLogs).values({
                 id: randomUUID(), instanceId: task.instanceId, actorId,
-                channel: 'web', action: 'task_transferred',
+                channel, action: 'task_transferred',
                 payloadJson: JSON.stringify({ fromTaskId: task.id, newTaskId, targetUserId: successor.id,
                   reason: 'account_disabled', notificationDelivered: delivered }), createdAt: now,
               }).run();

@@ -126,9 +126,10 @@ export class AttachmentService {
       throw new BadRequestException('非法文件路径');
     }
 
-    fs.writeFileSync(targetPath, file.buffer);
+    fs.writeFileSync(targetPath, file.buffer, { flag: 'wx', mode: 0o600 });
     const now = new Date().toISOString();
 
+    try {
     this.dbCtx.db
       .insert(attachments)
       .values({
@@ -142,6 +143,10 @@ export class AttachmentService {
         createdAt: now,
       })
       .run();
+    } catch (error) {
+      this.unlinkUnreferencedFile(storageKey);
+      throw error;
+    }
 
     return {
       id,
@@ -250,41 +255,31 @@ export class AttachmentService {
     return { record, filePath };
   }
 
-  deleteAttachment(actorId: string, actorRole: string, attachmentId: string) {
-    const record = this.dbCtx.db
-      .select()
-      .from(attachments)
-      .where(eq(attachments.id, attachmentId))
-      .get();
-    if (!record) {
-      throw new NotFoundException('附件不存在');
-    }
-    if (actorRole !== 'admin' && record.uploaderId !== actorId) {
-      throw new ForbiddenException('仅上传者或管理员可删除附件');
-    }
-    if (record.instanceId) {
-      const inst = this.dbCtx.db
-        .select({ status: approvalInstances.status })
-        .from(approvalInstances)
-        .where(eq(approvalInstances.id, record.instanceId))
-        .get();
-      if (inst && inst.status !== 'draft') {
-        throw new ForbiddenException('已提交审批单的附件不可删除');
-      }
-    }
-
-    this.dbCtx.db
-      .delete(attachments)
-      .where(eq(attachments.id, attachmentId))
-      .run();
-
-    const filePath = path.resolve(this.uploadRoot, record.storageKey);
-    if (
-      filePath.startsWith(this.uploadRoot + path.sep) &&
-      fs.existsSync(filePath)
-    ) {
+  // Delete the orphan row under the writer lock before touching the filesystem.
+  // A failed unlink must never leave a referenced attachment missing its content.
+  private unlinkUnreferencedFile(storageKey: string): boolean {
+    const filePath = path.resolve(this.uploadRoot, storageKey);
+    if (!filePath.startsWith(this.uploadRoot + path.sep)) return false;
+    try {
       fs.unlinkSync(filePath);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') this.logger.warn('Unreferenced attachment file could not be removed');
+      return false;
     }
+  }
+
+  deleteAttachment(actorId: string, actorRole: string, attachmentId: string) {
+    const record = this.dbCtx.sqlite.transaction(() => {
+      const row = this.dbCtx.db.select().from(attachments).where(eq(attachments.id, attachmentId)).get();
+      if (!row) throw new NotFoundException('附件不存在');
+      if (actorRole !== 'admin' && row.uploaderId !== actorId) throw new ForbiddenException('仅上传者或管理员可删除附件');
+      if (row.instanceId) throw new ForbiddenException('已提交审批单的附件不可删除');
+      const deleted = this.dbCtx.db.delete(attachments).where(and(eq(attachments.id, attachmentId), isNull(attachments.instanceId))).run();
+      if (deleted.changes !== 1) throw new ForbiddenException('附件关联状态已变化');
+      return row;
+    }).immediate();
+    this.unlinkUnreferencedFile(record.storageKey);
     return { ok: true };
   }
 
@@ -456,28 +451,29 @@ export class AttachmentService {
         60 *
         1000;
     const cutoff = new Date(Date.now() - effectiveMaxAgeMs).toISOString();
-    const orphans = this.dbCtx.db
-      .select()
-      .from(attachments)
-      .where(and(isNull(attachments.instanceId), lt(attachments.createdAt, cutoff)))
-      .all();
-
+    let deletedCount = 0;
     let freedBytes = 0;
-    for (const item of orphans) {
-      freedBytes += item.sizeBytes;
-      const filePath = path.resolve(this.uploadRoot, item.storageKey);
-      if (
-        filePath.startsWith(this.uploadRoot + path.sep) &&
-        fs.existsSync(filePath)
-      ) {
-        fs.unlinkSync(filePath);
+    // Each batch has a short immediate transaction. Link/create uses the same
+    // SQLite writer lock. Once committed, the removed IDs cannot be attached.
+    for (;;) {
+      const claimed = this.dbCtx.sqlite.transaction(() => {
+        const rows = this.dbCtx.db.select().from(attachments)
+          .where(and(isNull(attachments.instanceId), lt(attachments.createdAt, cutoff)))
+          .limit(100).all();
+        for (const row of rows) {
+          const result = this.dbCtx.db.delete(attachments)
+            .where(and(eq(attachments.id, row.id), isNull(attachments.instanceId), lt(attachments.createdAt, cutoff))).run();
+          if (result.changes !== 1) throw new Error('Orphan claim changed inside transaction');
+        }
+        return rows;
+      }).immediate();
+      for (const row of claimed) {
+        deletedCount++;
+        if (this.unlinkUnreferencedFile(row.storageKey)) freedBytes += row.sizeBytes;
       }
-      this.dbCtx.db
-        .delete(attachments)
-        .where(eq(attachments.id, item.id))
-        .run();
+      if (claimed.length < 100) break;
     }
-    return { deletedCount: orphans.length, freedBytes };
+    return { deletedCount, freedBytes };
   }
 
   @Cron(CronExpression.EVERY_HOUR)

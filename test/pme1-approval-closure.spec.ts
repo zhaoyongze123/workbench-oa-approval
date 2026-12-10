@@ -251,6 +251,7 @@ describe('PME-1: Approval Core Experience Closure', () => {
       instanceId: inst1.instance.id,
       taskId: finTask.id,
       decision: 'approved',
+      channel: 'gateway',
     });
 
     const ccList = approvals.listInstances(ccUser.id, { scope: 'cc' });
@@ -258,5 +259,6 @@ describe('PME-1: Approval Core Experience Closure', () => {
     expect(ccList.items[0]?.id).toBe(inst1.instance.id);
     const ccView = approvals.getInstance(ccUser.id, inst1.instance.id);
     expect(ccView.instance.status).toBe('approved');
+    expect(ccView.auditLogs.some(log => log.action === 'cc_sent' && log.channel === 'gateway' && log.actorId === finance.id)).toBe(true);
   });
 });
