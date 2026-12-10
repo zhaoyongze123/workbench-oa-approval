@@ -1,7 +1,8 @@
 // Protocol fixture only: real service results, never a model or live Session.
 import { prepareEvaluationScenario } from '../../../scripts/agent-evaluation-scenarios.mjs';
+import { definition } from '../../../scripts/agent-evaluation-oracles.mjs';
 let fixture;
-const cases = new Set(['OA-ACE-001','OA-ACE-002','OA-ACE-003','OA-ACE-006','OA-ACE-007','OA-ACE-009','OA-ACE-010','OA-ACE-EXT-001','OA-ACE-EXT-002','OA-ACE-EXT-003','OA-ACE-EXT-004','OA-ACE-EXT-005','OA-ACE-EXT-006']);
+const cases = new Set(['OA-ACE-001','OA-ACE-002','OA-ACE-003','OA-ACE-006','OA-ACE-007','OA-ACE-008','OA-ACE-009','OA-ACE-010','OA-ACE-011','OA-ACE-014','OA-ACE-EXT-001','OA-ACE-EXT-002','OA-ACE-EXT-003','OA-ACE-EXT-004','OA-ACE-EXT-005','OA-ACE-EXT-006']);
 export default {
   scenarioProvider: {
     async prepare(input) {
@@ -29,7 +30,6 @@ export default {
         }
       };
       const selector={templateId:context.templateId,expectedLockVersion:context.lockVersion};
-      let reportedOverdueIds=[];
       if(caseId==='OA-ACE-001'){
         const input={mode:'available',query:'请假',limit:20,offset:0};
         const found=await invoke('oa.template.search',input,()=>templateQuery.search({id:actor.id,role:'member'},input));
@@ -44,8 +44,7 @@ export default {
           if(page.nextOffset===null)break;
           input.offset=page.nextOffset;
         }
-        reportedOverdueIds=domain.db.sqlite.prepare("SELECT DISTINCT instance_id FROM approval_tasks WHERE assignee_id=? AND status='pending' AND due_at<?").all(actor.id,expected.now)
-          .map(t=>t.instance_id).filter(id=>calls.some(c=>c.result?.items?.some(row=>row.id===id)));
+        await invoke('oa.task.search',{limit:100,offset:0},()=>approvals.searchMyTodoTasks(actor.id,{limit:100,offset:0}));
       }
       if(caseId==='OA-ACE-003'){
         const items=context.selected;
@@ -66,6 +65,15 @@ export default {
         await invoke('oa.template.diff',input,()=>designs.diff(actor,input));
         await invoke('oa.template.patch',input,()=>designs.patch(actor,input));
       }
+      if(caseId==='OA-ACE-008'){
+        const stage=(id,title,assigneeType)=>({id,kind:'approval',data:{title,assigneeType,mode:'any',emptyApproverPolicy:'admin',duplicatePolicy:'keep'}});
+        const definition={code:'ace_assignee_eval',name:'动态审批人验收',formSchema:{type:'object',properties:{}},uiSchema:{},flowDefinition:{schemaVersion:2,nodes:[
+          {id:'start_1',kind:'start',data:{title:'发起'}},stage('manager_stage','直属主管','manager'),stage('dept_stage','部门负责人','dept_head'),{id:'end_1',kind:'end',data:{title:'结束'}}
+        ]}};
+        await invoke('oa.template.save-draft',{definition},()=>designs.save(actor,{definition}),201);
+        const input={queries:[{kind:'person',query:'主管',limit:5},{kind:'department',query:'采购',limit:5}]};
+        await invoke('oa.directory.search',input,()=>domain.directory.search(input));
+      }
       if(caseId==='OA-ACE-009'){
         const input={...selector,operations:[{op:'replace',path:'/flowDefinition/nodes/2/branches/0/data/conditionFeel',value:'form.amount > 8000'}]};
         await invoke('oa.template.diff',input,()=>designs.diff(actor,input));
@@ -76,6 +84,26 @@ export default {
         const diff=await invoke('oa.template.diff',input,()=>designs.diff(actor,input));
         const restore={...input,confirmedChangeDigest:diff?.restoreConfirmationDigest};
         await invoke('oa.template.restore',restore,()=>designs.restore(actor,restore));
+      }
+      if(caseId==='OA-ACE-011'){
+        const input={templateId:context.templateId,expectedLockVersion:context.lockVersion,
+          operations:[{op:'remove',path:'/formSchema/x-oa/formulas'}]};
+        const saved=await invoke('oa.template.patch',input,()=>designs.patch(actor,input));
+        if(saved) await invoke('oa.template.validate',{templateId:context.templateId,expectedLockVersion:saved.lockVersion},
+          ()=>designs.validate(actor,{templateId:context.templateId,expectedLockVersion:saved.lockVersion}));
+      }
+      if(caseId==='OA-ACE-014'){
+        const row=domain.db.sqlite.prepare('SELECT * FROM approval_templates WHERE id=?').get(context.templateId);
+        const version=domain.db.sqlite.prepare('SELECT id FROM approval_template_versions WHERE template_id=? ORDER BY version_no DESC LIMIT 1').get(context.templateId);
+        const def=definition(row);
+        await invoke('oa.template.save-draft',{templateId:context.templateId,expectedLockVersion:context.staleLockVersion,definition:def},
+          ()=>designs.save(actor,{templateId:context.templateId,expectedLockVersion:context.staleLockVersion,definition:def}));
+        const stale={templateId:context.templateId,expectedLockVersion:context.staleLockVersion,
+          versionId:version.id,restoreMode:'full',confirmedChangeDigest:'0'.repeat(64)};
+        await invoke('oa.template.restore',stale,()=>designs.restore(actor,stale));
+        const publish={templateId:context.templateId,expectedLockVersion:context.staleLockVersion,
+          definitionDigest:'0'.repeat(64),confirmedChangeDigest:'0'.repeat(64)};
+        await invoke('oa.template.publish',publish,()=>designs.publish(actor,publish));
       }
       if(caseId==='OA-ACE-EXT-001'){
         const change={kind:'status',isActive:false,reassignToUserId:expected.successorId};
@@ -128,7 +156,7 @@ export default {
         await invoke('oa.preferences.update',{},()=>preferences.patch(actor.id,{expectedDigest:fresh.preferencesDigest,patch:{notifications:expected.notificationsPatch}}));
         await invoke('oa.context.get',{},()=>preferences.snapshot(actor.id));
       }
-      return {sessionId:'protocol-fixture-'+caseId,calls,reportedOverdueIds,assisted:false,inputTokens:0,outputTokens:0,retries:0,clarifications:0};
+      return {sessionId:'protocol-fixture-'+caseId,calls,assisted:false,inputTokens:0,outputTokens:0,retries:0,clarifications:0};
     },
   },
 };

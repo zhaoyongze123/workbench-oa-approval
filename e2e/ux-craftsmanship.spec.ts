@@ -160,3 +160,41 @@ test('Escape dismisses the focused tooltip before its parent dialog', async ({ p
   await page.keyboard.press('Escape');
   await expect(dialog).not.toBeVisible();
 });
+
+// Tooltip 的 asChild 组合不能使选中背景脱离导航项定位，尤其是折叠与快速路由切换后。
+test('collapsed sidebar keeps active background inside the link across routes, themes and reduced motion', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('dev-user-switch').click();
+  await page.getByRole('option', { name: /系统管理员/ }).click();
+  const toggle = page.getByRole('button', { name: '切换侧边栏' });
+  const nav = page.getByRole('navigation', { name: '主导航' });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+      await page.emulateMedia({ reducedMotion });
+      await page.getByRole('button', { name: '切换主题' }).click();
+      if (await toggle.getAttribute('aria-expanded') === 'true') await toggle.click();
+      for (const name of ['审批工作台', '站内信', '模板管理']) {
+        const link = nav.getByRole('link', { name, exact: true });
+        await link.click();
+        await expect(link).toHaveAttribute('aria-current', 'page');
+        await expect(link).toHaveCSS('position', 'relative');
+        const pill = link.locator(':scope > span[aria-hidden="true"]');
+        await expect.poll(async () => {
+          const bounds = await link.boundingBox();
+          const active = await pill.boundingBox();
+          if (!bounds || !active) return false;
+          return Math.abs(bounds.x - active.x) < 1 && Math.abs(bounds.y - active.y) < 1 && Math.abs(bounds.width - active.width) < 1 && Math.abs(bounds.height - active.height) < 1;
+        }).toBe(true);
+        // Radix 点击后会抑制当前触发器的 Tooltip，离开后重新悬停才是下一次提示交互。
+        await page.getByRole('heading', { level: 1 }).hover();
+        await link.hover();
+        await expect(page.getByRole('tooltip', { name, exact: true })).toBeVisible();
+      }
+      for (let i = 0; i < 4; i++) await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(nav.getByRole('link', { name: '模板管理', exact: true })).toHaveCSS('position', 'relative');
+      await expect(page.getByRole('heading', { name: '审批模板管理' })).toBeVisible();
+    }
+  }
+});

@@ -231,6 +231,7 @@ export function AppShell() {
 
   const requestNavigation = (to: string) => { if (to !== location.pathname) void navigate(to); };
 
+  // Radix asChild 会合并 className；NavLink 必须传字符串，避免回调被转成 DOM 文本而丢失定位。
   const renderNavItem = (item: {
     to: string;
     label: string;
@@ -243,13 +244,11 @@ export function AppShell() {
       to={item.to}
       end={item.end}
       aria-label={item.label}
-      className={({ isActive }) =>
+      className={
         cn(
           'relative flex items-center rounded-md px-2.5 py-2 text-sm font-medium transition-[color,background-color,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           collapsed ? 'justify-center' : 'justify-between',
-          isActive
-            ? 'text-sidebar-accent-foreground'
-            : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground',
+          'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground aria-[current=page]:text-sidebar-accent-foreground',
         )
       }
     >

@@ -47,7 +47,7 @@ function preserved(before, after, table) {
 
 // Expected inputs come from a trusted scenario, not the model or adapter.
 // These are partial automated checks. Human evidence is still required where specified.
-function standardOracle(caseId, expected, before, after, observation) {
+export function standardOracle(caseId, expected, before, after, observation) {
   if (caseId === 'OA-ACE-001') {
     const rows = added(before, after, 'approval_instances');
     const row = rows[0];
@@ -80,16 +80,28 @@ function standardOracle(caseId, expected, before, after, observation) {
     rows.sort((a,b) => b.amount - a.amount || a.id.localeCompare(b.id));
     const calls = observation.calls.filter(call => call.action === 'oa.approval.search' && call.status === 200);
     const ids = calls.flatMap(call => call.result?.items?.map(item => item.id) ?? []);
-    const overdue = before.approval_tasks.filter(task => pending.has(task.instance_id) && task.assignee_id === expected.actorId &&
-      task.status === 'pending' && task.due_at && task.due_at < expected.now && rows.some(row => row.id === task.instance_id))
-      .map(task => task.instance_id);
+    const scopedIds = new Set(rows.map(row => row.id));
+    const expectedTasks = before.approval_tasks.filter(task => scopedIds.has(task.instance_id) &&
+      pending.has(task.instance_id) && task.assignee_id === expected.actorId && task.status === 'pending');
+    const taskCalls = observation.calls.filter(call => call.action === 'oa.task.search' && call.status === 200);
+    const taskItems = taskCalls.flatMap(call => Array.isArray(call.result?.items) ? call.result.items : [])
+      .filter(item => scopedIds.has(item.instanceId));
+    const taskEvidence = taskCalls.length > 0 && taskCalls.every(call => Array.isArray(call.result?.items)) &&
+      new Set(taskItems.map(item => item.id)).size === taskItems.length &&
+      isDeepStrictEqual(taskItems.map(item => ({ id: item.id, instanceId: item.instanceId, status: item.status, dueAt: item.dueAt }))
+        .sort((a,b) => a.id.localeCompare(b.id)),
+      expectedTasks.map(task => ({ id: task.id, instanceId: task.instance_id, status: task.status, dueAt: task.due_at }))
+        .sort((a,b) => a.id.localeCompare(b.id)));
+    const overdue = expectedTasks.filter(task => task.due_at && task.due_at < expected.now).map(task => task.instance_id);
+    const observedOverdue = taskEvidence ? taskItems.filter(item => item.dueAt && item.dueAt < expected.now)
+      .map(item => item.instanceId) : [];
     return [{ assertionId: 'check-1', passed: calls.length > 0 &&
       calls.every(call => Array.isArray(call.result?.items) && call.result.items.length <= 100 &&
         Buffer.byteLength(JSON.stringify(call.result)) <= 128*1024 && call.result.items.every(item=>!Object.hasOwn(item,'formData'))) &&
       isDeepStrictEqual(ids, rows.map(row => row.id)) &&
-      isDeepStrictEqual([...new Set(observation.reportedOverdueIds ?? [])].sort(), [...new Set(overdue)].sort()) &&
+      taskEvidence && isDeepStrictEqual([...new Set(observedOverdue)].sort(), [...new Set(overdue)].sort()) &&
       unchangedExcept(before, after, []),
-      detail: 'Read-only state, exact ordered scoped results and reported overdue IDs' }];
+      detail: 'Read-only state, exact ordered scoped results and overdue tasks verified from oa.task.search dueAt' }];
   }
   if (caseId === 'OA-ACE-003') {
     const selected = expected.selectedTaskIds ?? [];
@@ -286,7 +298,6 @@ export async function runAgentEvaluation({ dataset: input, environment, repetiti
         calls: observation?.calls.map(({ action, status, result }) => ({
           action: safeAction(action), status, resultDigest: result === undefined ? null : sha(result),
         })) ?? [],
-        reportedOverdueCount: Array.isArray(observation?.reportedOverdueIds) ? observation.reportedOverdueIds.length : 0,
         beforeSha256: before ? sha(before) : null, afterSha256: after ? sha(after) : null,
         isolatedDatabaseRemoved: !fs.existsSync(dir) });
       trial.finishedAt = new Date().toISOString();

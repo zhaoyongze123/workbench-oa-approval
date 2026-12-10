@@ -59,12 +59,12 @@ function calendar(referenceTime) {
 export async function openEvaluationDomain(dbPath) {
   const [{ createDatabase }, { AppModule }, { TemplateService }, { ApprovalService }, { UserService },
     { UserAdminService }, { AttachmentService }, { TemplateValidationService }, { FieldPermissionService },
-    { FlowSimulationService }, { SettingsService }, { UserPreferencesService }, { TemplateDesignService }, { AnalyticsService }, { TemplateQueryService }] = await Promise.all([
+    { FlowSimulationService }, { SettingsService }, { UserPreferencesService }, { TemplateDesignService }, { AnalyticsService }, { TemplateQueryService }, { DirectoryService }] = await Promise.all([
     load('db/database'), load('app.module'), load('approval/template.service'), load('approval/approval.service'),
     load('workbench/user.service'), load('users/user-admin.service'), load('attachment/attachment.service'),
     load('approval/template-validation.service'), load('approval/field-permission.service'),
     load('approval/flow-simulation.service'), load('settings/settings.service'), load('users/user-preferences.service'),
-    load('approval/template-design.service'), load('analytics/analytics.service'), load('approval/template-query.service'),
+    load('approval/template-design.service'), load('analytics/analytics.service'), load('approval/template-query.service'), load('users/directory.service'),
   ]);
   const db = createDatabase(dbPath);
   let mod;
@@ -76,7 +76,7 @@ export async function openEvaluationDomain(dbPath) {
     return { db, templates: mod.get(TemplateService), approvals: mod.get(ApprovalService),
       users: mod.get(UserService), org: mod.get(UserAdminService), attachments: mod.get(AttachmentService),
       validator: mod.get(TemplateValidationService), fieldPermissions: mod.get(FieldPermissionService),
-      simulation: mod.get(FlowSimulationService), settings: mod.get(SettingsService), preferences: mod.get(UserPreferencesService), designs: mod.get(TemplateDesignService), analytics: mod.get(AnalyticsService), templateQuery: mod.get(TemplateQueryService),
+      simulation: mod.get(FlowSimulationService), settings: mod.get(SettingsService), preferences: mod.get(UserPreferencesService), designs: mod.get(TemplateDesignService), analytics: mod.get(AnalyticsService), templateQuery: mod.get(TemplateQueryService), directory: mod.get(DirectoryService),
       async close() { try { await mod.close(); } finally { db.sqlite.close(); } },
     };
   } catch (error) { db.sqlite.close(); throw error; }

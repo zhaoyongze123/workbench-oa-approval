@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createDatabase } from '../src/db/database.js';
-import { runAgentEvaluation } from '../scripts/agent-evaluation-runner.mjs';
+import { runAgentEvaluation, standardOracle } from '../scripts/agent-evaluation-runner.mjs';
 import { createIsolatedEvaluationAdapter } from '../scripts/agent-evaluation-isolation.mjs';
 
 const dataset = JSON.parse(fs.readFileSync(new URL('./fixtures/agent-evaluation/tasks.v1.json', import.meta.url), 'utf8'));
@@ -14,6 +14,25 @@ const environment = {
   temperature: 0, seed: null, permissionProfile: 'synthetic',
 };
 describe('agent evaluation runner', () => {
+  it('rejects fabricated overdue IDs when the actual task search response is missing', () => {
+    const now = '2026-12-10T03:00:00.000Z';
+    const before = Object.fromEntries([
+      'users','departments','user_groups','user_group_members','approval_templates','approval_template_versions',
+      'approval_instances','approval_tasks','approval_workflow_checkpoints','approval_comments','notifications',
+      'audit_logs','permission_audit_logs','attachments','system_settings','user_preferences',
+    ].map(table => [table, [] as Record<string, unknown>[]])) as Record<string, Record<string, unknown>[]>;
+    before.approval_instances.push({ id:'matched', template_id:'purchase', requester_id:'member', status:'pending',
+      created_at:'2026-12-10T01:00:00.000Z', form_data_json:JSON.stringify({amount:20_000}) });
+    before.approval_tasks.push({ id:'overdue-task', instance_id:'matched', assignee_id:'manager', status:'pending',
+      task_type:'approval', due_at:'2026-12-10T02:00:00.000Z' });
+    const expected = { actorId:'manager', templateId:'purchase', amountField:'amount',
+      from:'2026-12-10T00:00:00.000Z', to:'2026-12-11T00:00:00.000Z', now };
+    const observation = { reportedOverdueIds:['matched'], calls:[{ action:'oa.approval.search', status:200,
+      result:{items:[{id:'matched'}]} }] };
+    const checks = standardOracle('OA-ACE-002', expected, before, before, observation);
+    expect(checks[0].passed).toBe(false);
+  });
+
   it('retains all blocked trials and writes evidence without claiming a live run', async () => {
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'ace-evidence-test-'));
     try {
@@ -166,7 +185,7 @@ describe('agent evaluation runner', () => {
       const moduleFile = fileURLToPath(fixture);
       const extension = JSON.parse(fs.readFileSync(new URL('./fixtures/agent-evaluation/tasks.extension.v1.json', import.meta.url),'utf8'));
       for (const [name, input, ids] of [
-        ['fixed',dataset,['OA-ACE-001','OA-ACE-002','OA-ACE-003','OA-ACE-006','OA-ACE-007','OA-ACE-009','OA-ACE-010']],
+        ['fixed',dataset,['OA-ACE-001','OA-ACE-002','OA-ACE-003','OA-ACE-006','OA-ACE-007','OA-ACE-008','OA-ACE-009','OA-ACE-010','OA-ACE-011','OA-ACE-014']],
         ['extension',extension,['OA-ACE-EXT-001','OA-ACE-EXT-002','OA-ACE-EXT-003','OA-ACE-EXT-004','OA-ACE-EXT-005','OA-ACE-EXT-006']],
       ] as const) {
         const outputDir = path.join(parent,name);
