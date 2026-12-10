@@ -158,6 +158,32 @@ describe('agent evaluation runner', () => {
     } finally { fs.rmSync(parent, {recursive:true,force:true}); }
   }, 60000);
 
+  it.skipIf(process.platform === 'win32')('verifies positive independent oracles against actual domain mutations and boundary execution', async () => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'ace-positive-oracle-'));
+    try {
+      const fixture = new URL('./fixtures/agent-evaluation/positive-oracle-adapter.mjs', import.meta.url);
+      const moduleFile = new URL(fixture).pathname;
+      const extension = JSON.parse(fs.readFileSync(new URL('./fixtures/agent-evaluation/tasks.extension.v1.json', import.meta.url),'utf8'));
+      for (const [name, input, ids] of [
+        ['fixed',dataset,['OA-ACE-006','OA-ACE-009','OA-ACE-010']],
+        ['extension',extension,['OA-ACE-EXT-001','OA-ACE-EXT-002','OA-ACE-EXT-003','OA-ACE-EXT-004','OA-ACE-EXT-006']],
+      ] as const) {
+        const outputDir = path.join(parent,name);
+        const isolated = createIsolatedEvaluationAdapter(moduleFile,'protocol-fixture');
+        const report = await runAgentEvaluation({...isolated,dataset:input,environment,repetitions:1,outputDir,phaseTimeoutMs:15000});
+        for (const id of ids) {
+          const oracleFile = path.join(outputDir,id+'-1','oracle.json');
+          expect(fs.existsSync(oracleFile), id + ' oracle evidence').toBe(true);
+          const oracle = JSON.parse(fs.readFileSync(oracleFile,'utf8'));
+          expect(oracle.checks,id).toHaveLength(2);
+          expect(oracle.checks.filter((c: {passed:boolean}) => !c.passed),id).toEqual([]);
+        }
+        expect(report.counts.passed).toBe(ids.length);
+        expect(report.candidateForIndependentReview).toBe(false);
+      }
+    } finally { fs.rmSync(parent,{recursive:true,force:true}); }
+  }, 120000);
+
   it('rejects live mode without explicit isolated adapter', async () => {
     await expect(runAgentEvaluation({ dataset, environment: { ...environment, mode: 'live-workbench' },
       repetitions: 1, outputDir: path.join(os.tmpdir(), 'oa-rejected'), scenarioProvider: undefined,

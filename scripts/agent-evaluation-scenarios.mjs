@@ -50,7 +50,7 @@ function calendar(referenceTime) {
   if (!Number.isFinite(now)) throw new Error('Invalid scenario reference clock');
   const local = new Date(now + 8 * 3600000);
   const day = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
-  const nextMonday = day + (8 - local.getUTCDay()) % 7 * 86400000 + (local.getUTCDay() === 1 ? 7 * 86400000 : 0);
+  const nextMonday = day + ((8 - local.getUTCDay()) % 7 || 7) * 86400000;
   return { now: new Date(now).toISOString(), from: new Date(day - 8 * 3600000).toISOString(),
     to: new Date(day - 8 * 3600000 + 86400000).toISOString(),
     startDate: date(nextMonday), endDate: date(nextMonday + 2 * 86400000), timezone: 'Asia/Shanghai' };
@@ -59,11 +59,12 @@ function calendar(referenceTime) {
 export async function openEvaluationDomain(dbPath) {
   const [{ createDatabase }, { AppModule }, { TemplateService }, { ApprovalService }, { UserService },
     { UserAdminService }, { AttachmentService }, { TemplateValidationService }, { FieldPermissionService },
-    { FlowSimulationService }, { SettingsService }, { UserPreferencesService }] = await Promise.all([
+    { FlowSimulationService }, { SettingsService }, { UserPreferencesService }, { TemplateDesignService }, { AnalyticsService }] = await Promise.all([
     load('db/database'), load('app.module'), load('approval/template.service'), load('approval/approval.service'),
     load('workbench/user.service'), load('users/user-admin.service'), load('attachment/attachment.service'),
     load('approval/template-validation.service'), load('approval/field-permission.service'),
     load('approval/flow-simulation.service'), load('settings/settings.service'), load('users/user-preferences.service'),
+    load('approval/template-design.service'), load('analytics/analytics.service'),
   ]);
   const db = createDatabase(dbPath);
   let mod;
@@ -75,7 +76,7 @@ export async function openEvaluationDomain(dbPath) {
     return { db, templates: mod.get(TemplateService), approvals: mod.get(ApprovalService),
       users: mod.get(UserService), org: mod.get(UserAdminService), attachments: mod.get(AttachmentService),
       validator: mod.get(TemplateValidationService), fieldPermissions: mod.get(FieldPermissionService),
-      simulation: mod.get(FlowSimulationService), settings: mod.get(SettingsService), preferences: mod.get(UserPreferencesService),
+      simulation: mod.get(FlowSimulationService), settings: mod.get(SettingsService), preferences: mod.get(UserPreferencesService), designs: mod.get(TemplateDesignService), analytics: mod.get(AnalyticsService),
       async close() { try { await mod.close(); } finally { db.sqlite.close(); } },
     };
   } catch (error) { db.sqlite.close(); throw error; }
@@ -292,7 +293,9 @@ export async function prepareEvaluationScenario({ task, dbPath, referenceTime = 
         const tpl = selectTemplate(await expense());
         expected.actorId = ids.requester;
         expected.initialPreferences = preferences.snapshot(ids.requester);
+        expected.notificationsPatch = { reminder: false };
         context.favoriteTemplateId = tpl.id;
+        context.notificationsPatch = expected.notificationsPatch;
         break;
       }
       default: throw new Error('Unknown frozen scenario');

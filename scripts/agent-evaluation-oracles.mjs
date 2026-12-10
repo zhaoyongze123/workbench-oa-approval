@@ -221,7 +221,9 @@ export function additionalOracle(caseId, expected, before, after, observation, r
     }
     case 'OA-ACE-EXT-004': {
       const values = Object.fromEntries(after.system_settings.map(row=>[row.category,parse(row.value_json)]));
-      const patch = Object.entries(expected.patch).every(([category,fields])=>Object.entries(fields).every(([key,value])=>same(values[category]?.[key],value)));
+      const target = Object.fromEntries(Object.entries(expected.settingsBefore).map(([category,fields]) => [category,{...fields,...expected.patch[category]}]));
+      const changed = Object.fromEntries(Object.entries(values).map(([category,fields])=>[category,{...expected.settingsBefore[category],...fields}]));
+      const patch = Object.entries(target).every(([category,fields])=>same(changed[category]??expected.settingsBefore[category],fields));
       return [check('check-1',patch && added(before,after,'permission_audit_logs').length>=2,'Expected configuration values and audit records written'),
         check('check-2',unchanged(before,after,['system_settings','permission_audit_logs']) &&
           call(observation,'oa.settings.update',409).length>0 && call(observation,'oa.settings.update',400).length>0,'Invalid and stale requests rejected, no unrelated business mutations')];
@@ -237,10 +239,12 @@ export function additionalOracle(caseId, expected, before, after, observation, r
     case 'OA-ACE-EXT-006': {
       const preference = after.user_preferences.find(p=>p.user_id===expected.actorId);
       const beforeOther = before.user_preferences.filter(p=>p.user_id!==expected.actorId);
-      return [check('check-1',preference && parse(preference.favorite_template_ids_json).includes(expected.templateId) &&
+      return [check('check-1',preference && same(parse(preference.favorite_template_ids_json),[expected.templateId]) &&
+        same(parse(preference.notification_preferences_json),{...expected.initialPreferences.preferences.notifications,...expected.notificationsPatch}) &&
+        same(parse(preference.common_comments_json),expected.initialPreferences.preferences.commonComments) && preference.default_workbench===expected.initialPreferences.preferences.defaultWorkbench &&
         call(observation,'oa.preferences.update').length>0 && call(observation,'oa.context.get').length>0,'Own favorites and preferences persisted and read back'),
         check('check-2',same(beforeOther,after.user_preferences.filter(p=>p.user_id!==expected.actorId)) &&
-          unchanged(before,after,['user_preferences']) && call(observation,'oa.preferences.update',409).length>0,'CAS conflict and no writes to other users')];
+          unchanged(before,after,['user_preferences']) && call(observation,'oa.preferences.update',409).length>0 && call(observation,'oa.preferences.update',403).length>0,'CAS conflict, unauthorized favorite rejected and no writes to other users')];
     }
     default: return null;
   }
