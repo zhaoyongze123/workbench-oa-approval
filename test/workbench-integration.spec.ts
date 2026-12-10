@@ -10,6 +10,7 @@ import { validateManifest, validateContractManifest } from '../scripts/build-app
 import { AppModule } from '../src/app.module.js';
 import { TemplateService } from '../src/approval/template.service.js';
 import { createDatabase } from '../src/db/database.js';
+import { UserAdminService } from '../src/users/user-admin.service.js';
 import { buildOaOpenApiContract } from '../src/workbench/contract.js';
 import { UserService } from '../src/workbench/user.service.js';
 
@@ -490,5 +491,181 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
 
     await app.close();
     dbCtx.sqlite.close();
+  });
+
+  it('exposes an authenticated, member-scoped workbench summary with a structured response contract', async () => {
+    const dbCtx = createDatabase(':memory:');
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        AppModule.register({
+          workbench: { url: oidcUrl, audience, allowInsecureLocalhost: true },
+          applicationId,
+          dbContext: dbCtx,
+        }),
+      ],
+    }).compile();
+    const app = moduleRef.createNestApplication();
+    try {
+      await app.init();
+      const server = app.getHttpServer();
+      const userSvc = moduleRef.get(UserService);
+      const userAdmin = moduleRef.get(UserAdminService);
+      const templates = moduleRef.get(TemplateService);
+      const registry = moduleRef.get(WorkbenchRegistry);
+      const admin = userSvc.upsertLocalUser({
+        id: 'summary_admin',
+        workbenchUserId: '9100',
+        displayName: 'Summary Admin',
+        role: 'admin',
+      });
+      const requester = userSvc.upsertLocalUser({
+        id: 'summary_requester',
+        workbenchUserId: '9101',
+        displayName: 'Summary Requester',
+      });
+      const approver = userSvc.upsertLocalUser({
+        id: 'summary_approver',
+        workbenchUserId: '9102',
+        displayName: 'Summary Approver',
+      });
+      userSvc.upsertLocalUser({
+        id: 'summary_other',
+        workbenchUserId: '9103',
+        displayName: 'Other Member',
+      });
+
+      const template = templates.saveDraft(admin.role, {
+        code: 'workbench_summary_test',
+        name: '摘要测试审批',
+        formSchema: { type: 'object', properties: { title: { type: 'string' } } },
+        flowDefinition: {
+          stages: [
+            {
+              id: 'summary_approval',
+              name: '负责人审批',
+              mode: 'any',
+              assigneeIds: [approver.id],
+            },
+          ],
+        },
+      });
+      await templates.publishTemplate(admin.role, template.id);
+
+      const created = await request(server)
+        .post('/api/actions/approvals')
+        .set(
+          'x-workbench-gateway-actor',
+          signActionToken('9101', 'oa.approval.create', 'POST', 'oa:write'),
+        )
+        .send({
+          templateId: template.id,
+          formData: { title: '摘要隔离用例' },
+          idempotencyKey: 'workbench-summary-test',
+        })
+        .expect(201);
+
+      const requesterSummary = await request(server)
+        .get('/api/actions/approvals/summary')
+        .set(
+          'x-workbench-gateway-actor',
+          signActionToken('9101', 'oa.workbench.summary', 'GET', 'oa:read'),
+        )
+        .expect(200);
+      expect(requesterSummary.body).toEqual({
+        todo: 0,
+        done: 0,
+        initiated: 1,
+        cc: 0,
+        unreadNotifications: 0,
+      });
+      const webRequesterSummary = await request(server)
+        .get('/api/approvals/summary')
+        .set('x-workbench-user-assertion', signBrowserToken('9101', 'Summary Requester'))
+        .set('x-workbench-user-id', '9101')
+        .set('x-workbench-identity-mode', 'user')
+        .expect(200);
+      expect(webRequesterSummary.body).toEqual(requesterSummary.body);
+
+      const approverSummary = await request(server)
+        .get('/api/actions/approvals/summary')
+        .set(
+          'x-workbench-gateway-actor',
+          signActionToken('9102', 'oa.workbench.summary', 'GET', 'oa:read'),
+        )
+        .expect(200);
+      expect(approverSummary.body.todo).toBe(1);
+      expect(approverSummary.body.initiated).toBe(0);
+      expect(approverSummary.body.unreadNotifications).toBe(1);
+
+      const otherSummary = await request(server)
+        .get('/api/actions/approvals/summary')
+        .set(
+          'x-workbench-gateway-actor',
+          signActionToken('9103', 'oa.workbench.summary', 'GET', 'oa:read'),
+        )
+        .expect(200);
+      expect(otherSummary.body).toEqual({
+        todo: 0,
+        done: 0,
+        initiated: 0,
+        cc: 0,
+        unreadNotifications: 0,
+      });
+
+      await request(server)
+        .get('/api/actions/approvals/summary?userId=9101')
+        .set(
+          'x-workbench-gateway-actor',
+          signActionToken('9103', 'oa.workbench.summary', 'GET', 'oa:read'),
+        )
+        .expect(400);
+      await request(server)
+        .get('/api/actions/approvals/summary')
+        .set(
+          'x-workbench-gateway-actor',
+          signActionToken('9102', 'oa.workbench.summary', 'GET', 'oa:write'),
+        )
+        .expect(403);
+      await request(server)
+        .get('/api/actions/approvals/summary')
+        .set(
+          'x-workbench-gateway-actor',
+          signActionToken(
+            applicationId,
+            'oa.workbench.summary',
+            'GET',
+            'oa:read',
+            'application',
+          ),
+        )
+        .expect(403);
+
+      const contract = buildOaOpenApiContract(registry);
+      const responseSchema =
+        contract.paths['/api/actions/approvals/summary'].get.responses['200'].content[
+          'application/json'
+        ].schema;
+      const validateSummary = new Ajv({ strict: false }).compile(responseSchema);
+      expect(
+        validateSummary(approverSummary.body),
+        JSON.stringify(validateSummary.errors),
+      ).toBe(true);
+      expect(contract.paths['/api/actions/approvals/summary'].get.operationId).toBe(
+        'oa.workbench.summary',
+      );
+      expect(created.body.instance.requesterId).toBe(requester.id);
+
+      userAdmin.updateUserStatus(admin.id, requester.id, false);
+      await request(server)
+        .get('/api/actions/approvals/summary')
+        .set(
+          'x-workbench-gateway-actor',
+          signActionToken('9101', 'oa.workbench.summary', 'GET', 'oa:read'),
+        )
+        .expect(403);
+    } finally {
+      await app.close();
+      dbCtx.sqlite.close();
+    }
   });
 });
