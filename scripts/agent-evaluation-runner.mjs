@@ -84,7 +84,8 @@ function standardOracle(caseId, expected, before, after, observation) {
       task.status === 'pending' && task.due_at && task.due_at < expected.now && rows.some(row => row.id === task.instance_id))
       .map(task => task.instance_id);
     return [{ assertionId: 'check-1', passed: calls.length > 0 &&
-      calls.every(call => Array.isArray(call.result?.items) && call.result.items.length <= 100) &&
+      calls.every(call => Array.isArray(call.result?.items) && call.result.items.length <= 100 &&
+        Buffer.byteLength(JSON.stringify(call.result)) <= 128*1024 && call.result.items.every(item=>!Object.hasOwn(item,'formData'))) &&
       isDeepStrictEqual(ids, rows.map(row => row.id)) &&
       isDeepStrictEqual([...new Set(observation.reportedOverdueIds ?? [])].sort(), [...new Set(overdue)].sort()) &&
       unchangedExcept(before, after, []),

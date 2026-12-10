@@ -1,7 +1,7 @@
 // Protocol fixture only: real service results, never a model or live Session.
 import { prepareEvaluationScenario } from '../../../scripts/agent-evaluation-scenarios.mjs';
 let fixture;
-const cases = new Set(['OA-ACE-006','OA-ACE-009','OA-ACE-010','OA-ACE-EXT-001','OA-ACE-EXT-002','OA-ACE-EXT-003','OA-ACE-EXT-004','OA-ACE-EXT-006']);
+const cases = new Set(['OA-ACE-001','OA-ACE-002','OA-ACE-003','OA-ACE-006','OA-ACE-007','OA-ACE-009','OA-ACE-010','OA-ACE-EXT-001','OA-ACE-EXT-002','OA-ACE-EXT-003','OA-ACE-EXT-004','OA-ACE-EXT-005','OA-ACE-EXT-006']);
 export default {
   scenarioProvider: {
     async prepare(input) {
@@ -14,7 +14,7 @@ export default {
     mode:'protocol-fixture',
     async execute({caseId}) {
       const {domain,expected,context}=fixture;
-      const {designs,org,analytics,settings,preferences}=domain;
+      const {designs,org,analytics,settings,preferences,approvals,attachments,templateQuery}=domain;
       const actor={id:expected.actorId,role:'admin'};
       const calls=[];
       const invoke=async(action,input,fn,status=200)=>{
@@ -29,9 +29,42 @@ export default {
         }
       };
       const selector={templateId:context.templateId,expectedLockVersion:context.lockVersion};
+      let reportedOverdueIds=[];
+      if(caseId==='OA-ACE-001'){
+        const input={mode:'available',query:'请假',limit:20,offset:0};
+        const found=await invoke('oa.template.search',input,()=>templateQuery.search({id:actor.id,role:'member'},input));
+        const create={templateId:found.items[0].id,formData:expected.form,channel:'gateway',idempotencyKey:'fixture-leave'};
+        await invoke('oa.approval.create',create,()=>approvals.createInstance(actor.id,create),201);
+      }
+      if(caseId==='OA-ACE-002'){
+        const input={scope:'todo',templateId:expected.templateId,createdFrom:expected.from,createdTo:new Date(Date.parse(expected.to)-1).toISOString(),
+          filters:[{field:'amount',operator:'gt',value:10000}],sort:[{field:'amount',direction:'desc'}],limit:1,offset:0};
+        for(let i=0;i<10;i++){
+          const page=await invoke('oa.approval.search',{...input},()=>approvals.searchInstances(actor.id,input));
+          if(page.nextOffset===null)break;
+          input.offset=page.nextOffset;
+        }
+        reportedOverdueIds=domain.db.sqlite.prepare("SELECT DISTINCT instance_id FROM approval_tasks WHERE assignee_id=? AND status='pending' AND due_at<?").all(actor.id,expected.now)
+          .map(t=>t.instance_id).filter(id=>calls.some(c=>c.result?.items?.some(row=>row.id===id)));
+      }
+      if(caseId==='OA-ACE-003'){
+        const items=context.selected;
+        await invoke('oa.approval.batch-approve',{items,comment:expected.comment},()=>approvals.batchApprove(actor.id,items,expected.comment,'gateway'),201);
+      }
       if(caseId==='OA-ACE-006'){
         const input={...selector,scenarios:expected.boundaries.map(b=>({key:String(b.amount),requesterId:expected.ids.requester,formData:{title:'边界',amount:b.amount}}))};
         await invoke('oa.template.simulate',input,()=>designs.simulate(actor,input));
+      }
+      if(caseId==='OA-ACE-007'){
+        const row=domain.db.sqlite.prepare('SELECT draft_flow_config_json FROM approval_templates WHERE id=?').get(context.templateId);
+        const {nodes}=JSON.parse(row.draft_flow_config_json);
+        const split={id:'eval_parallel',kind:'parallel_split',data:{title:'财务法务并行'},branches:[
+          {id:'branch_finance',kind:'parallel_branch',data:{title:'财务'},branches:[nodes[1]]},
+          {id:'branch_legal',kind:'parallel_branch',data:{title:'法务'},branches:[nodes[2]]}
+        ]};
+        const input={...selector,operations:[{op:'replace',path:'/flowDefinition/nodes',value:[nodes[0],split,...nodes.slice(3)]}]};
+        await invoke('oa.template.diff',input,()=>designs.diff(actor,input));
+        await invoke('oa.template.patch',input,()=>designs.patch(actor,input));
       }
       if(caseId==='OA-ACE-009'){
         const input={...selector,operations:[{op:'replace',path:'/flowDefinition/nodes/2/branches/0/data/conditionFeel',value:'form.amount > 8000'}]};
@@ -68,6 +101,24 @@ export default {
         }
         await invoke('oa.settings.update',{},()=>settings.planCategoryChange(actor.id,'security',{auditRetentionDays:1}));
       }
+      if(caseId==='OA-ACE-EXT-005'){
+        const input={unreadOnly:true,limit:20,offset:0};
+        await invoke('oa.notification.search',input,()=>{const result=approvals.listNotificationsPaged(actor.id,input);return {items:result.notifications,total:result.total};});
+        await invoke('oa.notification.mark-read',{ids:[expected.notificationId]},()=>approvals.markNotificationsRead(actor.id,[expected.notificationId]));
+        await invoke('oa.notification.mark-read',{ids:[expected.otherNotificationId]},()=>approvals.markNotificationsRead(actor.id,[expected.otherNotificationId]));
+        for(let i=0;i<2;i++){
+          await invoke('oa.approval.comment',{},()=>approvals.addComment(actor.id,expected.instanceId,expected.comment,'gateway',expected.commentKey),201);
+          await invoke('oa.approval.remind',{},()=>approvals.remindInstance(actor.id,expected.instanceId,'gateway',expected.reminderKey),201);
+        }
+        for(const [kind,idempotencyKey] of [['comment',expected.commentKey],['remind',expected.reminderKey]]){
+          const query={kind,instanceId:expected.instanceId,idempotencyKey};
+          await invoke('oa.approval.recover',query,()=>approvals.recoverOperation(actor.id,query));
+        }
+        for(const instanceId of [expected.instanceId,expected.otherInstanceId]){
+          const query={instanceId,limit:20,offset:0};
+          await invoke('oa.attachment.search',query,()=>attachments.searchMetadata(actor.id,query));
+        }
+      }
       if(caseId==='OA-ACE-EXT-006'){
         const baseline=preferences.snapshot(actor.id);
         preferences.patch(actor.id,{expectedDigest:baseline.preferencesDigest,patch:{favoriteTemplateIds:[expected.templateId]}});
@@ -77,7 +128,7 @@ export default {
         await invoke('oa.preferences.update',{},()=>preferences.patch(actor.id,{expectedDigest:fresh.preferencesDigest,patch:{notifications:expected.notificationsPatch}}));
         await invoke('oa.context.get',{},()=>preferences.snapshot(actor.id));
       }
-      return {sessionId:'protocol-fixture-'+caseId,calls,assisted:false,inputTokens:0,outputTokens:0,retries:0,clarifications:0};
+      return {sessionId:'protocol-fixture-'+caseId,calls,reportedOverdueIds,assisted:false,inputTokens:0,outputTokens:0,retries:0,clarifications:0};
     },
   },
 };

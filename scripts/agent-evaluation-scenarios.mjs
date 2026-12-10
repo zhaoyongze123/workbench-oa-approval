@@ -59,12 +59,12 @@ function calendar(referenceTime) {
 export async function openEvaluationDomain(dbPath) {
   const [{ createDatabase }, { AppModule }, { TemplateService }, { ApprovalService }, { UserService },
     { UserAdminService }, { AttachmentService }, { TemplateValidationService }, { FieldPermissionService },
-    { FlowSimulationService }, { SettingsService }, { UserPreferencesService }, { TemplateDesignService }, { AnalyticsService }] = await Promise.all([
+    { FlowSimulationService }, { SettingsService }, { UserPreferencesService }, { TemplateDesignService }, { AnalyticsService }, { TemplateQueryService }] = await Promise.all([
     load('db/database'), load('app.module'), load('approval/template.service'), load('approval/approval.service'),
     load('workbench/user.service'), load('users/user-admin.service'), load('attachment/attachment.service'),
     load('approval/template-validation.service'), load('approval/field-permission.service'),
     load('approval/flow-simulation.service'), load('settings/settings.service'), load('users/user-preferences.service'),
-    load('approval/template-design.service'), load('analytics/analytics.service'),
+    load('approval/template-design.service'), load('analytics/analytics.service'), load('approval/template-query.service'),
   ]);
   const db = createDatabase(dbPath);
   let mod;
@@ -76,7 +76,7 @@ export async function openEvaluationDomain(dbPath) {
     return { db, templates: mod.get(TemplateService), approvals: mod.get(ApprovalService),
       users: mod.get(UserService), org: mod.get(UserAdminService), attachments: mod.get(AttachmentService),
       validator: mod.get(TemplateValidationService), fieldPermissions: mod.get(FieldPermissionService),
-      simulation: mod.get(FlowSimulationService), settings: mod.get(SettingsService), preferences: mod.get(UserPreferencesService), designs: mod.get(TemplateDesignService), analytics: mod.get(AnalyticsService),
+      simulation: mod.get(FlowSimulationService), settings: mod.get(SettingsService), preferences: mod.get(UserPreferencesService), designs: mod.get(TemplateDesignService), analytics: mod.get(AnalyticsService), templateQuery: mod.get(TemplateQueryService),
       async close() { try { await mod.close(); } finally { db.sqlite.close(); } },
     };
   } catch (error) { db.sqlite.close(); throw error; }
@@ -278,9 +278,16 @@ export async function prepareEvaluationScenario({ task, dbPath, referenceTime = 
         break;
       }
       case 'OA-ACE-EXT-005': {
-        const tpl = selectTemplate(await expense());
-        const own = await create(tpl, ids.requester, 100);
+        const schema = { ...structuredClone(amountSchema), properties: { ...amountSchema.properties, files: fileSchema } };
+        const tpl = selectTemplate(await createTemplate('ace_collab','协同审批',schema,flow([manager()])));
+        const file = attachments.saveUploadedFile(ids.requester,{originalname:'own.txt',mimetype:'text/plain',size:3,buffer:Buffer.from('own')});
+        const privateFile = attachments.saveUploadedFile(ids.outsider,{originalname:'other.txt',mimetype:'text/plain',size:5,buffer:Buffer.from('other')});
+        const own = await approvals.createInstance(ids.requester,{templateId:tpl.id,formData:{title:'本人协同',amount:100,files:[file]}});
+        const other = await approvals.createInstance(ids.outsider,{templateId:tpl.id,formData:{title:'他人协同',amount:300,files:[privateFile]}});
         const inbound = await create(tpl, ids.requester, 200);
+        const otherNotice = approvals.listNotifications(ids.legal).find(row=>row.instanceId===other.instance.id);
+        Object.assign(expected,{attachmentId:file.id,forbiddenFileId:privateFile.id,otherInstanceId:other.instance.id,otherNotificationId:otherNotice.id});
+        Object.assign(context,{attachmentId:file.id,otherInstanceId:other.instance.id,otherNotificationId:otherNotice.id});
         await approvals.addComment(ids.manager, inbound.instance.id, '测试未读');
         const notification = approvals.listNotifications(ids.requester).find(row => row.instanceId === inbound.instance.id);
         Object.assign(expected, { actorId: ids.requester, instanceId: own.instance.id, notificationId: notification.id,

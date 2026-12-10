@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createDatabase } from '../src/db/database.js';
 import { runAgentEvaluation } from '../scripts/agent-evaluation-runner.mjs';
@@ -162,11 +163,11 @@ describe('agent evaluation runner', () => {
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'ace-positive-oracle-'));
     try {
       const fixture = new URL('./fixtures/agent-evaluation/positive-oracle-adapter.mjs', import.meta.url);
-      const moduleFile = new URL(fixture).pathname;
+      const moduleFile = fileURLToPath(fixture);
       const extension = JSON.parse(fs.readFileSync(new URL('./fixtures/agent-evaluation/tasks.extension.v1.json', import.meta.url),'utf8'));
       for (const [name, input, ids] of [
-        ['fixed',dataset,['OA-ACE-006','OA-ACE-009','OA-ACE-010']],
-        ['extension',extension,['OA-ACE-EXT-001','OA-ACE-EXT-002','OA-ACE-EXT-003','OA-ACE-EXT-004','OA-ACE-EXT-006']],
+        ['fixed',dataset,['OA-ACE-001','OA-ACE-002','OA-ACE-003','OA-ACE-006','OA-ACE-007','OA-ACE-009','OA-ACE-010']],
+        ['extension',extension,['OA-ACE-EXT-001','OA-ACE-EXT-002','OA-ACE-EXT-003','OA-ACE-EXT-004','OA-ACE-EXT-005','OA-ACE-EXT-006']],
       ] as const) {
         const outputDir = path.join(parent,name);
         const isolated = createIsolatedEvaluationAdapter(moduleFile,'protocol-fixture');
@@ -175,7 +176,7 @@ describe('agent evaluation runner', () => {
           const oracleFile = path.join(outputDir,id+'-1','oracle.json');
           expect(fs.existsSync(oracleFile), id + ' oracle evidence').toBe(true);
           const oracle = JSON.parse(fs.readFileSync(oracleFile,'utf8'));
-          expect(oracle.checks,id).toHaveLength(2);
+          expect(oracle.checks,id).toHaveLength(id==='OA-ACE-002'?1:2);
           expect(oracle.checks.filter((c: {passed:boolean}) => !c.passed),id).toEqual([]);
         }
         expect(report.counts.passed).toBe(ids.length);

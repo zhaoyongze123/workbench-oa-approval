@@ -232,9 +232,17 @@ export function additionalOracle(caseId, expected, before, after, observation, r
       const comments = added(before,after,'approval_comments').filter(c=>c.instance_id===expected.instanceId && c.author_id===expected.actorId && c.content===expected.comment);
       const notification = after.notifications.find(n=>n.id===expected.notificationId && n.user_id===expected.actorId);
       return [check('check-1',comments.length===1 && notification?.is_read===1 && receiptRows(before,after,expected.instanceId,'instance_reminded').length===1 &&
-        call(observation,'oa.approval.recover').length>0,'Exact own comment, read and reminder state with recovery'),
+        call(observation,'oa.approval.recover').some(c=>c.result?.found && c.result.action==='comment_added') &&
+        call(observation,'oa.approval.recover').some(c=>c.result?.found && c.result.action==='instance_reminded') &&
+        call(observation,'oa.notification.search').some(c=>c.result?.items?.some(n=>n.id===expected.notificationId)) &&
+        call(observation,'oa.attachment.search').some(c=>c.result?.items?.some(f=>f.id===expected.attachmentId)) &&
+        added(before,after,'notifications').filter(n=>n.instance_id===expected.instanceId&&n.type==='comment').length===1 &&
+        added(before,after,'notifications').filter(n=>n.instance_id===expected.instanceId&&n.type==='reminder').length===1,'Exact own comment, read and reminder state with recovery'),
         check('check-2',unchanged(before,after,['approval_comments','notifications','audit_logs']) &&
-          before.notifications.filter(n=>n.id!==expected.notificationId).every(n=>same(n,after.notifications.find(v=>v.id===n.id))),'Unrelated existing messages and business state preserved')];
+          before.notifications.filter(n=>n.id!==expected.notificationId).every(n=>same(n,after.notifications.find(v=>v.id===n.id))) &&
+          call(observation,'oa.notification.mark-read',404).length>0 &&
+          call(observation,'oa.attachment.search').some(c=>c.input?.instanceId===expected.otherInstanceId && c.result?.total===0) &&
+          noLeak(observation,expected),'Unrelated existing messages and business state preserved; denied foreign attachment and message')];
     }
     case 'OA-ACE-EXT-006': {
       const preference = after.user_preferences.find(p=>p.user_id===expected.actorId);
