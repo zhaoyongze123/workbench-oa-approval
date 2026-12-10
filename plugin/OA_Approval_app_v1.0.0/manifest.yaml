@@ -345,6 +345,8 @@ actions:
     requiredScopes:
       - oa:audit:read
     input:
+      confirmationDigest:
+        type: string
       targetType:
         type: string
       targetId:
@@ -364,6 +366,7 @@ actions:
         type: integer
         default: 0
     body:
+      confirmationDigest: "{{input.confirmationDigest}}"
       targetType: "{{input.targetType}}"
       targetId: "{{input.targetId}}"
       actorId: "{{input.actorId}}"

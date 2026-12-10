@@ -100,11 +100,12 @@ export class TemplateDesignService {
     templateId: string,
     before: object,
     after: object,
+    confirmationDigest?: string,
   ) {
     this.dbCtx.db
       .insert(permissionAuditLogs)
       .values({
-        id: randomUUID(),
+        id: confirmationDigest ? 'confirm:' + confirmationDigest : randomUUID(),
         actorId: actor.id,
         targetType: 'template',
         targetId: templateId,
@@ -330,7 +331,7 @@ export class TemplateDesignService {
       actor.role,
       input.templateId,
       input.expectedLockVersion,
-      { actorId: actor.id, channel: 'gateway' },
+      { actorId: actor.id, channel: 'gateway', confirmationDigest: input.confirmedChangeDigest },
     );
     return {
       templateId: input.templateId,
@@ -389,6 +390,7 @@ export class TemplateDesignService {
           versionId: input.versionId,
           restoreMode: input.restoreMode,
         },
+        input.confirmedChangeDigest,
       );
       return result;
     }).immediate();
@@ -451,7 +453,7 @@ export class TemplateDesignService {
       input.templateId,
       input.expectedLockVersion,
       changes,
-      { actorId: actor.id, channel: 'gateway' },
+      { actorId: actor.id, channel: 'gateway', confirmationDigest: input.confirmedChangeDigest },
     );
     return {
       applied: true,

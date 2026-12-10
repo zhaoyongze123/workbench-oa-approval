@@ -345,18 +345,32 @@ export class UserAdminService {
     if (!actor || actor.role !== 'admin' || actor.isActive !== 1 || actor.platformActive !== 1) throw new ForbiddenException('管理员权限已变化');
   }
 
+  private assertUnusedConfirmation(digest: string) {
+    if (this.dbCtx.db.select({ id: permissionAuditLogs.id }).from(permissionAuditLogs).where(eq(permissionAuditLogs.id, 'confirm:' + digest)).get()) {
+      throw new ConflictException('确认已提交，请查询审计回执');
+    }
+  }
+
+  private recordConfirmation(actorId: string, targetType: string, targetId: string, digest: string, action: string) {
+    this.dbCtx.db.insert(permissionAuditLogs).values({
+      id: 'confirm:' + digest, actorId, targetType, targetId, action,
+      beforeJson: '{}', afterJson: JSON.stringify({ channel: 'gateway', committed: true }), createdAt: new Date().toISOString(),
+    }).run();
+  }
+
   confirmAccountChange(actorId: string, targetUserId: string, change: AccountChange, expectedDigest: string, confirmedChangeDigest: string) {
     return this.dbCtx.sqlite.transaction(() => {
       this.assertCurrentAdmin(actorId);
+      this.assertUnusedConfirmation(confirmedChangeDigest);
       const plan = this.planAccountChange(actorId, targetUserId, change);
       if (plan.expectedDigest !== expectedDigest || plan.changeDigest !== confirmedChangeDigest) {
         throw new ConflictException('账号或待办状态已变化，请重新计划并确认');
       }
-      if (change.kind === 'role') {
-        return this.updateUserRole(actorId, targetUserId, change.role);
-      }
-      return this.updateUserStatus(actorId, targetUserId, change.isActive, change.reassignToUserId
-        ? { pendingTaskPolicy: 'reassign', reassignToUserId: change.reassignToUserId } : undefined, 'gateway');
+      const result = change.kind === 'role' ? this.updateUserRole(actorId, targetUserId, change.role) :
+        this.updateUserStatus(actorId, targetUserId, change.isActive, change.reassignToUserId
+          ? { pendingTaskPolicy: 'reassign', reassignToUserId: change.reassignToUserId } : undefined, 'gateway');
+      this.recordConfirmation(actorId, 'user', targetUserId, confirmedChangeDigest, 'confirm_account_' + change.kind);
+      return result;
     }).immediate();
   }
 
@@ -750,17 +764,22 @@ export class UserAdminService {
   confirmOrganizationChange(actorId: string, change: OrganizationChange, expectedDigest: string, confirmedChangeDigest: string) {
     return this.dbCtx.sqlite.transaction(() => {
       this.assertCurrentAdmin(actorId);
+      this.assertUnusedConfirmation(confirmedChangeDigest);
       const plan = this.planOrganizationChange(actorId, change);
       if (plan.expectedDigest !== expectedDigest || plan.changeDigest !== confirmedChangeDigest) throw new ConflictException('组织状态已变化，请重新计划并确认');
-      switch (change.kind) {
-        case 'department.create': return { id: this.createDepartment(actorId, change.patch).id, deleted: false };
-        case 'department.update': return { id: this.updateDepartment(actorId, change.id, change.patch).id, deleted: false };
-        case 'department.delete': this.deleteDepartment(actorId, change.id); return { id: change.id, deleted: true };
-        case 'group.create': return { id: this.createUserGroup(actorId, change.patch).id, deleted: false };
-        case 'group.update': return { id: this.updateUserGroup(actorId, change.id, change.patch).id, deleted: false };
-        case 'group.delete': this.deleteUserGroup(actorId, change.id); return { id: change.id, deleted: true };
-        case 'user.assign': this.updateUserOrg(actorId, change.id, change.patch); return { id: change.id, deleted: false };
-      }
+      const result = (() => {
+        switch (change.kind) {
+          case 'department.create': return { id: this.createDepartment(actorId, change.patch).id, deleted: false };
+          case 'department.update': return { id: this.updateDepartment(actorId, change.id, change.patch).id, deleted: false };
+          case 'department.delete': this.deleteDepartment(actorId, change.id); return { id: change.id, deleted: true };
+          case 'group.create': return { id: this.createUserGroup(actorId, change.patch).id, deleted: false };
+          case 'group.update': return { id: this.updateUserGroup(actorId, change.id, change.patch).id, deleted: false };
+          case 'group.delete': this.deleteUserGroup(actorId, change.id); return { id: change.id, deleted: true };
+          case 'user.assign': this.updateUserOrg(actorId, change.id, change.patch); return { id: change.id, deleted: false };
+        }
+      })();
+      this.recordConfirmation(actorId, change.kind.split('.')[0], result.id, confirmedChangeDigest, 'confirm_organization_' + change.kind);
+      return result;
     }).immediate();
   }
 

@@ -46,10 +46,10 @@ export class SystemActionsController {
   @Header('Cache-Control', 'no-store, private')
   @ExposeApi({ id: 'oa.audit.search', scope: 'oa:audit:read', identities: ['user_delegated'] })
   auditSearch(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
-    this.authorized(actor, 'AuditLog');
+    const user = this.authorized(actor, 'AuditLog');
     const input = auditSearchActionSchema.parse(body);
     return this.settings.searchAuditMetadata({
-      ...input, from: input.from ? new Date(input.from).toISOString() : undefined,
+      ...input, ...(input.confirmationDigest ? { actorId: user.id } : {}), from: input.from ? new Date(input.from).toISOString() : undefined,
       to: input.to ? new Date(input.to).toISOString() : undefined,
     });
   }

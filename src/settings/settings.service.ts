@@ -160,12 +160,14 @@ export class SettingsService {
     return this.dbCtx.sqlite.transaction(() => {
       const actor = this.dbCtx.db.select().from(users).where(eq(users.id, actorId)).get();
       if (!actor || actor.role !== 'admin' || actor.isActive !== 1 || actor.platformActive !== 1) throw new ForbiddenException('管理员权限已变化');
+      if (this.dbCtx.db.select({ id: permissionAuditLogs.id }).from(permissionAuditLogs)
+        .where(eq(permissionAuditLogs.id, 'confirm:' + confirmedChangeDigest)).get()) throw new ConflictException('确认已提交，请查询审计回执');
       const plan = this.planCategoryChange(actorId, category, patch);
       if (plan.expectedDigest !== expectedDigest || plan.changeDigest !== confirmedChangeDigest) {
         throw new ConflictException('设置已变化或确认摘要不匹配，请重新计划并确认');
       }
       if (plan.changedKeys.length > 0) {
-        this.persistCategory(actorId, category, plan.before, plan.after);
+        this.persistCategory(actorId, category, plan.before, plan.after, confirmedChangeDigest);
       }
       return { ...this.getConfiguration(), changedKeys: plan.changedKeys };
     }).immediate();
@@ -186,7 +188,7 @@ export class SettingsService {
     }).immediate();
   }
 
-  private persistCategory(actorId: string, category: SettingsCategory, before: SystemSettingsBundle[SettingsCategory], merged: SystemSettingsBundle[SettingsCategory]) {
+  private persistCategory(actorId: string, category: SettingsCategory, before: SystemSettingsBundle[SettingsCategory], merged: SystemSettingsBundle[SettingsCategory], confirmationDigest?: string) {
     const now = new Date().toISOString();
     this.dbCtx.db.insert(systemSettings).values({
       key: category, category, valueJson: JSON.stringify(merged), updatedBy: actorId, updatedAt: now,
@@ -196,7 +198,7 @@ export class SettingsService {
     }).run();
 
     this.dbCtx.db.insert(permissionAuditLogs).values({
-      id: randomUUID(), actorId, targetType: 'settings', targetId: category,
+      id: confirmationDigest ? 'confirm:' + confirmationDigest : randomUUID(), actorId, targetType: 'settings', targetId: category,
       action: `update_settings_${category}`, beforeJson: JSON.stringify(before),
       afterJson: JSON.stringify(merged), createdAt: now,
     }).run();
@@ -433,11 +435,12 @@ export class SettingsService {
   }
 
   searchAuditMetadata(query: {
-    targetType?: string; targetId?: string; actorId?: string; action?: string;
+    targetType?: string; targetId?: string; actorId?: string; action?: string; confirmationDigest?: string;
     from?: string; to?: string; limit: number; offset: number;
   }) {
     // 不向模型暴露任意 before/after 快照，且不允许通过搜索命中数推断快照内容。
     const where = and(
+      query.confirmationDigest ? eq(permissionAuditLogs.id, 'confirm:' + query.confirmationDigest) : undefined,
       query.targetType ? eq(permissionAuditLogs.targetType, query.targetType) : undefined,
       query.targetId ? eq(permissionAuditLogs.targetId, query.targetId) : undefined,
       query.actorId ? eq(permissionAuditLogs.actorId, query.actorId) : undefined,

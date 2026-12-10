@@ -275,7 +275,7 @@ export class TemplateService {
     actorRole: string,
     templateId: string,
     expectedLockVersion: number,
-    auditContext?: { actorId: string; channel: 'gateway' | 'web' },
+    auditContext?: { actorId: string; channel: 'gateway' | 'web'; confirmationDigest?: string },
   ) {
     this.policy.assertCanManageTemplate(actorRole);
     // 发布必须绑定调用方读取到的版本，禁止服务端回填当前版本掩盖并发修改。
@@ -486,7 +486,7 @@ export class TemplateService {
         this.dbCtx.db
           .insert(permissionAuditLogs)
           .values({
-            id: randomUUID(),
+            id: auditContext.confirmationDigest ? 'confirm:' + auditContext.confirmationDigest : randomUUID(),
             actorId: auditContext.actorId,
             targetType: 'template',
             targetId: latest.id,
@@ -643,7 +643,7 @@ export class TemplateService {
     templateId: string,
     expectedLockVersion: number,
     patch: { enabled?: boolean; launchPolicy?: TemplateLaunchPolicy },
-    auditContext?: { actorId: string; channel: 'gateway' | 'web' },
+    auditContext?: { actorId: string; channel: 'gateway' | 'web'; confirmationDigest?: string },
   ) {
     this.policy.assertCanManageTemplate(actorRole);
     const policy = patch.launchPolicy
@@ -703,7 +703,7 @@ export class TemplateService {
         this.dbCtx.db
           .insert(permissionAuditLogs)
           .values({
-            id: randomUUID(),
+            id: auditContext.confirmationDigest ? 'confirm:' + auditContext.confirmationDigest : randomUUID(),
             actorId: auditContext.actorId,
             targetType: 'template',
             targetId: templateId,
@@ -726,7 +726,7 @@ export class TemplateService {
     }).immediate();
   }
 
-  setLaunchPolicy(actorRole: string, templateId: string, policy: TemplateLaunchPolicy, auditContext?: { actorId: string; channel: 'gateway' | 'web' }) {
+  setLaunchPolicy(actorRole: string, templateId: string, policy: TemplateLaunchPolicy, auditContext?: { actorId: string; channel: 'gateway' | 'web'; confirmationDigest?: string }) {
     const current = this.getTemplateById(templateId);
     return this.configureTemplate(actorRole, templateId, current.lockVersion, {
       launchPolicy: policy,
@@ -768,7 +768,7 @@ export class TemplateService {
       });
   }
 
-  setTemplateEnabled(actorRole: string, templateId: string, enabled: boolean, auditContext?: { actorId: string; channel: 'gateway' | 'web' }) {
+  setTemplateEnabled(actorRole: string, templateId: string, enabled: boolean, auditContext?: { actorId: string; channel: 'gateway' | 'web'; confirmationDigest?: string }) {
     const current = this.getTemplateById(templateId);
     return this.configureTemplate(actorRole, templateId, current.lockVersion, {
       enabled,

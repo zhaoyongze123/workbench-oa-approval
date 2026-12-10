@@ -75,6 +75,9 @@ describe('B4: System Settings, SQLite Backup, Audit Logs & System Status', () =>
     const fresh = settings.planCategoryChange(admin.id, 'notification', plan.patch);
     const confirmed = settings.confirmCategoryChange(admin.id, 'notification', fresh.patch, fresh.expectedDigest, fresh.changeDigest);
     expect(confirmed.settings.notification).toMatchObject({ reminderEnabled: false, reminderCooldownHours: 8 });
+    expect(settings.searchAuditMetadata({ confirmationDigest: fresh.changeDigest, actorId: admin.id, limit: 20, offset: 0 }).items).toEqual([expect.objectContaining({ id: 'confirm:' + fresh.changeDigest, targetId: 'notification', action: 'update_settings_notification' })]);
+    expect(settings.searchAuditMetadata({ confirmationDigest: fresh.changeDigest, actorId: member.id, limit: 20, offset: 0 }).total).toBe(0);
+    expect(() => settings.confirmCategoryChange(admin.id, 'notification', fresh.patch, fresh.expectedDigest, fresh.changeDigest)).toThrow();
     const meta = settings.searchAuditMetadata({ targetType: 'settings', targetId: 'notification', limit: 1, offset: 0 });
     expect(meta.total).toBe(2);
     expect(meta.nextOffset).toBe(1);

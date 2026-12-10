@@ -27,6 +27,7 @@ export const settingsUpdateActionSchema = z.object({
 });
 
 export const auditSearchActionSchema = z.object({
+  confirmationDigest: digest.optional(),
   targetType: z.string().trim().min(1).max(100).optional(),
   targetId: z.string().min(1).max(100).optional(),
   actorId: z.string().min(1).max(100).optional(),
