@@ -1,3 +1,6 @@
+import { TemplateService } from '../src/approval/template.service.js';
+import { TemplateValidationService } from '../src/approval/template-validation.service.js';
+import { ApprovalAccessPolicy } from '../src/approval/approval.policy.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDatabase } from '../src/db/database.js';
@@ -26,7 +29,7 @@ describe('UserPreferencesService', () => {
         updatedAt: new Date().toISOString(),
       }).run();
     }
-    const service = new UserPreferencesService(context);
+    const service = new UserPreferencesService(context, new TemplateService(context, new ApprovalAccessPolicy(), new TemplateValidationService(context)));
     const updated = service.update('u_req', {
       notifications: { task: true, result: false, cc: true, reminder: false },
       commonComments: ['已核对'],
