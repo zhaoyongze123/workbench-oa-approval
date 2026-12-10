@@ -161,6 +161,85 @@ export function buildOaOpenApiContract(
     ...extras,
   });
   const paths = {
+    '/api/actions/personal/context': {
+      get: operation(
+        'oa.context.get',
+        '读取当前委托成员的平台身份、OA组织与本人业务偏好',
+        'get',
+        {
+          responses: {
+            '200': json({
+              type: 'object',
+              required: ['user', 'preferences', 'globalNotificationsEnabled'],
+              properties: {
+                user: {
+                  type: 'object',
+                  required: [
+                    'id',
+                    'workbenchUserId',
+                    'displayName',
+                    'email',
+                    'department',
+                    'managerDisplayName',
+                    'userGroupNames',
+                    'role',
+                    'isActive',
+                    'platformActive',
+                  ],
+                  additionalProperties: false,
+                  properties: {
+                    id: text,
+                    workbenchUserId: text,
+                    displayName: text,
+                    email: text,
+                    department: text,
+                    managerDisplayName: nullableText,
+                    userGroupNames: { type: 'array', items: text },
+                    role: { type: 'string', enum: ['admin', 'member'] },
+                    isActive: { type: 'boolean' },
+                    platformActive: { type: 'boolean' },
+                  },
+                },
+                preferences: {
+                  type: 'object',
+                  required: [
+                    'notifications',
+                    'commonComments',
+                    'defaultWorkbench',
+                    'favoriteTemplateIds',
+                  ],
+                  additionalProperties: false,
+                  properties: {
+                    notifications: {
+                      type: 'object',
+                      required: ['task', 'result', 'cc', 'reminder'],
+                      additionalProperties: false,
+                      properties: {
+                        task: { type: 'boolean' },
+                        result: { type: 'boolean' },
+                        cc: { type: 'boolean' },
+                        reminder: { type: 'boolean' },
+                      },
+                    },
+                    commonComments: { type: 'array', items: text, maxItems: 8 },
+                    defaultWorkbench: {
+                      type: 'string',
+                      enum: ['todo', 'all', 'initiated'],
+                    },
+                    favoriteTemplateIds: { type: 'array', items: text, maxItems: 100 },
+                  },
+                },
+                globalNotificationsEnabled: { type: 'boolean' },
+              },
+            }),
+            '400': errorResponse,
+            '401': errorResponse,
+            '403': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      ),
+    },
     '/api/actions/approvals/templates': {
       get: operation('oa.template.list', '列出当前成员可用的审批模板', 'get', {
         responses: {

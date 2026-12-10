@@ -3,6 +3,15 @@ kind: app
 variables:
   base: https://oa.workbench.aos.work
 actions:
+  - key: oa.context.get
+    name: 查询本人身份与偏好
+    description: 读取当前委托成员的平台身份、OA部门、主管、用户组、系统身份与本人业务偏好；不可指定其他用户，不修改身份或权限，不表示获得组织管理权限。
+    method: GET
+    url: "{{base}}/api/actions/personal/context"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
   - key: oa.template.list
     name: 查询审批模板列表
     description: 列出当前用户可用的审批模板及表单 JSON Schema，发起审批前应先读取模板与必填字段。

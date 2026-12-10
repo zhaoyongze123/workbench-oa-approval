@@ -5,7 +5,7 @@ description: Manage approval templates, submit approval requests, inspect todo t
 
 # OA Approval Operations
 
-Use the OA Approval actions returned by Workbench action discovery. All 8 actions require `user_delegated` identity (`oa:read` for queries, `oa:write` for mutations).
+Use the OA Approval actions returned by Workbench action discovery. All discovered actions require `user_delegated` identity (`oa:read` for queries, `oa:write` for mutations).
 
 ## Recommended Flow
 
@@ -18,3 +18,5 @@ Use the OA Approval actions returned by Workbench action discovery. All 8 action
 Use only discovered actions with the current delegated member. Application identity cannot act as an approver. On 401, return to Workbench authentication; on 403, explain the missing scope or business permission without switching users. Do not invent credentials, user IDs, or approval permissions.
 
 Keep the create idempotency key and complete payload (including selectedApprovers) stable on retry. A 409 means the key or task state conflicts: inspect the existing result instead of changing the key automatically. Other writes, especially comments, have no general retry deduplication; after an unknown network result read the detail before deciding whether to repeat the action. Do not claim approval success until a real successful response is observed.
+
+For current identity and personal business preferences, use `oa.context.get`; it accepts no user ID and grants no organization or role management rights. See [operation reference](references/operations.md) for boundaries.

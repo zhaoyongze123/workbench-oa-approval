@@ -30,6 +30,7 @@ import { createDatabase, type DatabaseContext } from './db/database.js';
 import { UserAdminController } from './users/user-admin.controller.js';
 import { UserAdminService } from './users/user-admin.service.js';
 import { BpmnWorkflowAdapter } from './workflow/bpmn-workflow.adapter.js';
+import { PersonalActionsController } from './workbench/action-personal.controller.js';
 import { ApprovalActionsController } from './workbench/action-approval.controller.js';
 import {
   APPLICATION_ID,
@@ -80,6 +81,7 @@ export class AppModule implements NestModule {
         SettingsController,
         SettingsPublicController,
         ApprovalActionsController,
+        PersonalActionsController,
         UserSyncController,
         UserPreferencesController,
       ],
