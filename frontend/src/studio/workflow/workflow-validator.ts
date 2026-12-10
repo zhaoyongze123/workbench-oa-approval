@@ -1,5 +1,8 @@
-import type { AdminTemplate, FlowNodeV2 } from '@/lib/api';
-import { validateFeelSyntax } from '../form/form-validator';
+import type { AdminTemplate } from '@/lib/api';
+import {
+  validateFeelSyntax,
+  validateFlowDesign as validateSharedFlowDesign,
+} from '../../../../src/shared/workflow-validation/index.js';
 import {
   type CanvasNodeData,
   normalizeToFlowV2,
@@ -19,13 +22,13 @@ export function hasNodeConfigIssue(
 ): string | null {
   if (kind === 'approval' || kind === 'handling' || kind === 'cc') {
     const assigneeType = data.assigneeType ?? 'users';
-    if (assigneeType === 'users' && !(data.assigneeIds?.length)) {
+    if (assigneeType === 'users' && !data.assigneeIds?.length) {
       return '未指定成员';
     }
     if (
       assigneeType === 'user_group' &&
-      !(data.assigneeGroupIds?.length) &&
-      !(data.assigneeIds?.length)
+      !data.assigneeGroupIds?.length &&
+      !data.assigneeIds?.length
     ) {
       return '未指定用户组';
     }
@@ -44,7 +47,9 @@ export function hasNodeConfigIssue(
   }
 
   if (kind === 'condition_branch' && data.conditionFeel?.trim()) {
-    if (!validateFeelSyntax(data.conditionFeel)) {
+    try {
+      validateFeelSyntax(data.conditionFeel);
+    } catch {
       return '条件 FEEL 语法有误';
     }
   }
@@ -56,55 +61,12 @@ export function validateWorkflowDesign(
   flowConfig: AdminTemplate['flowConfig'] | undefined,
   formSchema?: Record<string, unknown>,
 ): WorkflowValidationIssue[] {
-  const issues: WorkflowValidationIssue[] = [];
   const flow = normalizeToFlowV2(flowConfig);
-  const props = (formSchema?.properties ?? {}) as Record<string, unknown>;
-  const formFieldKeys = new Set(Object.keys(props));
-
-  let actionableCount = 0;
-
-  const walk = (nodes: FlowNodeV2[]) => {
-    for (const node of nodes) {
-      if (node.kind === 'approval' || node.kind === 'handling') {
-        actionableCount += 1;
-      }
-
-      const label = node.data?.title?.trim() || node.id;
-      const issue = hasNodeConfigIssue(node.kind, node.data ?? {}, formFieldKeys);
-      if (issue) {
-        issues.push({
-          nodeId: node.id,
-          nodeTitle: label,
-          message: `流程节点「${label}」：${issue}。`,
-        });
-      }
-
-      if (node.kind === 'condition_split' && Array.isArray(node.branches)) {
-        const defaultBranches = node.branches.filter(
-          (b: FlowNodeV2) => !b.data?.conditionFeel?.trim(),
-        );
-        if (defaultBranches.length > 1) {
-          issues.push({
-            nodeId: node.id,
-            nodeTitle: label,
-            message: `条件网关「${label}」存在 ${defaultBranches.length} 条未设置条件的默认分支，最多允许 1 条默认分支。`,
-          });
-        }
-      }
-
-      if (Array.isArray(node.branches) && node.branches.length > 0) {
-        walk(node.branches);
-      }
-    }
-  };
-
-  walk(flow.nodes);
-
-  if (actionableCount === 0) {
-    issues.push({
-      message: '流程至少需要包含 1 个「审批」或「办理」节点。',
-    });
-  }
-
-  return issues;
+  const errors = validateSharedFlowDesign({
+    formSchema: formSchema ?? { type: 'object', properties: {} },
+    flowDefinition: flow,
+  });
+  return errors.map((error) => ({
+    message: error.message,
+  }));
 }
