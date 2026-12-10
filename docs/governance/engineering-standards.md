@@ -6,6 +6,8 @@ This document defines the non-negotiable engineering standards for `workbench-oa
 - **UI & Experience Authority**: `docs/design-system/` and `docs/product/experience-contract.md` govern all visual, component, copy, and interaction decisions.
 - **No Unnecessary Complexity**: Reuse mature OSS (`shadcn/ui`, TanStack Table/Query, RJSF, `bpmn-engine`, `@bpmn-io/feelin`, Drizzle ORM, `@basilos-ai/workbench-sdk`). Do not introduce microservices, Redis, message queues, Ant Design, or custom workflow engines.
 
+Agent 业务扩展还须遵循 [OA Agent 全业务能力建设标准](../workbench/agent-capability-standard.md)：复用同一领域服务与模型，保持旧契约兼容，落实 Scope/对象权限、幂等/CAS、可观测性和真实任务证据。该标准细化现有治理，不建立额外流程或进度台账。
+
 ## 2. Backend & Data Standards
 1. **Controller Thinness**: Controllers (`WebApprovalController`, `ApprovalActionsController`, `TemplateController`, `NotificationController`) validate input and delegate immediately to domain services. Never duplicate business logic between Web and Agent controllers.
 2. **BPMN Safety**:
