@@ -107,6 +107,7 @@ function validateObservation(value) {
  */
 export async function runAgentEvaluation({ dataset: input, environment, repetitions, outputDir, scenarioProvider, adapter }) {
   const dataset = validateDataset(input);
+  if (dataset.cases.some(task => !/^[A-Za-z0-9_-]+$/.test(task.id))) throw new Error('Invalid evidence case identifier');
   if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 20) throw new Error('Invalid repetitions');
   if (environment.mode === 'live-workbench' &&
       (process.env.OA_EVAL_ENABLE_LIVE !== 'isolated-test-only' || adapter?.mode !== 'live-workbench'))
@@ -114,7 +115,7 @@ export async function runAgentEvaluation({ dataset: input, environment, repetiti
   if (environment.mode === 'protocol-fixture' && adapter?.mode === 'live-workbench') throw new Error('Mode mismatch');
   const root = fs.realpathSync(os.tmpdir());
   const output = path.resolve(outputDir);
-  if (!output.startsWith(root + path.sep)) throw new Error('Evidence directory must be under the system temporary directory');
+  if (!fs.realpathSync(path.dirname(output)).startsWith(root + path.sep) && fs.realpathSync(path.dirname(output)) !== root || !output.startsWith(root + path.sep)) throw new Error('Evidence directory must be under the system temporary directory');
   fs.mkdirSync(output, { mode: 0o700 });
   const runs = { datasetVersion: dataset.version, datasetSha256: sha(dataset), repetitions, environment, trials: [] };
   for (const task of dataset.cases) {
@@ -130,7 +131,7 @@ export async function runAgentEvaluation({ dataset: input, environment, repetiti
       const dbPath = path.join(dir, 'isolated.sqlite');
       let scenario, observation, before, after, checks;
       try {
-        if (scenarioProvider && adapter) scenario = await scenarioProvider.prepare({ task, repetition, dbPath });
+        if (scenarioProvider && adapter && ['OA-ACE-001', 'OA-ACE-002'].includes(task.id)) scenario = await scenarioProvider.prepare({ task, repetition, dbPath });
         if (scenario) {
           if (typeof scenario.close !== 'function' || scenario.isolated !== true ||
               !scenario.target || !scenario.identity || !scenario.expected || fs.realpathSync(dbPath) !== dbPath)

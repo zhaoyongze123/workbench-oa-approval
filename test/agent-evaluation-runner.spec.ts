@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createDatabase } from '../src/db/database.js';
 import { runAgentEvaluation } from '../scripts/agent-evaluation-runner.mjs';
 
 const dataset = JSON.parse(fs.readFileSync(new URL('./fixtures/agent-evaluation/tasks.v1.json', import.meta.url), 'utf8'));
@@ -20,6 +21,33 @@ describe('agent evaluation runner', () => {
       expect(result).toMatchObject({ expected: 15, recorded: 15, counts: { blocked: 15 }, candidateForIndependentReview: false });
       expect(fs.existsSync(path.join(outputDir, 'OA-ACE-001-1', 'trace.json'))).toBe(true);
       expect(JSON.parse(fs.readFileSync(path.join(outputDir, 'runs.json'), 'utf8')).trials).toHaveLength(15);
+    } finally { fs.rmSync(parent, { recursive: true, force: true }); }
+  });
+  it('does not accept model success when the migrated business database has no new approval', async () => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'ace-oracle-test-'));
+    try {
+      const outputDir = path.join(parent, 'evidence');
+      const result = await runAgentEvaluation({ dataset, environment, repetitions: 1, outputDir,
+        scenarioProvider: {
+          prepare({ task, dbPath }: { task: { id: string }; dbPath: string }) {
+            if (task.id !== 'OA-ACE-001') return undefined;
+            const db = createDatabase(dbPath);
+            return { isolated: true, target: 'fixture', identity: 'synthetic-member',
+              expected: { actorId: 'member', templateId: 'leave', form: { days: 3 }, assigneeIds: ['manager'] },
+              close: () => db.sqlite.close() };
+          },
+        },
+        adapter: {
+          mode: 'protocol-fixture',
+          execute() {
+            return { sessionId: 'fixture-session', assisted: false, calls: [{ action: 'oa.template.search', status: 200 }],
+              inputTokens: 10, outputTokens: 10, retries: 0, clarifications: 0, passed: true };
+          },
+        },
+      });
+      expect(result).toMatchObject({ counts: { passed: 0, failed: 1, blocked: 14 }, candidateForIndependentReview: false });
+      const oracle = JSON.parse(fs.readFileSync(path.join(outputDir, 'OA-ACE-001-1', 'oracle.json'), 'utf8'));
+      expect(oracle.checks.every((check: { passed: boolean }) => !check.passed)).toBe(true);
     } finally { fs.rmSync(parent, { recursive: true, force: true }); }
   });
   it('rejects live mode without explicit isolated adapter', async () => {

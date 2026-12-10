@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
@@ -116,6 +116,8 @@ describe('B2: Launch Policy, List/Post-Completion Masking, Attachments & Reminde
       mode: 'restricted',
       allowedGroupIds: [grp.id],
     });
+
+    expect(() => userAdmin.deleteUserGroup(admin.id, grp.id)).toThrow(ConflictException);
 
     // 1. Launch policy filtering & enforcement
     expect(
