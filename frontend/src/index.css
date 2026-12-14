@@ -20,9 +20,13 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -38,7 +42,7 @@
 
 :root {
   --radius: 0.5rem;
-  --background: oklch(1 0 0);
+  --background: oklch(0.984 0.002 260);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
@@ -46,64 +50,72 @@
   --popover-foreground: oklch(0.145 0 0);
   --primary: oklch(0.205 0 0);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
+  --secondary: oklch(0.958 0.003 260);
   --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.965 0 0);
+  --muted: oklch(0.958 0.003 260);
+  --muted-foreground: oklch(0.54 0.006 260);
+  --accent: oklch(0.952 0.004 260);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.915 0 0);
-  --input: oklch(0.9 0 0);
+  --success: oklch(0.527 0.154 150.069);
+  --success-foreground: oklch(0.985 0 0);
+  --border: oklch(0.908 0.004 260);
+  --input: oklch(0.895 0.004 260);
   --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.49 0.14 258);
   --chart-2: oklch(0.55 0.13 165);
-  --sidebar: oklch(0.985 0 0);
+  --sidebar: oklch(0.972 0.002 260);
   --sidebar-foreground: oklch(0.205 0 0);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.945 0 0);
+  --sidebar-accent: oklch(0.938 0.004 260);
   --sidebar-accent-foreground: oklch(0.145 0 0);
-  --sidebar-border: oklch(0.92 0 0);
+  --sidebar-border: oklch(0.912 0.004 260);
 
-  /* Motion System Tokens */
-  --motion-instant: 90ms;
-  --motion-fast: 150ms;
-  --motion-normal: 220ms;
-  --motion-moderate: 300ms;
-  --motion-slow: 420ms;
+  /* Motion System Tokens — Apple / Linear / Raycast calibrated */
+  --motion-instant: 100ms;
+  --motion-fast: 170ms;
+  --motion-normal: 250ms;
+  --motion-moderate: 340ms;
+  --motion-slow: 460ms;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out-cubic: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring-glide: cubic-bezier(0.25, 1.12, 0.35, 1);
+  --ease-spring-tactile: cubic-bezier(0.22, 1.28, 0.36, 1);
   --ease-spring-snappy: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
+  --background: oklch(0.145 0.004 260);
   --foreground: oklch(0.985 0 0);
-  --card: oklch(0.185 0 0);
+  --card: oklch(0.185 0.004 260);
   --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.185 0 0);
+  --popover: oklch(0.195 0.004 260);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.922 0 0);
   --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.245 0 0);
+  --secondary: oklch(0.245 0.004 260);
   --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.245 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.255 0 0);
+  --muted: oklch(0.245 0.004 260);
+  --muted-foreground: oklch(0.708 0.005 260);
+  --accent: oklch(0.255 0.004 260);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --destructive-foreground: oklch(0.985 0 0);
+  --success: oklch(0.696 0.17 162.48);
+  --success-foreground: oklch(0.145 0 0);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 14%);
   --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.68 0.15 255);
   --chart-2: oklch(0.74 0.13 165);
-  --sidebar: oklch(0.17 0 0);
+  --sidebar: oklch(0.165 0.004 260);
   --sidebar-foreground: oklch(0.922 0 0);
   --sidebar-primary: oklch(0.922 0 0);
   --sidebar-primary-foreground: oklch(0.17 0 0);
-  --sidebar-accent: oklch(0.245 0 0);
+  --sidebar-accent: oklch(0.245 0.004 260);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
 }
@@ -154,6 +166,24 @@
   align-items: start;
 }
 
+/* FlowGram workflow canvas theme adaptation (Light & Dark parity) */
+.gedit-playground {
+  --g-editor-background: var(--background);
+  background-color: var(--background) !important;
+}
+.dark .gedit-playground {
+  --g-editor-background: oklch(0.13 0.004 260);
+  background-color: oklch(0.13 0.004 260) !important;
+}
+.dark .gedit-flow-background-layer circle,
+.dark .gedit-flow-background-layer path {
+  stroke: oklch(1 0 0 / 12%) !important;
+  fill: oklch(1 0 0 / 12%) !important;
+}
+.dark .gedit-playground .flow-lines-container path {
+  stroke: oklch(1 0 0 / 26%);
+}
+
 /* ==========================================================================
    Motion System Engineering — Compositor-Only Primitives
    ========================================================================== */
@@ -169,7 +199,7 @@
 @keyframes oa-dialog-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.975);
+    transform: translate3d(0, 14px, 0) scale(0.95);
   }
   to {
     opacity: 1;
@@ -179,8 +209,8 @@
 
 @keyframes oa-sheet-right-in {
   from {
-    opacity: 0.78;
-    transform: translate3d(24px, 0, 0) scale(0.992);
+    opacity: 0.25;
+    transform: translate3d(72px, 0, 0) scale(0.992);
   }
   to {
     opacity: 1;
@@ -188,10 +218,21 @@
   }
 }
 
+@keyframes oa-sheet-inner-in {
+  from {
+    opacity: 0;
+    transform: translate3d(12px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @keyframes oa-popover-in {
   from {
     opacity: 0;
-    transform: translate3d(var(--oa-pop-x, 0px), var(--oa-pop-y, -4px), 0) scale(0.97);
+    transform: translate3d(var(--oa-pop-x, 0px), var(--oa-pop-y, -8px), 0) scale(0.935);
   }
   to {
     opacity: 1;
@@ -202,7 +243,7 @@
 @keyframes oa-tab-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 4px, 0);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
@@ -210,18 +251,78 @@
   }
 }
 
+@keyframes oa-row-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes oa-empty-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes oa-node-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
 @keyframes oa-check-pop {
   0% {
     opacity: 0;
-    transform: scale(0.65);
+    transform: scale(0.5);
   }
-  70% {
+  68% {
     opacity: 1;
-    transform: scale(1.08);
+    transform: scale(1.14);
   }
   100% {
     opacity: 1;
     transform: scale(1);
+  }
+}
+
+@keyframes oa-check-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes oa-bell-ring {
+  0% {
+    rotate: 0deg;
+  }
+  20% {
+    rotate: 14deg;
+  }
+  45% {
+    rotate: -12deg;
+  }
+  70% {
+    rotate: 6deg;
+  }
+  100% {
+    rotate: 0deg;
   }
 }
 
@@ -230,17 +331,29 @@
   100% {
     transform: translate3d(0, 0, 0);
   }
-  20% {
-    transform: translate3d(-4px, 0, 0);
+  18% {
+    transform: translate3d(-6px, 0, 0);
   }
-  45% {
-    transform: translate3d(4px, 0, 0);
+  40% {
+    transform: translate3d(5px, 0, 0);
   }
-  70% {
-    transform: translate3d(-2px, 0, 0);
+  62% {
+    transform: translate3d(-3px, 0, 0);
   }
-  88% {
-    transform: translate3d(1px, 0, 0);
+  82% {
+    transform: translate3d(2px, 0, 0);
+  }
+}
+
+@keyframes oa-input-flash {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 0%, transparent);
+  }
+  35% {
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 24%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--primary) 0%, transparent);
   }
 }
 
@@ -263,7 +376,7 @@
 }
 
 .oa-motion-dialog[data-state="open"] {
-  animation: oa-dialog-in var(--motion-normal) var(--ease-out-expo) both;
+  animation: oa-dialog-in var(--motion-normal) var(--ease-spring-glide) both;
 }
 .oa-motion-dialog[data-state="closed"] {
   animation: none;
@@ -278,24 +391,38 @@
   animation: none;
 }
 
+.oa-motion-sheet-header {
+  animation: oa-sheet-inner-in var(--motion-normal) var(--ease-out-expo) 40ms both;
+}
+.oa-motion-sheet-body {
+  animation: oa-sheet-inner-in var(--motion-normal) var(--ease-out-expo) 80ms both;
+}
+.oa-motion-sheet-footer {
+  animation: oa-sheet-inner-in var(--motion-normal) var(--ease-out-expo) 110ms both;
+}
+
 .oa-motion-popover[data-side="bottom"] {
   --oa-pop-x: 0px;
-  --oa-pop-y: -4px;
+  --oa-pop-y: -8px;
+  transform-origin: top center;
 }
 .oa-motion-popover[data-side="top"] {
   --oa-pop-x: 0px;
-  --oa-pop-y: 4px;
+  --oa-pop-y: 8px;
+  transform-origin: bottom center;
 }
 .oa-motion-popover[data-side="right"] {
-  --oa-pop-x: -4px;
+  --oa-pop-x: -8px;
   --oa-pop-y: 0px;
+  transform-origin: left center;
 }
 .oa-motion-popover[data-side="left"] {
-  --oa-pop-x: 4px;
+  --oa-pop-x: 8px;
   --oa-pop-y: 0px;
+  transform-origin: right center;
 }
 .oa-motion-popover[data-state="open"] {
-  animation: oa-popover-in var(--motion-fast) var(--ease-out-expo) both;
+  animation: oa-popover-in 200ms var(--ease-spring-glide) both;
 }
 .oa-motion-popover[data-state="closed"] {
   animation: none;
@@ -310,15 +437,31 @@
 }
 
 .oa-motion-tab-content[data-state="active"] {
-  animation: oa-tab-in var(--motion-fast) var(--ease-out-quint) both;
+  animation: oa-tab-in 220ms var(--ease-out-expo) both;
+}
+
+.oa-motion-row-in {
+  animation: oa-row-in 230ms var(--ease-out-expo) var(--oa-row-delay, 0ms) both;
+}
+
+.oa-motion-empty {
+  animation: oa-empty-in 280ms var(--ease-out-expo) both;
+}
+
+.oa-motion-node {
+  animation: oa-node-in 260ms var(--ease-spring-glide) both;
 }
 
 .oa-motion-check {
-  animation: oa-check-pop var(--motion-fast) var(--ease-spring-snappy) both;
+  animation: oa-check-pop 210ms var(--ease-spring-snappy) both;
 }
 
 .oa-motion-error-shake {
-  animation: oa-error-shake var(--motion-normal) var(--ease-out-expo) both;
+  animation: oa-error-shake 320ms var(--ease-out-expo) both;
+}
+
+.oa-motion-input-flash {
+  animation: oa-input-flash 420ms var(--ease-out-expo);
 }
 
 .oa-skeleton-shimmer {
@@ -334,12 +477,165 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    color-mix(in oklch, var(--foreground) 7%, transparent) 50%,
+    color-mix(in oklch, var(--foreground) 8%, transparent) 50%,
     transparent 100%
   );
-  animation: oa-shimmer-sweep 1.6s var(--ease-in-out-cubic) infinite;
+  animation: oa-shimmer-sweep 1.5s var(--ease-in-out-cubic) infinite;
 }
 
+/* ==========================================================================
+   Semantic + Universal Icon Micro-Interactions
+   - Bespoke semantic choreography via data-oa-icon-motion="..."
+   - Cohesive baseline tactile response for any interactive Lucide SVG inside
+     enabled buttons/links (opt-out with data-oa-icon-static or animate-spin)
+   ========================================================================== */
+[data-oa-icon-motion],
+:where(button, a, [role="button"]) > svg.lucide:not([data-oa-icon-static]):not(.animate-spin) {
+  transition-property: translate, rotate, scale, color, fill, opacity;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--ease-spring-tactile);
+  transform-origin: center;
+}
+
+[data-oa-icon-motion="bell"] {
+  transform-origin: top center;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  /* Universal baseline hover emphasis for untagged interactive button/link icons */
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    > svg.lucide:not([data-oa-icon-motion]):not([data-oa-icon-static]):not(.animate-spin) {
+    scale: 1.08;
+  }
+
+  /* Directional glides */
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="forward"], > span > [data-oa-icon-motion="forward"]) {
+    translate: 3.5px 0;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="back"], > span > [data-oa-icon-motion="back"]) {
+    translate: -3.5px 0;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="up"], > span > [data-oa-icon-motion="up"]) {
+    translate: 0 -3px;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="down"], > span > [data-oa-icon-motion="down"]) {
+    translate: 0 3px;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="external"], > span > [data-oa-icon-motion="external"]) {
+    translate: 2.5px -2.5px;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="launch"], > span > [data-oa-icon-motion="launch"]) {
+    translate: 2.5px -2.5px;
+    rotate: -6deg;
+    scale: 1.08;
+  }
+
+  /* Rotational & mechanical craft */
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="refresh"], > span > [data-oa-icon-motion="refresh"]) {
+    rotate: 90deg;
+    scale: 1.06;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="undo"], > span > [data-oa-icon-motion="undo"]) {
+    rotate: -35deg;
+    scale: 1.06;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="redo"], > span > [data-oa-icon-motion="redo"]) {
+    rotate: 35deg;
+    scale: 1.06;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="close"], > span > [data-oa-icon-motion="close"]) {
+    rotate: 90deg;
+    scale: 1.1;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="add"], > span > [data-oa-icon-motion="add"]) {
+    rotate: 90deg;
+    scale: 1.12;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="swap"], > span > [data-oa-icon-motion="swap"]) {
+    rotate: 180deg;
+    scale: 1.06;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="settings"], > span > [data-oa-icon-motion="settings"]) {
+    rotate: 36deg;
+    scale: 1.08;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="edit"], > span > [data-oa-icon-motion="edit"]) {
+    rotate: -14deg;
+    translate: 0 -1px;
+    scale: 1.08;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="remove"], > span > [data-oa-icon-motion="remove"]) {
+    rotate: -12deg;
+    scale: 1.1;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="copy"], > span > [data-oa-icon-motion="copy"]) {
+    translate: 1.5px -2px;
+    scale: 1.1;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="bell"], > span > [data-oa-icon-motion="bell"]) {
+    animation: oa-bell-ring 420ms var(--ease-out-expo);
+  }
+
+  /* Tactile emphasis */
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="favorite"], > span > [data-oa-icon-motion="favorite"]) {
+    scale: 1.18;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="check"], > span > [data-oa-icon-motion="check"]) {
+    scale: 1.15;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="preview"], > span > [data-oa-icon-motion="preview"]) {
+    scale: 1.14;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="zoom-in"], > span > [data-oa-icon-motion="zoom-in"]) {
+    scale: 1.18;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="zoom-out"], > span > [data-oa-icon-motion="zoom-out"]) {
+    scale: 0.86;
+  }
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover
+    :is(> [data-oa-icon-motion="nav"], > span > [data-oa-icon-motion="nav"]) {
+    translate: 1.5px 0;
+    scale: 1.1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Crisp tactile press compression on active buttons/links */
+  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):active
+    :is(> [data-oa-icon-motion], > span > [data-oa-icon-motion], > svg.lucide:not([data-oa-icon-static]):not(.animate-spin)) {
+    transition-duration: var(--motion-instant);
+    scale: 0.88;
+  }
+
+  .oa-motion-check :is(path, polyline) {
+    stroke-dasharray: 24;
+    animation: oa-check-draw 210ms var(--ease-out-quint) both;
+  }
+}
+
+/* Reduced motion: zero out all animations, transitions, and press scaling cleanly */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --motion-instant: 1ms;
@@ -352,61 +648,25 @@
   .oa-motion-overlay[data-state],
   .oa-motion-dialog[data-state],
   .oa-motion-sheet-right[data-state],
+  .oa-motion-sheet-header,
+  .oa-motion-sheet-body,
+  .oa-motion-sheet-footer,
   .oa-motion-popover[data-state],
   .oa-motion-tab-content[data-state],
+  .oa-motion-row-in,
+  .oa-motion-empty,
+  .oa-motion-node,
   .oa-motion-check,
   .oa-motion-error-shake,
+  .oa-motion-input-flash,
   .oa-skeleton-shimmer::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-}
 
-/* Semantic icon micro-interactions. Only explicitly marked direct children of
-   enabled controls participate; decorative SVGs and drag handles stay still. */
-[data-oa-icon-motion] {
-  transition-property: translate, rotate, scale, color, fill;
-  transition-duration: var(--motion-fast);
-  transition-timing-function: var(--ease-out-expo);
-  transform-origin: center;
-}
-
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="forward"] { translate: 2px 0; }
-  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="back"] { translate: -2px 0; }
-  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="up"] { translate: 0 -2px; }
-  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="down"] { translate: 0 2px; }
-  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="external"] { translate: 1px -1px; }
-  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="refresh"] { rotate: 24deg; }
-  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="undo"] { rotate: -18deg; }
-  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="close"] { rotate: 12deg; }
-  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="copy"] { translate: 1px -1px; }
-  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > [data-oa-icon-motion="edit"] { rotate: -8deg; }
-  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):hover > :is([data-oa-icon-motion="add"], [data-oa-icon-motion="remove"], [data-oa-icon-motion="favorite"]) { scale: 1.08; }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  :where(button, a, [role="button"]):not(:disabled, [aria-disabled="true"], [data-disabled], [aria-busy="true"]):active > [data-oa-icon-motion] {
-    translate: none;
-    rotate: none;
-    scale: 0.94;
-  }
-  .oa-motion-check :is(path, polyline) {
-    stroke-dasharray: 24;
-    animation: oa-check-draw var(--motion-fast) var(--ease-out-quint) both;
-  }
-}
-
-@keyframes oa-check-draw {
-  from { stroke-dashoffset: 24; }
-  to { stroke-dashoffset: 0; }
-}
-
-/* Tailwind v4 scale/translate/rotate are independent transform properties.
-   Token overrides alone do not cover legacy fixed-duration utilities. */
-@media (prefers-reduced-motion: reduce) {
-  :is([class*="transition"], [data-oa-icon-motion]) {
+  :is([class*="transition"], [data-oa-icon-motion], svg.lucide) {
     transition-duration: 0.01ms !important;
     transition-delay: 0ms !important;
   }

@@ -14,9 +14,11 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DataTablePagination } from '@/components/composite/DataTablePagination';
+import { EmptyState } from '@/components/composite/EmptyState';
 import { FormDialog } from '@/components/composite/FormDialog';
 import { FormDrawer } from '@/components/composite/FormDrawer';
 import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
+import { PresenceSlide } from '@/components/motion/MotionPrimitives';
 import { DepartmentManagerTab } from '@/components/users/DepartmentManagerTab';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -123,6 +125,11 @@ export function UsersAdminPage() {
     orgOverride?.userId === detailUserId
       ? orgOverride.managerId
       : (detailQuery.data?.user.managerId ?? '__none__');
+  const savedOrgDeptId = detailQuery.data?.user.departmentId ?? '__none__';
+  const savedOrgManagerId = detailQuery.data?.user.managerId ?? '__none__';
+  const hasOrgChanges =
+    currentOrgDeptId !== savedOrgDeptId ||
+    currentOrgManagerId !== savedOrgManagerId;
 
   const invalidateUsers = async () => {
     await Promise.all([
@@ -312,7 +319,7 @@ export function UsersAdminPage() {
       )}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Card>
+        <Card className="hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-sm motion-reduce:hover:translate-y-0">
           <CardContent className="p-4">
             <div className="text-xs text-muted-foreground">全部用户</div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">
@@ -320,7 +327,7 @@ export function UsersAdminPage() {
             </div>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-sm motion-reduce:hover:translate-y-0">
           <CardContent className="p-4">
             <div className="text-xs text-muted-foreground">管理员</div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">
@@ -328,7 +335,7 @@ export function UsersAdminPage() {
             </div>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-sm motion-reduce:hover:translate-y-0">
           <CardContent className="p-4">
             <div className="text-xs text-muted-foreground">普通用户</div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">
@@ -336,7 +343,7 @@ export function UsersAdminPage() {
             </div>
           </CardContent>
         </Card>
-        <Card>
+        <Card className="hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-sm motion-reduce:hover:translate-y-0">
           <CardContent className="p-4">
             <div className="text-xs text-muted-foreground">已停用</div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">
@@ -359,8 +366,8 @@ export function UsersAdminPage() {
         <TabsContent value="users" className="mt-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-64">
-                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <div className="group/search relative w-64">
+                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground transition-[color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] group-focus-within/search:scale-105 group-focus-within/search:text-foreground" />
                 <Input
                   value={search}
                   onChange={(e) => {
@@ -405,7 +412,7 @@ export function UsersAdminPage() {
               </Select>
             </div>
 
-            {selectedIds.length > 0 && (
+            <PresenceSlide show={selectedIds.length > 0}>
               <div className="flex items-center gap-1.5 rounded-md border bg-muted/30 px-2.5 py-1 text-xs">
                 <span>已选 {selectedIds.length} 人</span>
                 <Button
@@ -445,15 +452,16 @@ export function UsersAdminPage() {
                   停用
                 </Button>
               </div>
-            )}
+            </PresenceSlide>
           </div>
 
-          <div className="rounded-lg border bg-card">
-            <Table>
-              <TableHeader>
+          <Table>
+            <TableHeader>
                 <TableRow>
                   <TableHead className="w-10">
                     <Checkbox
+                      aria-label="全选当前页用户"
+                      disabled={items.length === 0}
                       checked={
                         items.length > 0 && selectedIds.length === items.length
                       }
@@ -529,19 +537,21 @@ export function UsersAdminPage() {
                         <TableCell>
                           <Badge
                             variant={
-                              u.role === 'admin' ? 'default' : 'secondary'
+                              u.role === 'admin' ? 'info' : 'secondary'
                             }
                           >
                             {u.role === 'admin' ? '管理员' : '普通用户'}
                           </Badge>
                         </TableCell>
                         <TableCell>
-                          <Badge variant={u.isActive ? 'outline' : 'destructive'}>
-                            {u.isActive ? '正常' : '停用'}
-                          </Badge>
-                          {!u.platformActive && (
-                            <Badge variant="secondary">Workbench 已停用</Badge>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant={u.isActive ? 'success' : 'destructive'}>
+                              {u.isActive ? '正常' : '停用'}
+                            </Badge>
+                            {!u.platformActive && (
+                              <Badge variant="secondary">Workbench 已停用</Badge>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell className="tabular-nums">
                           {u.pendingTaskCount}
@@ -618,8 +628,7 @@ export function UsersAdminPage() {
                   })
                 )}
               </TableBody>
-            </Table>
-          </div>
+          </Table>
 
           <DataTablePagination
             page={page}
@@ -646,9 +655,8 @@ export function UsersAdminPage() {
             </Button>
           </div>
 
-          <div className="rounded-lg border bg-card">
-            <Table>
-              <TableHeader>
+          <Table>
+            <TableHeader>
                 <TableRow>
                   <TableHead>用户组名称</TableHead>
                   <TableHead>说明</TableHead>
@@ -668,7 +676,9 @@ export function UsersAdminPage() {
                     <TableCell className="text-xs text-muted-foreground">
                       {g.description || '—'}
                     </TableCell>
-                    <TableCell>{g.members.length} 人</TableCell>
+                    <TableCell className="tabular-nums">
+                      {g.members.length} 人
+                    </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         <Button
@@ -688,7 +698,7 @@ export function UsersAdminPage() {
                           className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
                           onClick={() => setDeleteGroupTarget(g)}
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 data-oa-icon-motion="remove" className="h-3.5 w-3.5" />
                         </Button>
                       </div>
                     </TableCell>
@@ -696,17 +706,17 @@ export function UsersAdminPage() {
                 ))}
                 {(groupsQuery.data?.groups ?? []).length === 0 && (
                   <TableRow>
-                    <TableCell
-                      colSpan={4}
-                      className="py-8 text-center text-xs text-muted-foreground"
-                    >
-                      暂无用户组，点击右上角「新建用户组」
+                    <TableCell colSpan={4} className="p-0">
+                      <EmptyState
+                        icon={<Users className="h-5 w-5" />}
+                        title="暂无用户组"
+                        description="创建用户组后，可用于配置模板可见范围或审批节点的批量人员选择。"
+                      />
                     </TableCell>
                   </TableRow>
                 )}
               </TableBody>
-            </Table>
-          </div>
+          </Table>
         </TabsContent>
         <TabsContent value="departments" className="mt-4">
           <DepartmentManagerTab users={allActiveUsersQuery.data?.users ?? []} />
@@ -719,32 +729,46 @@ export function UsersAdminPage() {
         onOpenChange={(open) => !open && setDetailUserId(null)}
         title={detailQuery.data?.user.displayName ?? '用户详情'}
         subtitle={
-          detailQuery.data
-            ? `${detailQuery.data.user.email || '未配置邮箱'} · ${
-                detailQuery.data.user.role === 'admin' ? '管理员' : '普通用户'
-              }`
-            : undefined
+          detailQuery.data ? (
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <span>{detailQuery.data.user.email || '未配置邮箱'}</span>
+              <Badge
+                variant={
+                  detailQuery.data.user.role === 'admin' ? 'info' : 'secondary'
+                }
+              >
+                {detailQuery.data.user.role === 'admin' ? '管理员' : '普通用户'}
+              </Badge>
+              <Badge
+                variant={
+                  detailQuery.data.user.isActive ? 'success' : 'destructive'
+                }
+              >
+                {detailQuery.data.user.isActive ? '正常' : '已停用'}
+              </Badge>
+            </div>
+          ) : undefined
         }
         className="w-[460px] sm:max-w-[460px]"
       >
         {detailQuery.data && (
           <div className="space-y-5 text-xs">
-            <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-md border p-2.5">
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="rounded-lg border bg-muted/25 p-3">
                 <div className="text-muted-foreground">发起审批</div>
-                <div className="mt-1 text-lg font-semibold">
+                <div className="mt-1 text-lg font-semibold tabular-nums">
                   {detailQuery.data.stats.initiatedCount}
                 </div>
               </div>
-              <div className="rounded-md border p-2.5">
+              <div className="rounded-lg border bg-muted/25 p-3">
                 <div className="text-muted-foreground">当前待办</div>
-                <div className="mt-1 text-lg font-semibold">
+                <div className="mt-1 text-lg font-semibold tabular-nums">
                   {detailQuery.data.stats.pendingTaskCount}
                 </div>
               </div>
-              <div className="rounded-md border p-2.5">
+              <div className="rounded-lg border bg-muted/25 p-3">
                 <div className="text-muted-foreground">已处理</div>
-                <div className="mt-1 text-lg font-semibold">
+                <div className="mt-1 text-lg font-semibold tabular-nums">
                   {detailQuery.data.stats.handledCount}
                 </div>
               </div>
@@ -814,8 +838,8 @@ export function UsersAdminPage() {
               <Button
                 type="button"
                 size="sm"
-                className="h-7 text-xs"
-                disabled={updateOrgMutation.isPending}
+                className="h-8 text-xs"
+                disabled={updateOrgMutation.isPending || !hasOrgChanges}
                 onClick={() =>
                   updateOrgMutation.mutate({
                     id: detailQuery.data!.user.id,
@@ -824,7 +848,7 @@ export function UsersAdminPage() {
                   })
                 }
               >
-                保存组织关系
+                {updateOrgMutation.isPending ? '保存中…' : '保存组织关系'}
               </Button>
             </div>
 
@@ -832,13 +856,15 @@ export function UsersAdminPage() {
             <div className="space-y-2">
               <div className="font-semibold">最近审批任务</div>
               {detailQuery.data.recentTasks.length === 0 ? (
-                <p className="text-muted-foreground">暂无任务记录</p>
+                <div className="rounded-md border border-dashed bg-muted/20 px-3 py-4 text-center text-xs text-muted-foreground">
+                  暂无任务记录
+                </div>
               ) : (
                 <div className="space-y-1.5">
                   {detailQuery.data.recentTasks.map((t) => (
                     <div
                       key={t.id}
-                      className="flex items-center justify-between rounded border px-2.5 py-1.5"
+                      className="flex items-center justify-between rounded-md border bg-card px-2.5 py-2"
                     >
                       <span>
                         {formatStageTitle(t.stageId)}（{formatTaskType(t.taskType)}）
@@ -856,7 +882,9 @@ export function UsersAdminPage() {
             <div className="space-y-2">
               <div className="font-semibold">权限与状态审计日志</div>
               {detailQuery.data.auditLogs.length === 0 ? (
-                <p className="text-muted-foreground">暂无变更记录</p>
+                <div className="rounded-md border border-dashed bg-muted/20 px-3 py-4 text-center text-xs text-muted-foreground">
+                  暂无变更记录
+                </div>
               ) : (
                 <div className="space-y-1.5">
                   {detailQuery.data.auditLogs.map((log) => (

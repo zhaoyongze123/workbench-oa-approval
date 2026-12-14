@@ -107,7 +107,7 @@ test.describe('OA Approval Full-Stack E2E', () => {
     await page.getByRole('tab', { name: '3. 高级设置' }).click();
     await page.getByTestId('tpl-name-input').fill('未发布草稿名称');
     await page.getByTestId('save-draft-btn').click();
-    await expect(page.getByText(/草稿已保存/)).toBeVisible();
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: '草稿已保存' })).toBeVisible();
 
     // Versions tab
     await page.getByRole('tab', { name: '版本历史' }).click();

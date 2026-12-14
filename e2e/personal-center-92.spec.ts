@@ -135,7 +135,7 @@ test('个人偏好按身份隔离、持久化并被业务页面消费', async ({
       'data-state',
       'active',
     );
-    await expect(page.getByRole('button', { name: '保存偏好' })).toBeDisabled();
+    await expect(page.getByTestId('preferences-dirty-bar')).toHaveCount(0);
     await page.getByLabel('常用审批意见').fill('个人中心意见验收');
     await expect(page.getByRole('checkbox', { name: /仅主管可见的模板/ })).toBeVisible();
     await page.getByRole('checkbox', { name: /个人中心收藏验收模板/ }).click();
@@ -150,7 +150,8 @@ test('个人偏好按身份隔离、持久化并被业务页面消费', async ({
           .evaluate((element) => Math.round(element.getBoundingClientRect().width)),
       )
       .toBe(64);
-    await expect(page.getByRole('button', { name: '保存偏好' })).toBeVisible();
+    // 无修改时收起浮动保存栏；已保存状态下不存在可重复提交的入口。
+    await expect(page.getByTestId('preferences-dirty-bar')).toHaveCount(0);
     await expect(page.getByText('个人偏好已保存').first()).toBeHidden();
     await expect(page.getByRole('tab', { name: '业务偏好' })).toHaveAttribute(
       'data-state',

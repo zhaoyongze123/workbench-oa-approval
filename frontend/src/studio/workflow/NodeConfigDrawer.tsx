@@ -1,5 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { MousePointerClick } from 'lucide-react';
+import { m } from 'motion/react';
 import { ConditionRuleBuilder } from '@/components/composite/ConditionRuleBuilder';
 import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
 import { Badge } from '@/components/ui/badge';
@@ -20,14 +22,28 @@ import {
   type FlowActionPermissionsV2,
   type FlowNodeDataV2,
 } from '@/lib/api';
+import { MOTION_DURATION, MOTION_EASE } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import type { OaConditionGroup } from '../../../../src/shared/form-rules/index.js';
+import { validateFeelSyntax } from '../../../../src/shared/workflow-validation/index.js';
 import {
   buildWorkflowConditionFields,
   feelToOaGroup,
   oaGroupToFeel,
 } from './condition-feel-bridge';
 import type { CanvasNodeData, OaCanvasNodeKind } from './flowgram-adapter';
+
+const NODE_KIND_LABELS: Record<OaCanvasNodeKind, string> = {
+  start: '发起人',
+  end: '流程结束',
+  approval: '审批节点',
+  handling: '办理节点',
+  cc: '抄送节点',
+  condition_split: '条件网关',
+  condition_branch: '条件路径',
+  parallel_split: '并行网关',
+  parallel_branch: '并行路径',
+};
 
 interface NodeConfigDrawerProps {
   nodeId: string | null;
@@ -82,12 +98,18 @@ export function NodeConfigDrawer({
 
   if (!nodeId || !nodeKind || !data) {
     return (
-      <aside className="flex min-h-0 w-80 shrink-0 flex-col border-l bg-background">
+      <aside className="flex min-h-0 w-80 shrink-0 flex-col border-l bg-card transition-[width] duration-300 ease-[var(--ease-out-expo)]">
         <div className="border-b px-4 py-3 text-xs font-semibold">
           节点属性配置
         </div>
-        <div className="flex flex-1 items-center justify-center p-6 text-center text-xs text-muted-foreground">
-          点击画布中的任意审批、办理、抄送或条件分支节点，即可在此配置审批人策略、字段权限与流转条件。
+        <div className="flex flex-1 flex-col items-center justify-center gap-2.5 p-6 text-center">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <MousePointerClick className="h-4 w-4" />
+          </div>
+          <div className="text-xs font-medium text-foreground">未选中流程节点</div>
+          <p className="max-w-[220px] text-xs leading-relaxed text-muted-foreground">
+            点击画布中的任意审批、办理、抄送或条件分支节点，即可在此配置审批人策略、字段权限与流转条件。
+          </p>
         </div>
       </aside>
     );
@@ -102,9 +124,20 @@ export function NodeConfigDrawer({
   const selectedGroupIds = data.assigneeGroupIds ?? [];
   const otherStages = availableStages.filter((s) => s.id !== nodeId);
 
+  let parsedFeelGroup: OaConditionGroup | null = null;
+  const rawFeel = data.conditionFeel?.trim();
+  if (!data.conditionGroup && rawFeel) {
+    try {
+      validateFeelSyntax(rawFeel);
+      parsedFeelGroup = feelToOaGroup(rawFeel);
+    } catch {
+      parsedFeelGroup = null;
+    }
+  }
+
   const conditionGroupValue: OaConditionGroup =
     (data.conditionGroup as OaConditionGroup | undefined) ??
-    feelToOaGroup(data.conditionFeel ?? '') ?? {
+    parsedFeelGroup ?? {
       id: 'root',
       combinator: 'and',
       rules: [],
@@ -117,21 +150,36 @@ export function NodeConfigDrawer({
     comment: data.actionPermissions?.comment ?? true,
   };
 
+  const nodeBadgeVariant =
+    nodeKind === 'approval' || nodeKind === 'handling'
+      ? 'info'
+      : nodeKind === 'cc'
+        ? 'success'
+        : nodeKind === 'condition_split' || nodeKind === 'condition_branch'
+          ? 'warning'
+          : 'secondary';
+
   return (
     <aside
       className={cn(
-        'flex min-h-0 shrink-0 flex-col border-l bg-background',
+        'flex min-h-0 shrink-0 flex-col border-l bg-card transition-[width] duration-300 ease-[var(--ease-out-expo)]',
         nodeKind === 'condition_branch' ? 'w-[440px]' : 'w-80',
       )}
     >
       <div className="flex items-center justify-between border-b px-4 py-3">
         <span className="text-xs font-semibold">节点属性配置</span>
-        <Badge variant="outline" className="text-[10px] font-normal">
-          {nodeKind}
+        <Badge variant={nodeBadgeVariant} className="text-[10px] font-normal">
+          {NODE_KIND_LABELS[nodeKind] ?? nodeKind}
         </Badge>
       </div>
 
-      <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
+      <m.div
+        key={nodeId}
+        initial={{ opacity: 0, x: 10 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.outExpo }}
+        className="flex-1 space-y-4 overflow-y-auto p-4 text-xs"
+      >
         <div className="space-y-1.5">
           <label className="font-medium text-foreground">节点名称</label>
           <Input
@@ -529,6 +577,17 @@ export function NodeConfigDrawer({
                 fields={conditionFields}
                 maxDepth={2}
                 onChange={(nextGroup) => {
+                  const bothEmptySameCombinator =
+                    conditionGroupValue.rules.length === 0 &&
+                    nextGroup.rules.length === 0 &&
+                    nextGroup.combinator === conditionGroupValue.combinator;
+                  if (
+                    bothEmptySameCombinator ||
+                    JSON.stringify(nextGroup) ===
+                      JSON.stringify(conditionGroupValue)
+                  ) {
+                    return;
+                  }
                   onUpdateField(
                     'conditionGroup',
                     nextGroup as unknown as Record<string, unknown>,
@@ -539,21 +598,46 @@ export function NodeConfigDrawer({
               />
               <div className="space-y-1">
                 <label className="text-[11px] text-muted-foreground">
-                  FEEL 条件表达式（留空则为默认分支）
+                  条件表达式（留空则为默认分支，其他条件不满足时走此路径）
                 </label>
                 <Input
                   data-testid="condition-feel-input"
                   value={data.conditionFeel ?? ''}
-                  onChange={(e) =>
-                    onUpdateField('conditionFeel', e.target.value || undefined)
-                  }
+                  onChange={(e) => {
+                    const nextFeel = e.target.value || undefined;
+                    onUpdateField('conditionFeel', nextFeel);
+                    let parsedGroup: OaConditionGroup | null = null;
+                    if (nextFeel) {
+                      try {
+                        validateFeelSyntax(nextFeel);
+                        parsedGroup = feelToOaGroup(nextFeel);
+                      } catch {
+                        parsedGroup = null;
+                      }
+                    }
+                    onUpdateField(
+                      'conditionGroup',
+                      parsedGroup
+                        ? (parsedGroup as unknown as Record<string, unknown>)
+                        : undefined,
+                    );
+                  }}
                   placeholder="例如：form.amount >= 5000"
                 />
               </div>
             </div>
           </>
         )}
-      </div>
+
+        {nodeKind === 'condition_split' && (
+          <>
+            <Separator />
+            <div className="rounded-md border bg-muted/20 p-3 text-xs leading-relaxed text-muted-foreground">
+              请点击画布下方各条「条件路径」分支卡片来设置流转条件，并确保保留且仅保留 1 条不设条件的默认分支用于兜底。
+            </div>
+          </>
+        )}
+      </m.div>
     </aside>
   );
 }

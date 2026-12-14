@@ -47,8 +47,8 @@ export function PageTransition({
   return (
     <m.div
       key={routeKey}
-      initial={prefersReduced ? false : { opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={prefersReduced ? false : { opacity: 0, y: 12, scale: 0.994 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{
         duration: prefersReduced ? 0 : MOTION_DURATION.normal,
         ease: MOTION_EASE.outExpo,
@@ -75,8 +75,8 @@ export function StaggerItem({
   const prefersReduced = useReducedMotion();
   return (
     <m.div
-      initial={prefersReduced ? false : { opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={prefersReduced ? false : { opacity: 0, y: 12, scale: 0.985 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{
         duration: prefersReduced ? 0 : MOTION_DURATION.normal,
         delay: prefersReduced ? 0 : getStaggerDelay(index),
@@ -106,11 +106,11 @@ export function PresenceSlide({
     <AnimatePresence initial={false}>
       {show ? (
         <m.div
-          initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: -6, scale: 0.99 }}
+          initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: -8, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.99 }}
+          exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.98 }}
           transition={{
-            duration: prefersReduced ? 0 : MOTION_DURATION.fast,
+            duration: prefersReduced ? 0 : 0.2,
             ease: MOTION_EASE.outExpo,
           }}
           className={cn(className)}
@@ -182,7 +182,7 @@ export function AnimatedNumber({
 }
 
 /**
- * Crisp vertical count tick (120ms) for tab badges, unread pills, and batch counters.
+ * Crisp vertical count tick for tab badges, unread pills, and batch counters.
  */
 export function CountTick({
   value,
@@ -208,10 +208,10 @@ export function CountTick({
       <AnimatePresence mode="popLayout" initial={false}>
         <m.span
           key={text}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.12, ease: MOTION_EASE.outExpo }}
+          initial={{ opacity: 0, y: 8, scale: 0.9 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -8, scale: 0.9 }}
+          transition={{ duration: 0.17, ease: MOTION_EASE.springGlide }}
           className="inline-block"
         >
           {text}
@@ -264,10 +264,10 @@ export function SegmentedFilter({
             aria-pressed={active}
             onClick={() => onChange(option.value)}
             className={cn(
-              'relative inline-flex h-7 items-center justify-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap select-none cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]',
+              'relative inline-flex h-7 items-center justify-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap select-none cursor-pointer transition-[color,background-color,transform,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] motion-reduce:active:scale-none',
               active
                 ? 'text-foreground'
-                : 'text-muted-foreground hover:text-foreground',
+                : 'text-muted-foreground hover:bg-background/45 hover:text-foreground',
             )}
           >
             {active && (

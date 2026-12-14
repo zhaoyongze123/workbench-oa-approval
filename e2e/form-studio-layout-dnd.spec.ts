@@ -162,11 +162,8 @@ test.describe('Form Studio Layout & Mixed-Size DnD Regression', () => {
     await expect(previewContainer).toBeVisible();
 
     await page.getByRole('button', { name: '移动端' }).click();
-    const mobileBox = await previewContainer.boundingBox();
-    expect(mobileBox).not.toBeNull();
-    if (mobileBox) {
-      expect(mobileBox.width).toBeLessThan(512);
-    }
+    // 宽度切换有过渡动画；等待实际容器完成收窄，仍保持原有 512px 单列验收边界。
+    await expect.poll(async () => (await previewContainer.boundingBox())?.width ?? Infinity).toBeLessThan(512);
 
     // 7. Narrow browser viewport on Design Canvas: half-width cards stack cleanly into 1 column
     await page.getByRole('button', { name: '设计画布' }).click();

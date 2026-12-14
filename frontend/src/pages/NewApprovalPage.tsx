@@ -5,11 +5,12 @@ import Form from '@rjsf/shadcn';
 import type { RJSFSchema } from '@rjsf/utils';
 import validator from '@rjsf/validator-ajv8';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileText, Heart, Loader2, RotateCcw, Search, Trash2, UserCheck } from 'lucide-react';
+import { FileText, Loader2, RotateCcw, Search, UserCheck } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { PresenceSlide, SegmentedFilter } from '@/components/motion/MotionPrimitives';
+import { HeartAnimatedIcon, TrashAnimatedIcon } from '@/components/motion';
+import { PresenceSlide } from '@/components/motion/MotionPrimitives';
 import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
 import {
   OA_RJSF_FIELDS,
@@ -21,6 +22,13 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { api, type DirectoryUser, type PublishedTemplate, type PersonalPreferencesSnapshot } from '@/lib/api';
 import { MOTION_DURATION, MOTION_EASE, MOTION_SPRING, getStaggerDelay } from '@/lib/motion';
@@ -39,14 +47,7 @@ interface FlowRulePreview {
   nodeType?: 'approval' | 'handling';
 }
 
-const TEMPLATE_CATEGORY_OPTIONS = [
-  { value: '全部', label: '全部' },
-  { value: '人事行政', label: '人事行政' },
-  { value: '财务管理', label: '财务管理' },
-  { value: '采购资产', label: '采购资产' },
-  { value: '法务综合', label: '法务综合' },
-  { value: '通用', label: '通用' },
-];
+const ALL_CATEGORY = '全部';
 
 function hasFormContent(data: Record<string, unknown>): boolean {
   return Object.values(data).some(
@@ -161,10 +162,20 @@ export function NewApprovalPage() {
   const favoriteIds = favoriteMutation.isPending
     ? favoriteMutation.variables ?? preferencesQuery.data?.preferences.favoriteTemplateIds
     : preferencesQuery.data?.preferences.favoriteTemplateIds;
+  const categoryOptions = useMemo(() => {
+    const present = Array.from(
+      new Set(
+        templates
+          .map((t) => (t.category || '').trim())
+          .filter((c): c is string => Boolean(c)),
+      ),
+    );
+    return [ALL_CATEGORY, ...present];
+  }, [templates]);
   const filteredTemplates = useMemo(() => {
     const q = tplSearch.trim().toLowerCase();
     return templates.filter((t) => {
-      if (categoryFilter !== '全部' && t.category !== categoryFilter) {
+      if (categoryFilter !== ALL_CATEGORY && t.category !== categoryFilter) {
         return false;
       }
       if (!q) return true;
@@ -345,24 +356,33 @@ export function NewApprovalPage() {
 
       <div className="grid gap-6 md:grid-cols-[280px_1fr]">
         <div className="space-y-3">
-          <div className="relative">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="搜索审批模板…"
-              value={tplSearch}
-              onChange={(e) => setTplSearch(e.target.value)}
-              className="pl-8"
-            />
-          </div>
+          <div className="flex items-center gap-2">
+            <div className="group/search relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground transition-[color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] group-focus-within/search:scale-105 group-focus-within/search:text-foreground" />
+              <Input
+                placeholder="搜索模板…"
+                value={tplSearch}
+                onChange={(e) => setTplSearch(e.target.value)}
+                className="h-9 bg-card pl-8 text-sm"
+              />
+            </div>
 
-          <SegmentedFilter
-            layoutId="new-approval-category-pill"
-            value={categoryFilter}
-            options={TEMPLATE_CATEGORY_OPTIONS}
-            onChange={setCategoryFilter}
-            ariaLabel="审批模板分类筛选"
-            className="w-full"
-          />
+            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+              <SelectTrigger
+                aria-label="审批模板分类筛选"
+                className="h-9 w-[104px] shrink-0 bg-card text-xs"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {categoryOptions.map((cat) => (
+                  <SelectItem key={cat} value={cat}>
+                    {cat === ALL_CATEGORY ? '全部分类' : cat}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
 
           <div className="space-y-2">
             {filteredTemplates.length === 0 ? (
@@ -379,19 +399,27 @@ export function NewApprovalPage() {
                     layout="position"
                     transition={MOTION_SPRING.gentle}
                     className={cn(
-                      'relative rounded-lg border transition-[background-color,border-color,box-shadow] duration-150 ease-[var(--ease-out-expo)]',
+                      'relative rounded-lg border transition-[background-color,border-color,box-shadow,transform] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)]',
                       isSelected
-                        ? 'border-foreground/25 bg-accent/70 shadow-2xs'
-                        : 'bg-card hover:border-foreground/15 hover:bg-muted/50',
+                        ? 'border-foreground/25 bg-card shadow-xs'
+                        : 'bg-card hover:-translate-y-0.5 hover:border-foreground/15 hover:bg-muted/45 hover:shadow-xs',
                     )}
                   >
+                    {isSelected && (
+                      <m.span
+                        layoutId="new-approval-selected-card"
+                        aria-hidden="true"
+                        transition={MOTION_SPRING.indicator}
+                        className="pointer-events-none absolute inset-0 rounded-[7px] bg-accent/70 ring-1 ring-foreground/10"
+                      />
+                    )}
                     <button
                       type="button"
                       data-testid={`tpl-card-${tpl.code}`}
                       onClick={() => handleSelectTemplate(tpl)}
                       aria-pressed={isSelected}
                       disabled={createMutation.isPending}
-                      className="w-full cursor-pointer p-3.5 pr-11 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed transition-[transform,scale] duration-150 ease-[var(--ease-out-expo)] active:scale-[0.99]"
+                      className="relative z-10 w-full cursor-pointer p-3.5 pr-11 text-left transition-[transform,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed motion-reduce:active:scale-none"
                     >
                       <div className="flex items-center justify-between">
                         <span className="flex items-center gap-2 text-sm font-medium">
@@ -417,7 +445,7 @@ export function NewApprovalPage() {
                       aria-label={isFavorite ? `取消收藏 ${tpl.name}` : `收藏 ${tpl.name}`}
                       aria-pressed={isFavorite}
                       data-testid={`favorite-template-${tpl.code}`}
-                      className="absolute right-2 top-2 h-8 w-8"
+                      className="absolute right-2 top-2 z-10 h-8 w-8"
                       disabled={favoriteMutation.isPending || !preferencesQuery.data}
                       aria-busy={favoriteMutation.isPending}
                       onClick={() => {
@@ -426,23 +454,13 @@ export function NewApprovalPage() {
                         favoriteMutation.mutate(isFavorite ? current.filter((id) => id !== tpl.id) : [...current, tpl.id]);
                       }}
                     >
-                      <AnimatePresence initial={false}>
-                        <m.span
-                          data-oa-icon-motion="favorite"
-                          key={isFavorite ? 'fav' : 'unfav'}
-                          initial={{ scale: 0.85 }}
-                          animate={{ scale: 1 }}
-                          transition={MOTION_SPRING.snappy}
-                          className="inline-flex"
-                        >
-                          <Heart
-                            className={cn(
-                              'h-4 w-4 transition-[color,fill] duration-[var(--motion-fast)]',
-                              isFavorite && 'fill-current text-primary',
-                            )}
-                          />
-                        </m.span>
-                      </AnimatePresence>
+                      <HeartAnimatedIcon
+                        filled={isFavorite}
+                        className={cn(
+                          'h-4 w-4 transition-colors duration-[var(--motion-fast)]',
+                          isFavorite && 'text-primary',
+                        )}
+                      />
                     </Button>
                   </m.div>
                 );
@@ -516,7 +534,7 @@ export function NewApprovalPage() {
                           }
                         }}
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <TrashAnimatedIcon className="h-3 w-3" />
                         丢弃
                       </Button>
                     </div>
@@ -537,16 +555,19 @@ export function NewApprovalPage() {
                 {activeTemplate ? (
                   <m.div
                     key={activeTemplate.versionId}
-                    initial={{ opacity: 0, y: 4 }}
+                    initial={{ opacity: 0, y: 10 }}
                     animate={{
                       opacity: 1,
                       y: 0,
-                      transition: { duration: 0.14, ease: MOTION_EASE.outExpo },
+                      transition: {
+                        duration: MOTION_DURATION.normal,
+                        ease: MOTION_EASE.outExpo,
+                      },
                     }}
                     exit={{
                       opacity: 0,
-                      y: -2,
-                      transition: { duration: 0.08, ease: MOTION_EASE.inOutCubic },
+                      y: -4,
+                      transition: { duration: 0.1, ease: MOTION_EASE.inOutCubic },
                     }}
                   >
                     <Form

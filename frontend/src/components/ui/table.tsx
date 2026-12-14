@@ -6,7 +6,7 @@ export function Table({
   ...props
 }: React.HTMLAttributes<HTMLTableElement>) {
   return (
-    <div className="relative w-full overflow-auto rounded-lg border">
+    <div className="relative w-full overflow-auto rounded-lg border bg-card">
       <table className={cn('w-full caption-bottom text-sm', className)} {...props} />
     </div>
   );
@@ -35,7 +35,7 @@ export function TableRow({
   return (
     <tr
       className={cn(
-        'border-b transition-colors duration-150 ease-[var(--ease-out-expo)] hover:bg-muted/50 active:bg-muted/70 data-[state=selected]:bg-muted',
+        'border-b transition-[background-color,color] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] hover:bg-muted/55 active:bg-muted/80 data-[state=selected]:bg-muted',
         className,
       )}
       {...props}
@@ -50,7 +50,7 @@ export function TableHead({
   return (
     <th
       className={cn(
-        'h-10 px-4 text-left align-middle font-medium text-muted-foreground',
+        'h-10 whitespace-nowrap px-4 text-left align-middle font-medium text-muted-foreground',
         className,
       )}
       {...props}
@@ -62,5 +62,5 @@ export function TableCell({
   className,
   ...props
 }: React.TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn('p-4 align-middle', className)} {...props} />;
+  return <td className={cn('whitespace-nowrap p-4 align-middle', className)} {...props} />;
 }

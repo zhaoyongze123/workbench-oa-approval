@@ -1,18 +1,20 @@
 import { useDirtyNavigation } from '@/lib/view-state';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  ArrowLeft,
-  CheckCircle2,
-  Eye,
-  History,
-  Rocket,
-  RotateCcw,
-  Save,
-  Settings2,
-} from 'lucide-react';
+import { History, Settings2 } from 'lucide-react';
+import { AnimatePresence, m } from 'motion/react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import {
+  ArrowLeftAnimatedIcon,
+  ArrowRightAnimatedIcon,
+  EyeAnimatedIcon,
+  RocketAnimatedIcon,
+  SaveAnimatedIcon,
+  ShieldCheckAnimatedIcon,
+  StatefulButton,
+  UndoAnimatedIcon,
+} from '@/components/motion';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,6 +22,8 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -47,6 +51,7 @@ import {
   type AdminTemplate,
   type TemplateVersionSummary,
 } from '@/lib/api';
+import { MOTION_DURATION, MOTION_EASE } from '@/lib/motion';
 import { schemaToControls } from '@/studio/form/control-catalog';
 import { validateFormDesign } from '@/studio/form/form-validator';
 import { validateWorkflowDesign } from '@/studio/workflow/workflow-validator';
@@ -55,12 +60,11 @@ import { FormStudio } from '@/studio/form/FormStudio';
 const WorkflowStudio = lazy(() => import('@/studio/workflow/WorkflowStudio'));
 
 const CATEGORY_OPTIONS = [
-  '考勤休假',
-  '财务费控',
-  '采购资产',
-  '法务合同',
   '人事行政',
-  '通用审批',
+  '财务管理',
+  '采购管理',
+  '法务综合',
+  '通用',
 ];
 
 export function TemplateStudioPage() {
@@ -133,7 +137,13 @@ function TemplateStudioEditor({
   );
   const [name, setName] = useState(() => template.name);
   const [code] = useState(() => template.code);
-  const [category, setCategory] = useState(() => template.category || '通用审批');
+  const [category, setCategory] = useState(() => template.category || '通用');
+  const categoryOptions = useMemo(() => {
+    const merged = new Set(CATEGORY_OPTIONS);
+    if (template.category?.trim()) merged.add(template.category.trim());
+    if (category.trim()) merged.add(category.trim());
+    return Array.from(merged);
+  }, [template.category, category]);
   const [description, setDescription] = useState(() => template.description || '');
   const [formSchema, setFormSchema] = useState<Record<string, unknown>>(
     () => template.formSchema ?? { type: 'object', properties: {} },
@@ -162,6 +172,9 @@ function TemplateStudioEditor({
   const [versionConflict, setVersionConflict] = useState(false);
   const [confirmReloadConflict, setConfirmReloadConflict] = useState(false);
   const [isReloadingLatest, setIsReloadingLatest] = useState(false);
+  const [saveSuccessCount, setSaveSuccessCount] = useState(0);
+  const [validateSuccessCount, setValidateSuccessCount] = useState(0);
+  const [validateErrorCount, setValidateErrorCount] = useState(0);
 
   const currentSnapshot = useMemo(
     () =>
@@ -179,8 +192,19 @@ function TemplateStudioEditor({
   useDirtyNavigation(isDirty);
   const [validationIssues, setValidationIssues] = useState<Array<{
     scope: 'form' | 'flow';
+    targetId?: string;
+    targetTitle?: string;
     message: string;
+    hint?: string;
   }> | null>(null);
+  const [formFocusRequest, setFormFocusRequest] = useState<{
+    key: string;
+    nonce: number;
+  } | null>(null);
+  const [flowFocusRequest, setFlowFocusRequest] = useState<{
+    nodeId: string;
+    nonce: number;
+  } | null>(null);
 
   const fieldCount = Object.keys(
     (formSchema?.properties ?? {}) as Record<string, unknown>,
@@ -219,7 +243,9 @@ function TemplateStudioEditor({
     onSuccess: async (saved) => {
       setDraftLockVersion(saved.lockVersion);
       setVersionConflict(false);
+      // 按请求发出的快照确认保存，避免请求期间的新编辑被误标为已保存。
       setSavedSnapshot(saved.submittedSnapshot);
+      setSaveSuccessCount((c) => c + 1);
       toast.success('草稿已保存');
       await queryClient.invalidateQueries({ queryKey: ['admin-templates'] });
     },
@@ -313,11 +339,16 @@ function TemplateStudioEditor({
     const { controls } = schemaToControls(formSchema, uiSchema);
     const formIssues = validateFormDesign(controls).map((i) => ({
       scope: 'form' as const,
+      targetId: i.fieldKey,
+      targetTitle: i.fieldTitle,
       message: i.message,
     }));
     const flowIssues = validateWorkflowDesign(flowConfig, formSchema).map((i) => ({
       scope: 'flow' as const,
+      targetId: i.nodeId,
+      targetTitle: i.nodeTitle,
       message: i.message,
+      hint: i.hint,
     }));
     return [...formIssues, ...flowIssues];
   };
@@ -325,9 +356,11 @@ function TemplateStudioEditor({
   const handleValidateOnly = () => {
     const issues = runFullValidation();
     if (issues.length === 0) {
+      setValidateSuccessCount((c) => c + 1);
       toast.success('表单与流程配置校验通过');
       return;
     }
+    setValidateErrorCount((c) => c + 1);
     setValidationIssues(issues);
   };
 
@@ -356,7 +389,7 @@ function TemplateStudioEditor({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-5 py-2.5">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b bg-card px-5 py-2.5">
         <div className="flex items-center gap-3">
           <Button
             type="button"
@@ -365,7 +398,7 @@ function TemplateStudioEditor({
             className="gap-1.5"
             onClick={handleBack}
           >
-            <ArrowLeft data-oa-icon-motion="back" className="h-4 w-4" />
+            <ArrowLeftAnimatedIcon className="h-4 w-4" />
             返回
           </Button>
           <div className="flex items-center gap-2">
@@ -378,11 +411,25 @@ function TemplateStudioEditor({
                 ? `v${template.latestVersionNo}`
                 : '未发布'}
             </Badge>
-            {isDirty && (
-              <Badge variant="outline" className="text-[11px] text-muted-foreground">
-                未保存
-              </Badge>
-            )}
+            <AnimatePresence initial={false}>
+              {isDirty && (
+                <m.span
+                  key="dirty-badge"
+                  initial={{ opacity: 0, scale: 0.85 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.85 }}
+                  transition={{
+                    duration: MOTION_DURATION.fast,
+                    ease: MOTION_EASE.springTactile,
+                  }}
+                  className="inline-flex"
+                >
+                  <Badge variant="warning" className="text-[11px]">
+                    未保存
+                  </Badge>
+                </m.span>
+              )}
+            </AnimatePresence>
           </div>
         </div>
 
@@ -401,17 +448,21 @@ function TemplateStudioEditor({
         </Tabs>
 
         <div className="flex items-center gap-2">
-          <Button
+          <StatefulButton
             type="button"
             variant="outline"
             size="sm"
             className="gap-1.5"
+            data-testid="validate-config-btn"
+            successSignal={validateSuccessCount}
+            errorSignal={validateErrorCount}
+            idleIcon={<ShieldCheckAnimatedIcon className="h-3.5 w-3.5" />}
+            idleLabel="校验配置"
+            successLabel="校验通过"
+            errorLabel="存在待修正项"
             onClick={handleValidateOnly}
-          >
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            校验配置
-          </Button>
-          <Button
+          />
+          <StatefulButton
             type="button"
             variant="outline"
             size="sm"
@@ -420,11 +471,14 @@ function TemplateStudioEditor({
             title="保存草稿（Ctrl / Cmd + S）"
             aria-keyshortcuts="Control+S Meta+S"
             disabled={saveMutation.isPending || publishMutation.isPending}
+            loading={saveMutation.isPending}
+            successSignal={saveSuccessCount}
+            idleIcon={<SaveAnimatedIcon className="h-3.5 w-3.5" />}
+            idleLabel="保存草稿"
+            loadingLabel="保存中…"
+            successLabel="已保存"
             onClick={() => saveMutation.mutate(currentSnapshot)}
-          >
-            <Save className="h-3.5 w-3.5" />
-            保存草稿
-          </Button>
+          />
           <Button
             type="button"
             size="sm"
@@ -432,7 +486,7 @@ function TemplateStudioEditor({
             disabled={saveMutation.isPending || publishMutation.isPending}
             onClick={handleRequestPublish}
           >
-            <Rocket className="h-3.5 w-3.5" />
+            <RocketAnimatedIcon className="h-3.5 w-3.5" />
             发布版本
           </Button>
         </div>
@@ -470,6 +524,7 @@ function TemplateStudioEditor({
               formSchema={formSchema}
               uiSchema={uiSchema}
               flowConfig={flowConfig}
+              focusFieldRequest={formFocusRequest}
               onChange={({ formSchema: nextForm, uiSchema: nextUi }) => {
                 setFormSchema(nextForm);
                 setUiSchema(nextUi);
@@ -492,6 +547,7 @@ function TemplateStudioEditor({
                 key={template.id}
                 flowConfig={flowConfig}
                 formSchema={formSchema}
+                focusNodeRequest={flowFocusRequest}
                 onChange={(nextFlow) => setFlowConfig(nextFlow)}
               />
             </Suspense>
@@ -525,7 +581,7 @@ function TemplateStudioEditor({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {CATEGORY_OPTIONS.map((c) => (
+                        {categoryOptions.map((c) => (
                           <SelectItem key={c} value={c}>
                             {c}
                           </SelectItem>
@@ -581,13 +637,13 @@ function TemplateStudioEditor({
                     <TableBody>
                       {(versionsQuery.data?.versions ?? []).map((v) => (
                         <TableRow key={v.id}>
-                          <TableCell className="font-medium">
+                          <TableCell className="tabular-nums font-medium">
                             v{v.versionNo}
                           </TableCell>
-                          <TableCell>{v.fieldCount}</TableCell>
-                          <TableCell>{v.stageCount}</TableCell>
-                          <TableCell className="text-xs text-muted-foreground">
-                            {new Date(v.publishedAt).toLocaleString()}
+                          <TableCell className="tabular-nums">{v.fieldCount}</TableCell>
+                          <TableCell className="tabular-nums">{v.stageCount}</TableCell>
+                          <TableCell className="text-xs text-muted-foreground tabular-nums">
+                            {new Date(v.publishedAt).toLocaleString('zh-CN')}
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="inline-flex items-center gap-1">
@@ -599,7 +655,7 @@ function TemplateStudioEditor({
                                 data-testid={`view-snapshot-${v.versionNo}`}
                                 onClick={() => setSnapshotVersion(v)}
                               >
-                                <Eye className="h-3.5 w-3.5" />
+                                <EyeAnimatedIcon className="h-3.5 w-3.5" />
                                 查看快照
                               </Button>
                               <Button
@@ -610,7 +666,7 @@ function TemplateStudioEditor({
                                 data-testid={`restore-version-${v.versionNo}`}
                                 onClick={() => setPendingRestoreVersion(v)}
                               >
-                                <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
+                                <UndoAnimatedIcon className="h-3.5 w-3.5" />
                                 {v.canRestoreFullDesign ? '恢复完整设计' : '仅恢复表单'}
                               </Button>
                             </div>
@@ -693,42 +749,75 @@ function TemplateStudioEditor({
         open={Boolean(validationIssues)}
         onOpenChange={(open) => !open && setValidationIssues(null)}
       >
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
+        <DialogContent className="max-w-lg space-y-4 p-6">
+          <DialogHeader className="pr-8">
             <DialogTitle>
               配置校验未通过（{validationIssues?.length ?? 0} 项待修正）
             </DialogTitle>
+            <DialogDescription>
+              请先修正以下表单或流程配置问题，完成后可重新校验或发布版本。
+            </DialogDescription>
           </DialogHeader>
-          <div className="max-h-72 space-y-2 overflow-y-auto">
+          <div className="max-h-72 space-y-2.5 overflow-y-auto">
             {validationIssues?.map((issue, idx) => (
               <div
                 key={idx}
-                className="flex items-center justify-between gap-3 rounded-md border bg-muted/20 px-3 py-2 text-xs"
+                className="flex items-start justify-between gap-3 rounded-lg border bg-muted/25 px-3.5 py-3 text-sm"
               >
-                <div className="flex min-w-0 items-center gap-2">
+                <div className="flex min-w-0 items-start gap-2.5">
                   <Badge
                     variant={issue.scope === 'form' ? 'secondary' : 'outline'}
-                    className="shrink-0 text-[10px]"
+                    className="mt-0.5 shrink-0 text-[11px]"
                   >
                     {issue.scope === 'form' ? '表单' : '流程'}
                   </Badge>
-                  <span className="text-foreground">{issue.message}</span>
+                  <div className="min-w-0 space-y-1">
+                    <p className="leading-snug text-foreground">
+                      {issue.message}
+                    </p>
+                    {issue.hint && (
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        修改建议：{issue.hint}
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
-                  className="h-6 shrink-0 px-2 text-xs"
+                  data-testid={`validation-locate-${idx}`}
+                  className="h-7 shrink-0 gap-1 px-2.5 text-xs"
                   onClick={() => {
-                    setTab(issue.scope === 'form' ? 'form' : 'flow');
+                    const targetTab = issue.scope === 'form' ? 'form' : 'flow';
+                    setTab(targetTab);
+                    if (issue.targetId) {
+                      const nonce = Date.now();
+                      if (targetTab === 'form') {
+                        setFormFocusRequest({ key: issue.targetId, nonce });
+                      } else {
+                        setFlowFocusRequest({ nodeId: issue.targetId, nonce });
+                      }
+                    }
                     setValidationIssues(null);
                   }}
                 >
                   去定位
+                  <ArrowRightAnimatedIcon className="h-3 w-3" />
                 </Button>
               </div>
             ))}
           </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setValidationIssues(null)}
+            >
+              关闭
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

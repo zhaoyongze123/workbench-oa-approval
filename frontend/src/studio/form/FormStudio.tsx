@@ -1,5 +1,5 @@
 import { useReducedMotion } from 'motion/react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   closestCenter,
   DndContext,
@@ -43,6 +43,7 @@ interface FormStudioProps {
   formSchema: Record<string, unknown>;
   uiSchema: Record<string, unknown>;
   flowConfig?: AdminTemplate['flowConfig'];
+  focusFieldRequest?: { key: string; nonce: number } | null;
   onChange: (next: {
     formSchema: Record<string, unknown>;
     uiSchema: Record<string, unknown>;
@@ -110,6 +111,7 @@ export function FormStudio({
   formSchema,
   uiSchema,
   flowConfig,
+  focusFieldRequest,
   onChange,
 }: FormStudioProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -120,6 +122,24 @@ export function FormStudio({
   const [selectedKey, setSelectedKey] = useState<string | null>(
     parsed.controls[0]?.key ?? null,
   );
+
+  const lastHandledFocusNonceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!focusFieldRequest?.key) return;
+    if (lastHandledFocusNonceRef.current === focusFieldRequest.nonce) return;
+    const match = parsed.controls.find((c) => c.key === focusFieldRequest.key);
+    if (!match) return;
+    lastHandledFocusNonceRef.current = focusFieldRequest.nonce;
+    const rafId = window.requestAnimationFrame(() => {
+      setSelectedKey(match.key);
+      const card = document.querySelector<HTMLElement>(
+        `[data-testid="canvas-field-${match.key}"]`,
+      );
+      card?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [focusFieldRequest, parsed.controls]);
   const [activeDrag, setActiveDrag] = useState<ActiveDragItem | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const [overPosition, setOverPosition] = useState<'before' | 'after' | null>(

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { EmptyState } from '@/components/composite/EmptyState';
 import { FormDialog } from '@/components/composite/FormDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -107,9 +108,8 @@ export function DepartmentManagerTab({ users }: { users: DirectoryUser[] }) {
         </Button>
       </div>
 
-      <div className="rounded-lg border bg-card">
-        <Table>
-          <TableHeader>
+      <Table>
+        <TableHeader>
             <TableRow>
               <TableHead>部门名称</TableHead>
               <TableHead>上级部门</TableHead>
@@ -130,11 +130,18 @@ export function DepartmentManagerTab({ users }: { users: DirectoryUser[] }) {
               </TableRow>
             ) : departments.length === 0 ? (
               <TableRow>
-                <TableCell
-                  colSpan={5}
-                  className="py-10 text-center text-sm text-muted-foreground"
-                >
-                  暂无部门，点击右上角「新建部门」创建
+                <TableCell colSpan={5} className="p-0">
+                  <EmptyState
+                    icon={<Building2 className="h-5 w-5" />}
+                    title="暂无部门"
+                    description="创建部门并指定部门负责人后，可用于自动解析审批人与表单部门选择。"
+                    action={
+                      <Button size="sm" className="gap-1.5" onClick={openCreate}>
+                        <Plus data-oa-icon-motion="add" className="h-3.5 w-3.5" />
+                        新建部门
+                      </Button>
+                    }
+                  />
                 </TableCell>
               </TableRow>
             ) : (
@@ -189,8 +196,7 @@ export function DepartmentManagerTab({ users }: { users: DirectoryUser[] }) {
               ))
             )}
           </TableBody>
-        </Table>
-      </div>
+      </Table>
 
       <FormDialog
         open={dialogOpen}

@@ -3,6 +3,7 @@ import { useDirtyNavigation, useExternalNavigation } from '@/lib/view-state';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LogOut } from 'lucide-react';
+import { AnimatePresence, m } from 'motion/react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -21,6 +22,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { api, ApiError, type PersonalPreferences, type PersonalPreferencesSnapshot } from '@/lib/api';
+import { MOTION_DURATION, MOTION_EASE } from '@/lib/motion';
 
 const NOTIFICATION_LABELS = [
   ['task', '待办与流转'],
@@ -125,7 +127,7 @@ export function PersonalCenterPage() {
   const user = session?.user;
 
   return (
-    <div className="space-y-5" data-testid="personal-center">
+    <div className="max-w-4xl space-y-5" data-testid="personal-center">
       <h1 className="text-xl font-semibold tracking-tight">个人中心</h1>
 
       {sessionQuery.isLoading || preferencesQuery.isLoading ? (
@@ -134,7 +136,7 @@ export function PersonalCenterPage() {
           <Skeleton className="h-48 w-full" />
         </div>
       ) : sessionQuery.isError || (preferencesQuery.isError && !preferences) ? (
-        <div className="flex items-center justify-between rounded-md border p-4 text-sm">
+        <div className="flex items-center justify-between rounded-md border bg-card p-4 text-sm">
           <span className="text-destructive">个人中心加载失败，请检查连接后重试。</span>
           <Button
             variant="outline"
@@ -156,16 +158,10 @@ export function PersonalCenterPage() {
           />
 
           <Tabs defaultValue="preferences" className="min-w-0">
-            <TabsList className="grid h-auto w-full grid-cols-3 rounded-md">
-              <TabsTrigger value="profile" className="px-2 py-2">
-                个人资料
-              </TabsTrigger>
-              <TabsTrigger value="preferences" className="px-2 py-2">
-                业务偏好
-              </TabsTrigger>
-              <TabsTrigger value="account" className="px-2 py-2">
-                平台账号
-              </TabsTrigger>
+            <TabsList>
+              <TabsTrigger value="profile">个人资料</TabsTrigger>
+              <TabsTrigger value="preferences">业务偏好</TabsTrigger>
+              <TabsTrigger value="account">平台账号</TabsTrigger>
             </TabsList>
 
             <TabsContent value="profile">
@@ -225,7 +221,7 @@ export function PersonalCenterPage() {
                         disabled
                         title="开发身份没有 Workbench 平台会话"
                       >
-                        <LogOut className="h-4 w-4" />
+                        <LogOut data-oa-icon-motion="forward" className="h-4 w-4" />
                         退出 Workbench
                       </Button>
                     ) : (
@@ -233,7 +229,7 @@ export function PersonalCenterPage() {
                         variant="outline"
                         onClick={() => setLogoutConfirmOpen(true)}
                       >
-                        <LogOut className="h-4 w-4" />
+                        <LogOut data-oa-icon-motion="forward" className="h-4 w-4" />
                         退出 Workbench
                       </Button>
                     )}
@@ -354,18 +350,65 @@ export function PersonalCenterPage() {
                   </section>
                 </CardContent>
               </Card>
-              <div className="sticky bottom-0 z-10 flex justify-end border-t bg-background/95 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-                <Button
-                  disabled={!hasUnsavedChanges || commentsInvalid || saveMutation.isPending || conflict || remoteChanged}
-                  aria-busy={saveMutation.isPending}
-                  onClick={() => {
-                    const expectedDigest = baseline?.preferencesDigest ?? preferencesQuery.data?.preferencesDigest;
-                    if (expectedDigest && hasUnsavedChanges && !commentsInvalid && !conflict && !remoteChanged) saveMutation.mutate({ expectedDigest, patch: editPatch });
-                  }}
-                >
-                  {saveMutation.isPending ? '保存中…' : '保存偏好'}
-                </Button>
-              </div>
+              <AnimatePresence>
+                {hasUnsavedChanges && (
+                  <m.div
+                    initial={{ opacity: 0, y: 16 }}
+                    animate={{
+                      opacity: 1,
+                      y: 0,
+                      transition: {
+                        duration: MOTION_DURATION.fast,
+                        ease: MOTION_EASE.outExpo,
+                      },
+                    }}
+                    exit={{
+                      opacity: 0,
+                      y: 12,
+                      transition: {
+                        duration: MOTION_DURATION.instant,
+                        ease: MOTION_EASE.inOutCubic,
+                      },
+                    }}
+                    data-testid="preferences-dirty-bar"
+                    className="sticky bottom-4 z-20 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card/95 px-4 py-3 shadow-md backdrop-blur supports-[backdrop-filter]:bg-card/85"
+                  >
+                    <div className="flex items-center gap-2 text-sm text-foreground">
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 rounded-full bg-amber-500"
+                      />
+                      <span>有未保存的偏好更改</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={saveMutation.isPending || !hasUnsavedChanges}
+                        onClick={discard}
+                      >
+                        放弃修改
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!hasUnsavedChanges || commentsInvalid || saveMutation.isPending || conflict || remoteChanged}
+                        aria-busy={saveMutation.isPending}
+                        onClick={() => {
+                          // 动效只包裹脏状态栏；保存仍使用基线摘要和最小 PATCH，避免覆盖其他会话的更新。
+                          const expectedDigest = baseline?.preferencesDigest ?? preferencesQuery.data?.preferencesDigest;
+                          if (expectedDigest && hasUnsavedChanges && !commentsInvalid && !conflict && !remoteChanged) {
+                            saveMutation.mutate({ expectedDigest, patch: editPatch });
+                          }
+                        }}
+                      >
+                        {saveMutation.isPending ? '保存中…' : '保存偏好'}
+                      </Button>
+                    </div>
+                  </m.div>
+                )}
+              </AnimatePresence>
             </TabsContent>
           </Tabs>
           <ConfirmDialog
@@ -426,7 +469,7 @@ function FavoriteTemplates({
         return (
           <label
             key={template.id}
-            className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm transition-[background-color,border-color] duration-150 ease-[var(--ease-out-expo)] hover:border-foreground/15 hover:bg-muted/40"
+            className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm transition-[background-color,border-color,box-shadow,transform] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] hover:-translate-y-0.5 hover:border-foreground/20 hover:bg-muted/45 hover:shadow-xs active:translate-y-0 active:scale-[0.985] motion-reduce:hover:translate-y-0 motion-reduce:active:scale-none"
           >
             <Checkbox
               aria-label={`收藏 ${template.name}`}

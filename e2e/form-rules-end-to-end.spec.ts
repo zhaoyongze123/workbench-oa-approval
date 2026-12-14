@@ -74,7 +74,7 @@ test.describe('Form Rules End-to-End (No-Code Builder -> Preview -> Backend Vali
 
     // 4. Save draft & publish template
     await page.getByRole('button', { name: '保存草稿' }).click();
-    await expect(page.getByText('草稿已保存')).toBeVisible();
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: '草稿已保存' })).toBeVisible();
     await page.getByRole('button', { name: '发布版本' }).click();
     await page.getByRole('button', { name: '确认发布' }).click();
     await expect(page.getByText(/已发布新版本/)).toBeVisible();

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AnimatePresence, m } from 'motion/react';
 import type { ApprovalComment } from '@/lib/api';
+import { SendAnimatedIcon } from '@/components/motion';
 import { CountTick, PresenceSlide } from '@/components/motion/MotionPrimitives';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -45,11 +46,11 @@ export function ApprovalConversation({
               <m.li
                 key={comment.id}
                 layout="position"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
+                initial={{ opacity: 0, y: 10, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.98 }}
                 transition={{
-                  duration: MOTION_DURATION.fast,
+                  duration: MOTION_DURATION.normal,
                   ease: MOTION_EASE.outExpo,
                 }}
                 className="flex min-w-0 gap-3"
@@ -109,11 +110,13 @@ export function ApprovalConversation({
               <Button
                 variant="secondary"
                 size="sm"
+                className="gap-1.5"
                 disabled={!value.trim() || sending}
                 aria-busy={sending}
                 title="Ctrl / Cmd + Enter"
                 onClick={onSend}
               >
+                <SendAnimatedIcon className="h-3.5 w-3.5" />
                 {sending ? '发送中…' : '发送'}
               </Button>
             </div>

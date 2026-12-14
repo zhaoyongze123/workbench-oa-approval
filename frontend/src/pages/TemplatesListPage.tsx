@@ -2,11 +2,16 @@ import { useDirtyNavigation } from '@/lib/view-state';
 import { useSessionViewState } from '@/lib/view-state';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Copy, Layers, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Layers, Power, Search } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/composite/EmptyState';
 import { FormDialog } from '@/components/composite/FormDialog';
+import {
+  CopyAnimatedIcon,
+  PlusAnimatedIcon,
+  SlidersAnimatedIcon,
+} from '@/components/motion';
 import { PresenceSlide, SegmentedFilter } from '@/components/motion/MotionPrimitives';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -29,13 +34,12 @@ import {
 import { api, type AdminTemplate } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
-const CATEGORIES = [
-  { value: 'all', label: '全部分类' },
-  { value: '人事行政', label: '人事行政' },
-  { value: '财务管理', label: '财务管理' },
-  { value: '采购资产', label: '采购资产' },
-  { value: '法务综合', label: '法务综合' },
-  { value: '通用', label: '通用' },
+const DEFAULT_TEMPLATE_CATEGORIES = [
+  '人事行政',
+  '财务管理',
+  '采购管理',
+  '法务综合',
+  '通用',
 ];
 
 export function TemplatesListPage() {
@@ -158,6 +162,30 @@ export function TemplatesListPage() {
     [templatesQuery.data],
   );
 
+  const filterCategories = useMemo(() => {
+    const present = Array.from(
+      new Set(
+        templates
+          .map((t) => (t.category || '').trim())
+          .filter((c): c is string => Boolean(c)),
+      ),
+    );
+    const list = present.length > 0 ? present : DEFAULT_TEMPLATE_CATEGORIES;
+    return [
+      { value: 'all', label: '全部分类' },
+      ...list.map((c) => ({ value: c, label: c })),
+    ];
+  }, [templates]);
+
+  const createCategoryOptions = useMemo(() => {
+    const merged = new Set(DEFAULT_TEMPLATE_CATEGORIES);
+    for (const tpl of templates) {
+      const cat = (tpl.category || '').trim();
+      if (cat) merged.add(cat);
+    }
+    return Array.from(merged);
+  }, [templates]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return templates.filter((t) => {
@@ -192,7 +220,7 @@ export function TemplatesListPage() {
             setCreateOpen(true);
           }}
         >
-          <Plus data-oa-icon-motion="add" className="h-4 w-4" />
+          <PlusAnimatedIcon className="h-4 w-4" />
           新建模板
         </Button>
       </div>
@@ -201,12 +229,12 @@ export function TemplatesListPage() {
         <SegmentedFilter
           layoutId="templates-category-pill"
           value={categoryFilter}
-          options={CATEGORIES}
+          options={filterCategories}
           onChange={setCategoryFilter}
           ariaLabel="模板分类筛选"
         />
-        <div className="relative w-64">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+        <div className="group/search relative w-64">
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground transition-[color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] group-focus-within/search:scale-105 group-focus-within/search:text-foreground" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -216,9 +244,8 @@ export function TemplatesListPage() {
         </div>
       </div>
 
-      <div className="rounded-lg border bg-card">
-        <Table>
-          <TableHeader>
+      <Table>
+        <TableHeader>
             <TableRow>
               <TableHead>模板名称</TableHead>
               <TableHead>分类</TableHead>
@@ -249,8 +276,16 @@ export function TemplatesListPage() {
                 </TableCell>
               </TableRow>
             ) : (
-              filtered.map((tpl) => (
-                <TableRow key={tpl.id}>
+              filtered.map((tpl, idx) => (
+                <TableRow
+                  key={`${categoryFilter}-${tpl.id}`}
+                  className="oa-motion-row-in"
+                  style={
+                    {
+                      '--oa-row-delay': `${Math.min(idx * 28, 180)}ms`,
+                    } as React.CSSProperties
+                  }
+                >
                   <TableCell>
                     <div className="font-medium text-foreground">{tpl.name}</div>
                     <div className="line-clamp-1 text-xs text-muted-foreground">
@@ -275,15 +310,34 @@ export function TemplatesListPage() {
                     </Badge>
                   </TableCell>
                   <TableCell>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={tpl.enabled ? 'default' : 'secondary'}>
-                        {tpl.enabled ? '已启用' : '已停用'}
-                      </Badge>
+                    <Badge
+                      variant={tpl.enabled ? 'success' : 'secondary'}
+                      className="gap-1.5"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'h-1.5 w-1.5 rounded-full',
+                          tpl.enabled
+                            ? 'bg-emerald-500'
+                            : 'bg-muted-foreground/60',
+                        )}
+                      />
+                      {tpl.enabled ? '已启用' : '已停用'}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex items-center justify-end gap-1.5">
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-6 px-2 text-xs text-muted-foreground"
+                        className={cn(
+                          'h-8 gap-1 px-2 text-xs text-muted-foreground',
+                          tpl.enabled
+                            ? 'hover:text-destructive'
+                            : 'hover:text-emerald-600 dark:hover:text-emerald-400',
+                        )}
                         disabled={statusMutation.isPending}
                         onClick={() =>
                           statusMutation.mutate({
@@ -292,12 +346,9 @@ export function TemplatesListPage() {
                           })
                         }
                       >
+                        <Power className="h-3.5 w-3.5" />
                         {tpl.enabled ? '停用' : '启用'}
                       </Button>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex items-center justify-end gap-1.5">
                       <Button
                         type="button"
                         variant="ghost"
@@ -306,7 +357,7 @@ export function TemplatesListPage() {
                         disabled={duplicateMutation.isPending}
                         onClick={() => duplicateMutation.mutate(tpl.id)}
                       >
-                        <Copy data-oa-icon-motion="copy" className="h-3.5 w-3.5" />
+                        <CopyAnimatedIcon className="h-3.5 w-3.5" />
                         复制
                       </Button>
                       <Button
@@ -316,7 +367,7 @@ export function TemplatesListPage() {
                         className="h-8 gap-1 text-xs"
                         onClick={() => void navigate(`/templates/${tpl.id}/studio`)}
                       >
-                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                        <SlidersAnimatedIcon className="h-3.5 w-3.5" />
                         进入设计
                       </Button>
                     </div>
@@ -325,8 +376,7 @@ export function TemplatesListPage() {
               ))
             )}
           </TableBody>
-        </Table>
-      </div>
+      </Table>
 
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <Layers className="h-3.5 w-3.5" />
@@ -360,9 +410,9 @@ export function TemplatesListPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {CATEGORIES.filter((c) => c.value !== 'all').map((c) => (
-                  <SelectItem key={c.value} value={c.value}>
-                    {c.label}
+                {createCategoryOptions.map((cat) => (
+                  <SelectItem key={cat} value={cat}>
+                    {cat}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -385,8 +435,9 @@ export function TemplatesListPage() {
             >
               <span>高级选项（可选）</span>
               <ChevronDown
+                data-oa-icon-static="true"
                 className={cn(
-                  'h-3.5 w-3.5 transition-transform duration-200 ease-[var(--ease-out-expo)]',
+                  'h-3.5 w-3.5 transition-transform duration-[var(--motion-normal)] ease-[var(--ease-spring-glide)]',
                   showAdvanced && 'rotate-180',
                 )}
               />

@@ -1,10 +1,15 @@
 import { useSessionViewState } from '@/lib/view-state';
 import { useState } from 'react';
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Check, CheckCheck, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { toast } from 'sonner';
 import { InstanceDetailSheet } from '@/components/InstanceDetailSheet';
+import {
+  BellAnimatedIcon,
+  CheckDrawIcon,
+  StatefulButton,
+} from '@/components/motion';
 import { CountTick } from '@/components/motion/MotionPrimitives';
 import { DataTablePagination } from '@/components/composite/DataTablePagination';
 import { EmptyState } from '@/components/composite/EmptyState';
@@ -45,6 +50,8 @@ export function NotificationsPage() {
     null,
   );
 
+  const [markAllSuccessCount, setMarkAllSuccessCount] = useState(0);
+
   const listQuery = useQuery({
     queryKey: ['notifications', filter, category, page, pageSize],
     queryFn: () =>
@@ -71,6 +78,7 @@ export function NotificationsPage() {
   const markAllMutation = useMutation({
     mutationFn: api.markAllNotificationsRead,
     onSuccess: async () => {
+      setMarkAllSuccessCount((c) => c + 1);
       toast.success('已将全部消息标为已读');
       await queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
@@ -83,16 +91,20 @@ export function NotificationsPage() {
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold tracking-tight">站内信</h1>
-        <Button
+        {/* 批量已读与单条请求互斥，避免两种写入竞争同一批通知状态。 */}
+        <StatefulButton
           size="sm"
           variant="outline"
           disabled={markAllMutation.isPending || pendingReadIds.length > 0 || unreadCount === 0}
           aria-busy={markAllMutation.isPending}
+          loading={markAllMutation.isPending}
+          successSignal={markAllSuccessCount}
+          idleIcon={<CheckDrawIcon className="h-4 w-4" />}
+          idleLabel="全部标为已读"
+          loadingLabel="处理中…"
+          successLabel="已全部标为已读"
           onClick={() => markAllMutation.mutate()}
-        >
-          <CheckCheck className="h-4 w-4" />
-          {markAllMutation.isPending ? '处理中…' : '全部标为已读'}
-        </Button>
+        />
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -168,7 +180,7 @@ export function NotificationsPage() {
         ) : items.length === 0 ? (
           <Card>
             <EmptyState
-              icon={<Bell className="h-5 w-5" />}
+              icon={<BellAnimatedIcon className="h-5 w-5" />}
               title={filter === 'unread' ? '暂无未读消息' : '暂无站内信通知'}
               description="有新的待办提醒或审批进度变更时会第一时间通知你。"
             />
@@ -179,18 +191,18 @@ export function NotificationsPage() {
               <m.div
                 key={n.id}
                 layout="position"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.985, y: -4 }}
+                initial={{ opacity: 0, y: 10, scale: 0.99 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.97, y: -6 }}
                 transition={{
                   layout: MOTION_SPRING.gentle,
-                  duration: MOTION_DURATION.fast,
-                  delay: getStaggerDelay(idx, 24, 140),
+                  duration: MOTION_DURATION.normal,
+                  delay: getStaggerDelay(idx, 32, 192),
                   ease: MOTION_EASE.outExpo,
                 }}
               >
                 <Card
-                  className="flex flex-col items-start justify-between gap-3 p-4 sm:flex-row sm:items-center sm:gap-4 transition-[background-color,border-color,scale] duration-150 ease-[var(--ease-out-expo)] hover:border-foreground/15 hover:bg-accent/30 active:scale-[0.995] cursor-pointer"
+                  className="flex flex-col items-start justify-between gap-3 p-4 transition-[background-color,border-color,box-shadow,transform,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] hover:-translate-y-0.5 hover:border-foreground/15 hover:bg-accent/30 hover:shadow-xs active:translate-y-0 active:scale-[0.99] motion-reduce:hover:translate-y-0 motion-reduce:active:scale-none cursor-pointer sm:flex-row sm:items-center sm:gap-4"
                   onClick={() => {
                     if (n.isRead === 0 && !pendingReadIds.includes(n.id) && !markAllMutation.isPending) markReadMutation.mutate(n.id);
                     setSelectedInstanceId(n.instanceId);
@@ -231,7 +243,7 @@ export function NotificationsPage() {
                           markReadMutation.mutate(n.id);
                         }}
                       >
-                        <Check className="h-3.5 w-3.5" />
+                        <CheckDrawIcon className="h-3.5 w-3.5" />
                         {pendingReadIds.includes(n.id) ? '标记中…' : '标为已读'}
                       </Button>
                     )}

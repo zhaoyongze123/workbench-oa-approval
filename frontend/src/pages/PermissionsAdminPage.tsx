@@ -138,9 +138,8 @@ export function PermissionsAdminPage() {
         </TabsList>
 
         <TabsContent value="templates" className="mt-4">
-          <div className="rounded-lg border bg-card">
-            <Table>
-              <TableHeader>
+          <Table>
+            <TableHeader>
                 <TableRow>
                   <TableHead>审批模板</TableHead>
                   <TableHead>分类</TableHead>
@@ -166,7 +165,7 @@ export function PermissionsAdminPage() {
                         <Badge variant="outline">{tpl.category}</Badge>
                       </TableCell>
                       <TableCell>
-                        <Badge variant={isRestricted ? 'secondary' : 'default'}>
+                        <Badge variant={isRestricted ? 'warning' : 'success'}>
                           {isRestricted
                             ? `指定范围（${policy.allowedUserIds?.length ?? 0} 人 / ${policy.allowedGroupIds?.length ?? 0} 组）`
                             : '全员可发起'}
@@ -180,7 +179,10 @@ export function PermissionsAdminPage() {
                           className="h-8 gap-1 text-xs"
                           onClick={() => openPolicyDialog(tpl)}
                         >
-                          <SlidersHorizontal className="h-3.5 w-3.5" />
+                          <SlidersHorizontal
+                            data-oa-icon-motion="settings"
+                            className="h-3.5 w-3.5"
+                          />
                           配置范围
                         </Button>
                       </TableCell>
@@ -188,25 +190,13 @@ export function PermissionsAdminPage() {
                   );
                 })}
               </TableBody>
-            </Table>
-          </div>
-
-          <DataTablePagination
-            page={auditPage}
-            pageSize={auditPageSize}
-            total={auditQuery.data?.total ?? 0}
-            onPageChange={setAuditPage}
-            onPageSizeChange={(size) => {
-              setAuditPageSize(size);
-              setAuditPage(1);
-            }}
-          />
+          </Table>
         </TabsContent>
 
         <TabsContent value="audit" className="mt-4 space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-64">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <div className="group/search relative w-64">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground transition-[color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] group-focus-within/search:scale-105 group-focus-within/search:text-foreground" />
               <Input
                 value={auditSearch}
                 onChange={(e) => {
@@ -237,9 +227,8 @@ export function PermissionsAdminPage() {
             </Select>
           </div>
 
-          <div className="rounded-lg border bg-card">
-            <Table>
-              <TableHeader>
+          <Table>
+            <TableHeader>
                 <TableRow>
                   <TableHead>时间</TableHead>
                   <TableHead>操作人</TableHead>
@@ -286,8 +275,7 @@ export function PermissionsAdminPage() {
                   </TableRow>
                 )}
               </TableBody>
-            </Table>
-          </div>
+          </Table>
 
           <DataTablePagination
             page={auditPage}
@@ -334,10 +322,10 @@ export function PermissionsAdminPage() {
                 disabled={policyMutation.isPending}
                 onClick={() => setPolicyMode('all')}
                 className={cn(
-                  'rounded-lg border p-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed',
+                  'rounded-lg border p-3 text-left transition-[background-color,border-color,box-shadow,transform,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] active:scale-[0.985] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed motion-reduce:active:scale-none',
                   policyMode === 'all'
-                    ? 'border-primary bg-accent/60'
-                    : 'hover:bg-muted/40',
+                    ? 'border-primary bg-accent/60 shadow-xs'
+                    : 'hover:-translate-y-0.5 hover:border-foreground/20 hover:bg-muted/40 hover:shadow-xs motion-reduce:hover:translate-y-0',
                 )}
               >
                 <div className="text-xs font-semibold">全员可发起</div>
@@ -351,10 +339,10 @@ export function PermissionsAdminPage() {
                 disabled={policyMutation.isPending}
                 onClick={() => setPolicyMode('restricted')}
                 className={cn(
-                  'rounded-lg border p-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed',
+                  'rounded-lg border p-3 text-left transition-[background-color,border-color,box-shadow,transform,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] active:scale-[0.985] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 disabled:cursor-not-allowed motion-reduce:active:scale-none',
                   policyMode === 'restricted'
-                    ? 'border-primary bg-accent/60'
-                    : 'hover:bg-muted/40',
+                    ? 'border-primary bg-accent/60 shadow-xs'
+                    : 'hover:-translate-y-0.5 hover:border-foreground/20 hover:bg-muted/40 hover:shadow-xs motion-reduce:hover:translate-y-0',
                 )}
               >
                 <div className="text-xs font-semibold">指定成员/用户组</div>

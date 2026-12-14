@@ -20,26 +20,68 @@ export function normalizeToFlowV2(
     return flowConfig;
   }
   const legacyStages = 'stages' in flowConfig ? flowConfig.stages : [];
+  // 先占住全部V1业务节点ID；仅为新增包装、分支和端点分配补位ID。
+  const reservedIds = new Set(legacyStages.map((stage) => stage.id));
+  const allocateGeneratedId = (baseId: string) => {
+    let id = baseId;
+    let suffix = 2;
+    while (reservedIds.has(id)) {
+      id = `${baseId}_${suffix}`;
+      suffix += 1;
+    }
+    reservedIds.add(id);
+    return id;
+  };
+  const startId = allocateGeneratedId('start_0');
+  const convertedNodes: FlowNodeV2[] = legacyStages.map((s): FlowNodeV2 => {
+    const approvalNode: FlowNodeV2 = {
+      id: s.id,
+      kind: 'approval',
+      data: {
+        title: s.name,
+        mode: s.mode,
+        assigneeType: s.assigneeType ?? 'users',
+        assigneeIds: s.assigneeIds ?? [],
+        assigneeRole: s.assigneeRole,
+        emptyApproverPolicy: 'admin',
+      },
+    };
+    const rawCondition = s.conditionFeel?.trim();
+    if (!rawCondition) {
+      return approvalNode;
+    }
+    return {
+      id: allocateGeneratedId(`cond_${s.id}`),
+      kind: 'condition_split',
+      data: { title: `${s.name}条件判断` },
+      branches: [
+        {
+          id: allocateGeneratedId(`branch_${s.id}_match`),
+          kind: 'condition_branch',
+          data: {
+            title: `满足条件进入${s.name}`,
+            conditionFeel: rawCondition,
+          },
+          branches: [approvalNode],
+        },
+        {
+          id: allocateGeneratedId(`branch_${s.id}_default`),
+          kind: 'condition_branch',
+          data: {
+            title: '其他情况（直接跳过）',
+          },
+          branches: [],
+        },
+      ],
+    };
+  });
+  const endId = allocateGeneratedId('end_0');
   return {
     schemaVersion: 2,
     nodes: [
-      { id: 'start_0', kind: 'start', data: { title: '发起人' } },
-      ...legacyStages.map(
-        (s): FlowNodeV2 => ({
-          id: s.id,
-          kind: 'approval',
-          data: {
-            title: s.name,
-            mode: s.mode,
-            assigneeType: s.assigneeType ?? 'users',
-            assigneeIds: s.assigneeIds ?? [],
-            assigneeRole: s.assigneeRole,
-            conditionFeel: s.conditionFeel,
-            emptyApproverPolicy: 'admin',
-          },
-        }),
-      ),
-      { id: 'end_0', kind: 'end', data: { title: '流程结束' } },
+      { id: startId, kind: 'start', data: { title: '发起人' } },
+      ...convertedNodes,
+      { id: endId, kind: 'end', data: { title: '流程结束' } },
     ],
   };
 }

@@ -16,7 +16,7 @@ export function DialogOverlay({
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>) {
   return (
     <DialogPrimitive.Overlay
-      className={cn('oa-motion-overlay fixed inset-0 z-50 bg-foreground/20 backdrop-blur-[2px]', className)}
+      className={cn('oa-motion-overlay fixed inset-0 z-50 bg-foreground/20 backdrop-blur-[3px]', className)}
       {...props}
     />
   );
@@ -38,7 +38,7 @@ export function DialogContent({
       <DialogOverlay />
       <DialogPrimitive.Content
         className={cn(
-          'oa-motion-dialog fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-card text-card-foreground ring-1 ring-border/60 shadow-2xl focus:outline-none',
+          'oa-motion-dialog fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-card p-6 text-card-foreground ring-1 ring-border/60 shadow-2xl focus:outline-none',
           className,
         )}
         {...props}
@@ -46,10 +46,12 @@ export function DialogContent({
       >
         {children}
         {showCloseButton && (
-          <Hint label="关闭"><DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 transition-[opacity,background-color,transform,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] hover:bg-accent hover:opacity-100 active:scale-90 motion-reduce:active:scale-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer">
-            <X data-oa-icon-motion="close" className="h-4 w-4" />
-            <span className="sr-only">关闭</span>
-          </DialogPrimitive.Close></Hint>
+          <Hint label="关闭">
+            <DialogPrimitive.Close className="absolute right-3.5 top-3.5 rounded-md p-1.5 opacity-70 transition-[opacity,background-color,transform,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] hover:bg-accent hover:opacity-100 active:scale-85 motion-reduce:active:scale-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer">
+              <X data-oa-icon-motion="close" className="h-4 w-4" />
+              <span className="sr-only">关闭</span>
+            </DialogPrimitive.Close>
+          </Hint>
         )}
       </DialogPrimitive.Content>
     </DialogPortal>
