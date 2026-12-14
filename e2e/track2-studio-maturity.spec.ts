@@ -82,7 +82,7 @@ test.describe('Track-2: Form & Workflow Studio Maturity E2E', () => {
     // 4. Unified validation catches unconfigured workflow node
     await page.getByRole('button', { name: '发布版本' }).click();
     await expect(page.getByText(/配置校验未通过/)).toBeVisible();
-    await expect(page.getByText(/待配置审批节点.*未指定成员/)).toBeVisible();
+    await expect(page.getByText('待配置审批节点：尚未指定审批或办理成员。', { exact: true })).toBeVisible();
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, '02-validation-checklist-dialog.png'),
       fullPage: true,

@@ -7,10 +7,11 @@ import {
   useReactTable,
   type ColumnDef,
 } from '@tanstack/react-table';
-import { CheckCheck, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { RefreshCw, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { InstanceDetailSheet } from '@/components/InstanceDetailSheet';
+import { CheckDrawIcon, PlusAnimatedIcon } from '@/components/motion';
 import { CountTick, PresenceSlide } from '@/components/motion/MotionPrimitives';
 import { StatusBadge } from '@/components/StatusBadge';
 import { DataTablePagination } from '@/components/composite/DataTablePagination';
@@ -274,7 +275,7 @@ export function WorkbenchPage() {
       },
     ];
 
-    if (activeScope !== 'todo') {
+    if (activeScope !== 'todo' || selectableTodoRows.length === 0) {
       return baseCols;
     }
 
@@ -351,7 +352,7 @@ export function WorkbenchPage() {
         <h1 className="text-xl font-semibold tracking-tight">审批工作台</h1>
         <Button asChild size="sm">
           <Link to="/new">
-            <Plus data-oa-icon-motion="add" className="h-4 w-4" />
+            <PlusAnimatedIcon className="h-4 w-4" />
             发起审批
           </Link>
         </Button>
@@ -406,8 +407,8 @@ export function WorkbenchPage() {
         </Tabs>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-56">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <div className="group/search relative w-56">
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground transition-[color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] group-focus-within/search:scale-105 group-focus-within/search:text-foreground" />
             <Input
               ref={searchInputRef}
               placeholder="搜索标题或单号…"
@@ -517,7 +518,7 @@ export function WorkbenchPage() {
               disabled={batchApproveMutation.isPending}
               onClick={() => setBatchConfirmOpen(true)}
             >
-              <CheckCheck className="h-4 w-4" />
+              <CheckDrawIcon className="h-4 w-4" />
               批量同意
             </Button>
           </div>
@@ -596,11 +597,16 @@ export function WorkbenchPage() {
                 </TableCell>
               </TableRow>
             ) : (
-              table.getRowModel().rows.map((row) => (
+              table.getRowModel().rows.map((row, idx) => (
                 <TableRow
-                  key={row.id}
+                  key={`${activeScope}-${page}-${row.original.id}`}
                   data-testid={`instance-row-${row.original.id}`}
-                  className="cursor-pointer"
+                  className="oa-motion-row-in cursor-pointer"
+                  style={
+                    {
+                      '--oa-row-delay': `${Math.min(idx * 28, 180)}ms`,
+                    } as React.CSSProperties
+                  }
                   onClick={() => setSelectedId(row.original.id)}
                 >
                   {row.getVisibleCells().map((cell) => (

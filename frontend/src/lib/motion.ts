@@ -8,44 +8,103 @@
  */
 
 export const MOTION_DURATION = {
-  instant: 0.09,
-  fast: 0.15,
-  normal: 0.22,
-  moderate: 0.3,
-  slow: 0.42,
+  instant: 0.1,
+  fast: 0.17,
+  normal: 0.25,
+  moderate: 0.34,
+  slow: 0.46,
 } as const;
 
 export const MOTION_EASE = {
   outExpo: [0.16, 1, 0.3, 1] as const,
   outQuint: [0.22, 1, 0.36, 1] as const,
   inOutCubic: [0.65, 0, 0.35, 1] as const,
+  springGlide: [0.25, 1.12, 0.35, 1] as const,
+  springTactile: [0.22, 1.28, 0.36, 1] as const,
   springSnappy: [0.34, 1.56, 0.64, 1] as const,
 } as const;
 
 export const MOTION_SPRING = {
   indicator: {
     type: 'spring' as const,
-    stiffness: 520,
-    damping: 38,
+    stiffness: 440,
+    damping: 30,
     mass: 0.85,
   },
   snappy: {
     type: 'spring' as const,
-    stiffness: 460,
-    damping: 32,
-    mass: 0.9,
+    stiffness: 420,
+    damping: 24,
+    mass: 0.8,
   },
   gentle: {
     type: 'spring' as const,
-    stiffness: 320,
-    damping: 30,
-    mass: 1,
+    stiffness: 300,
+    damping: 26,
+    mass: 0.95,
+  },
+  sheet: {
+    type: 'spring' as const,
+    stiffness: 340,
+    damping: 32,
+    mass: 0.9,
   },
 } as const;
 
+/**
+ * Calibrated springs for multi-part SVG path animations (lucide-animated pattern).
+ */
+export const MOTION_ICON_SPRING = {
+  mechanical: {
+    type: 'spring' as const,
+    stiffness: 360,
+    damping: 19,
+    mass: 0.85,
+  },
+  bouncy: {
+    type: 'spring' as const,
+    stiffness: 420,
+    damping: 15,
+    mass: 0.75,
+  },
+  fluid: {
+    type: 'spring' as const,
+    stiffness: 260,
+    damping: 22,
+    mass: 0.9,
+  },
+  strokeDraw: {
+    duration: 0.28,
+    ease: MOTION_EASE.outExpo,
+  },
+} as const;
+
+/**
+ * Optical blur-fade swap transition (ChatGPT / Linear / Vercel signature).
+ */
+export const MOTION_MORPH_TRANSITION = {
+  duration: 0.18,
+  ease: MOTION_EASE.outExpo,
+} as const;
+
+/**
+ * Default hold time (ms) for transient success confirmation states (e.g., Copy -> Checkmark).
+ */
+export const TRANSIENT_FEEDBACK_MS = 1650;
+
+/**
+ * Clamps transient feedback hold duration into a responsive, readable UX window.
+ */
+export function resolveTransientFeedbackMs(durationMs?: number): number {
+  if (durationMs === undefined || !Number.isFinite(durationMs)) {
+    return TRANSIENT_FEEDBACK_MS;
+  }
+  return Math.max(600, Math.min(4000, Math.round(durationMs)));
+}
+
 export const MOTION_STAGGER = {
-  stepMs: 32,
-  maxDelayMs: 220,
+  stepMs: 40,
+  maxDelayMs: 240,
 } as const;
 
 /**

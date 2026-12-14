@@ -173,9 +173,8 @@ export function AdminAttachmentManager() {
           </Select>
         </div>
 
-        <div className="overflow-x-auto rounded-md border">
-          <Table>
-            <TableHeader>
+        <Table>
+          <TableHeader>
               <TableRow>
                 <TableHead className="text-xs">文件名</TableHead>
                 <TableHead className="text-xs">类型 / 大小</TableHead>
@@ -290,8 +289,7 @@ export function AdminAttachmentManager() {
                 ))
               )}
             </TableBody>
-          </Table>
-        </div>
+        </Table>
 
         {data && data.total > pageSize && (
           <div className="flex items-center justify-between text-xs text-muted-foreground">

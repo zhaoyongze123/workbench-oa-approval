@@ -29,11 +29,15 @@ export const TabsList = React.forwardRef<
     const pillEl = indicatorRef.current;
     if (!listEl || !pillEl) return;
 
+    let rafId: number | null = null;
+    let lastMetrics = '';
+
     const updateIndicator = (animate: boolean) => {
       const activeTab = listEl.querySelector<HTMLElement>('[role="tab"][data-state="active"]');
       if (!activeTab) {
         pillEl.style.opacity = '0';
         listEl.removeAttribute('data-has-indicator');
+        lastMetrics = '';
         return;
       }
 
@@ -43,6 +47,11 @@ export const TabsList = React.forwardRef<
 
       const x = tabRect.left - listRect.left + listEl.scrollLeft;
       const y = tabRect.top - listRect.top + listEl.scrollTop;
+      const metricsKey = `${tabRect.width.toFixed(2)}:${tabRect.height.toFixed(2)}:${x.toFixed(2)}:${y.toFixed(2)}`;
+      if (metricsKey === lastMetrics && listEl.getAttribute('data-has-indicator') === 'true') {
+        return;
+      }
+      lastMetrics = metricsKey;
 
       if (!animate) {
         pillEl.style.transitionDuration = '0ms';
@@ -63,6 +72,16 @@ export const TabsList = React.forwardRef<
       }
     };
 
+    const scheduleIndicatorUpdate = (animate: boolean) => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        updateIndicator(animate);
+      });
+    };
+
     updateIndicator(initializedRef.current);
     initializedRef.current = true;
 
@@ -77,11 +96,14 @@ export const TabsList = React.forwardRef<
     });
 
     const resizeObserver = new ResizeObserver(() => {
-      updateIndicator(false);
+      scheduleIndicatorUpdate(false);
     });
     resizeObserver.observe(listEl);
 
     return () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
       mutationObserver.disconnect();
       resizeObserver.disconnect();
     };
@@ -100,7 +122,7 @@ export const TabsList = React.forwardRef<
         ref={indicatorRef}
         aria-hidden="true"
         data-testid="tabs-active-indicator"
-        className="pointer-events-none absolute left-0 top-0 z-0 rounded-md bg-background opacity-0 shadow-xs transition-[transform,width,height,opacity] duration-220 ease-[var(--ease-out-expo)]"
+        className="pointer-events-none absolute left-0 top-0 z-0 rounded-md bg-card opacity-0 ring-1 ring-border/60 shadow-xs transition-[transform,width,height,opacity] duration-[260ms] ease-[var(--ease-spring-glide)]"
       />
       {children}
     </TabsPrimitive.List>
@@ -115,7 +137,7 @@ export const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      'relative z-10 inline-flex items-center justify-center whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium transition-colors duration-150 ease-[var(--ease-out-expo)] hover:text-foreground/80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs group-data-[has-indicator=true]/tabs-list:data-[state=active]:bg-transparent group-data-[has-indicator=true]/tabs-list:data-[state=active]:shadow-none cursor-pointer',
+      'relative z-10 inline-flex items-center justify-center whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium transition-[color,transform,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] hover:text-foreground active:scale-[0.97] motion-reduce:active:scale-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs group-data-[has-indicator=true]/tabs-list:data-[state=active]:bg-transparent group-data-[has-indicator=true]/tabs-list:data-[state=active]:shadow-none cursor-pointer',
       className,
     )}
     {...props}

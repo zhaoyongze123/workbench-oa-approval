@@ -14,14 +14,17 @@ export const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'group flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-2xs transition-[border-color,box-shadow,background-color] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] placeholder:text-muted-foreground hover:border-muted-foreground/40 focus:outline-none focus:ring-2 focus:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate cursor-pointer',
+      'group flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-card px-3 py-1.5 text-sm shadow-2xs transition-[border-color,box-shadow,background-color,transform,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] placeholder:text-muted-foreground hover:border-foreground/25 active:scale-[0.99] motion-reduce:active:scale-none focus:outline-none focus:border-foreground/45 focus:ring-[3px] focus:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate cursor-pointer',
       className,
     )}
     {...props}
   >
     {children}
     <SelectPrimitive.Icon asChild>
-      <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-[transform,rotate] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] group-data-[state=open]:rotate-180" />
+      <ChevronDown
+        data-oa-icon-static="true"
+        className="h-4 w-4 shrink-0 text-muted-foreground transition-[transform,rotate,color] duration-[var(--motion-normal)] ease-[var(--ease-spring-glide)] group-hover:text-foreground group-data-[state=open]:rotate-180"
+      />
     </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 ));
@@ -36,7 +39,7 @@ export const SelectContent = React.forwardRef<
       ref={ref}
       position={position}
       className={cn(
-        'oa-motion-popover relative z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-md',
+        'oa-motion-popover relative z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground ring-1 ring-border/60 shadow-lg',
         position === 'popper' &&
           'data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1',
         className,
@@ -64,7 +67,7 @@ export const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex w-full cursor-pointer select-none items-center rounded-sm py-1.5 pl-7 pr-2 text-sm outline-none transition-colors duration-100 focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+      'relative flex w-full cursor-pointer select-none items-center rounded-md py-1.5 pl-7 pr-2 text-sm outline-none transition-[background-color,color] duration-[var(--motion-instant)] ease-[var(--ease-out-expo)] focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
       className,
     )}
     {...props}

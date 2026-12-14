@@ -1,23 +1,29 @@
 import { ViewStateContext, DirtyNavigationContext, createViewStateStore, type NavigationRisk } from '@/lib/view-state';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentType, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  BarChart3,
-  Bell,
   CheckSquare,
-  FilePlus2,
-  Inbox,
   Moon,
   PanelLeft,
-  Settings,
-  Settings2,
-  ShieldCheck,
   Sun,
-  Users,
 } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { NavLink, Outlet, useLocation, useNavigate, useNavigationType, useBlocker } from 'react-router-dom';
+import {
+  BarChartAnimatedIcon,
+  BellAnimatedIcon,
+  FilePlusAnimatedIcon,
+  IconMotionProvider,
+  InboxAnimatedIcon,
+  MorphIcon,
+  SettingsAnimatedIcon,
+  ShieldCheckAnimatedIcon,
+  SlidersAnimatedIcon,
+  UsersAnimatedIcon,
+  useIconMotionHost,
+  type AnimatedIconProps,
+} from '@/components/motion';
 import {
   CountTick,
   PageTransition,
@@ -200,87 +206,39 @@ export function AppShell() {
     return () => narrowViewport.removeEventListener('change', collapseForNarrowViewport);
   }, []);
 
-  const dailyNavItems = [
-    { to: '/', label: '审批工作台', icon: Inbox, end: true },
-    { to: '/new', label: '发起审批', icon: FilePlus2 },
+  const dailyNavItems: Array<SidebarNavItemConfig> = [
+    { to: '/', label: '审批工作台', icon: InboxAnimatedIcon, end: true },
+    { to: '/new', label: '发起审批', icon: FilePlusAnimatedIcon },
     {
       to: '/notifications',
       label: '站内信',
-      icon: Bell,
+      icon: BellAnimatedIcon,
       badge: unreadCount > 0 ? unreadCount : undefined,
     },
   ];
 
-  const adminNavItems = [
+  const adminNavItems: Array<SidebarNavItemConfig> = [
     ...(ability.can('manage', 'Template') || currentUser?.role === 'admin'
-      ? [{ to: '/templates', label: '模板管理', icon: Settings2, end: false }]
+      ? [{ to: '/templates', label: '模板管理', icon: SlidersAnimatedIcon, end: false }]
       : []),
     ...(ability.can('manage', 'User') || currentUser?.role === 'admin'
-      ? [{ to: '/admin/users', label: '用户管理', icon: Users, end: false }]
+      ? [{ to: '/admin/users', label: '用户管理', icon: UsersAnimatedIcon, end: false }]
       : []),
     ...(ability.can('read', 'Analytics') || currentUser?.role === 'admin'
-      ? [{ to: '/admin/analytics', label: '统计分析', icon: BarChart3, end: false }]
+      ? [{ to: '/admin/analytics', label: '统计分析', icon: BarChartAnimatedIcon, end: false }]
       : []),
     ...(ability.can('read', 'AuditLog') || currentUser?.role === 'admin'
-      ? [{ to: '/admin/permissions', label: '权限管理', icon: ShieldCheck, end: false }]
+      ? [{ to: '/admin/permissions', label: '权限管理', icon: ShieldCheckAnimatedIcon, end: false }]
       : []),
     ...(ability.can('manage', 'Settings') || currentUser?.role === 'admin'
-      ? [{ to: '/admin/settings', label: '系统设置', icon: Settings, end: false }]
+      ? [{ to: '/admin/settings', label: '系统设置', icon: SettingsAnimatedIcon, end: false }]
       : []),
   ];
 
   const requestNavigation = (to: string) => { if (to !== location.pathname) void navigate(to); };
 
-  // Radix asChild 会合并 className；NavLink 必须传字符串，避免回调被转成 DOM 文本而丢失定位。
-  const renderNavItem = (item: {
-    to: string;
-    label: string;
-    icon: typeof Inbox;
-    end?: boolean;
-    badge?: number;
-  }) => (
-    <Hint key={item.to} label={collapsed ? item.label : undefined} side="right">
-    <NavLink
-      to={item.to}
-      end={item.end}
-      aria-label={item.label}
-      className={
-        cn(
-          'relative flex items-center rounded-md px-2.5 py-2 text-sm font-medium transition-[color,background-color,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          collapsed ? 'justify-center' : 'justify-between',
-          'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground aria-[current=page]:text-sidebar-accent-foreground',
-        )
-      }
-    >
-      {({ isActive }) => (
-        <>
-          {isActive && (
-            <m.span
-              layoutId="oa-sidebar-active-pill"
-              aria-hidden="true"
-              transition={MOTION_SPRING.indicator}
-              className="pointer-events-none absolute inset-0 rounded-md bg-sidebar-accent"
-            />
-          )}
-          <span className="relative z-10 flex items-center gap-2.5">
-            <item.icon className="h-4 w-4 shrink-0" />
-            {collapsed && item.badge !== undefined && (
-              <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-destructive" />
-            )}
-            {!collapsed && <span>{item.label}</span>}
-          </span>
-          {!collapsed && item.badge !== undefined && (
-            <Badge
-              variant="secondary"
-              className="relative z-10 h-5 min-w-5 justify-center px-1.5 text-[11px]"
-            >
-              <CountTick value={item.badge} />
-            </Badge>
-          )}
-        </>
-      )}
-    </NavLink>
-    </Hint>
+  const renderNavItem = (item: SidebarNavItemConfig) => (
+    <SidebarNavItem key={item.to} item={item} collapsed={collapsed} />
   );
 
   const handleSwitchDevUser = (userId: string) => {
@@ -314,7 +272,7 @@ export function AppShell() {
             collapsed ? 'justify-center' : 'gap-2.5',
           )}
         >
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground shadow-2xs">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground shadow-2xs transition-transform duration-[var(--motion-fast)] ease-[var(--ease-spring-tactile)] hover:scale-105">
             <CheckSquare className="h-4 w-4" />
           </div>
           {!collapsed && (
@@ -353,7 +311,7 @@ export function AppShell() {
             to="/me"
             aria-label="个人中心"
             className={cn(
-              'relative flex items-center gap-2.5 rounded-md px-1.5 py-1.5 transition-colors duration-150 ease-[var(--ease-out-expo)] hover:bg-sidebar-accent/60 active:scale-[0.985]',
+              'group/profile relative flex items-center gap-2.5 rounded-md px-1.5 py-1.5 transition-[color,background-color,transform,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] hover:bg-sidebar-accent/65 active:scale-[0.97] motion-reduce:active:scale-none',
               collapsed && 'justify-center',
               location.pathname === '/me' && 'text-sidebar-accent-foreground',
             )}
@@ -363,10 +321,10 @@ export function AppShell() {
                 layoutId="oa-sidebar-active-pill"
                 aria-hidden="true"
                 transition={MOTION_SPRING.indicator}
-                className="pointer-events-none absolute inset-0 rounded-md bg-sidebar-accent"
+                className="pointer-events-none absolute inset-0 rounded-md bg-sidebar-accent ring-1 ring-sidebar-border/60 shadow-2xs"
               />
             )}
-            <span aria-hidden="true" className="relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-sidebar-accent text-xs font-medium text-foreground">
+            <span aria-hidden="true" className="relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-sidebar-accent text-xs font-medium text-foreground transition-[transform,border-color] duration-[var(--motion-fast)] ease-[var(--ease-spring-tactile)] group-hover/profile:scale-105 group-hover/profile:border-foreground/25">
               {(currentUser?.displayName ?? 'U').slice(0, 1)}
             </span>
             {!collapsed && (
@@ -395,7 +353,7 @@ export function AppShell() {
               <Select value={getDevUserId()} onValueChange={handleSwitchDevUser}>
                 <SelectTrigger
                   data-testid="dev-user-switch"
-                  className="h-8 bg-background text-xs"
+                  className="h-8 bg-card text-xs"
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -413,7 +371,7 @@ export function AppShell() {
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="relative flex h-14 shrink-0 items-center justify-between border-b border-border bg-background/95 px-3 backdrop-blur sm:px-6">
+        <header className="relative flex h-14 shrink-0 items-center justify-between border-b border-border bg-card/90 px-3 backdrop-blur sm:px-6">
           <div className="flex items-center gap-3">
             <Button
               variant="ghost"
@@ -424,8 +382,9 @@ export function AppShell() {
               onClick={() => setCollapsed((v) => !v)}
             >
               <PanelLeft
+                data-oa-icon-static="true"
                 className={cn(
-                  'h-4 w-4 transition-[transform,scale] duration-[var(--motion-normal)] ease-[var(--ease-out-expo)]',
+                  'h-4 w-4 transition-[transform,scale] duration-[var(--motion-normal)] ease-[var(--ease-spring-glide)]',
                   collapsed && '-scale-x-100',
                 )}
               />
@@ -437,10 +396,10 @@ export function AppShell() {
               <AnimatePresence mode="wait" initial={false}>
                 <m.span
                   key={pageTitle}
-                  initial={{ opacity: 0, y: 4 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.outExpo }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.springGlide }}
                   className="inline-block font-medium text-foreground"
                 >
                   {pageTitle}
@@ -459,18 +418,13 @@ export function AppShell() {
               aria-pressed={isDark}
               onClick={toggleTheme}
             >
-              <AnimatePresence mode="wait" initial={false}>
-                <m.span
-                  key={isDark ? 'sun' : 'moon'}
-                  initial={{ opacity: 0, rotate: -35, scale: 0.75 }}
-                  animate={{ opacity: 1, rotate: 0, scale: 1 }}
-                  exit={{ opacity: 0, rotate: 35, scale: 0.75 }}
-                  transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.outExpo }}
-                  className="inline-flex items-center justify-center"
-                >
-                  {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-                </m.span>
-              </AnimatePresence>
+              <MorphIcon iconKey={isDark ? 'sun' : 'moon'}>
+                {isDark ? (
+                  <Sun data-oa-icon-static="true" className="h-4 w-4" />
+                ) : (
+                  <Moon data-oa-icon-static="true" className="h-4 w-4" />
+                )}
+              </MorphIcon>
             </Button>
           </div>
           <TopLoadingBar />
@@ -523,5 +477,71 @@ export function AppShell() {
     </DirtyNavigationContext.Provider>
     </ViewStateContext.Provider>
     </AbilityProvider>
+  );
+}
+
+interface SidebarNavItemConfig {
+  to: string;
+  label: string;
+  icon: ComponentType<AnimatedIconProps>;
+  end?: boolean;
+  badge?: number;
+}
+
+function SidebarNavItem({
+  item,
+  collapsed,
+}: {
+  item: SidebarNavItemConfig;
+  collapsed: boolean;
+}) {
+  const { signal, handlers } = useIconMotionHost<HTMLAnchorElement>();
+
+  // Tooltip 的 asChild 需要字符串类名，防止 NavLink 回调被转成文本并丢失定位。
+  return (
+    <IconMotionProvider value={signal}>
+      <Hint label={collapsed ? item.label : undefined} side="right">
+      <NavLink
+        to={item.to}
+        end={item.end}
+        aria-label={item.label}
+        {...handlers}
+        className={cn(
+            'relative flex items-center rounded-md px-2.5 py-2 text-sm font-medium transition-[color,background-color,transform,scale] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] active:scale-[0.97] motion-reduce:active:scale-none',
+            collapsed ? 'justify-center' : 'justify-between',
+            'text-muted-foreground hover:bg-sidebar-accent/65 hover:text-sidebar-foreground aria-[current=page]:text-sidebar-accent-foreground',
+          )
+        }
+      >
+        {({ isActive }) => (
+          <>
+            {isActive && (
+              <m.span
+                layoutId="oa-sidebar-active-pill"
+                aria-hidden="true"
+                transition={MOTION_SPRING.indicator}
+                className="pointer-events-none absolute inset-0 rounded-md bg-sidebar-accent ring-1 ring-sidebar-border/60 shadow-2xs"
+              />
+            )}
+            <span className="relative z-10 flex items-center gap-2.5">
+              <item.icon className="h-4 w-4 shrink-0" />
+              {collapsed && item.badge !== undefined && (
+                <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-destructive" />
+              )}
+              {!collapsed && <span className="truncate">{item.label}</span>}
+            </span>
+            {!collapsed && item.badge !== undefined && (
+              <Badge
+                variant="secondary"
+                className="relative z-10 h-5 min-w-5 justify-center px-1.5 text-[11px]"
+              >
+                <CountTick value={item.badge} />
+              </Badge>
+            )}
+          </>
+        )}
+      </NavLink>
+      </Hint>
+    </IconMotionProvider>
   );
 }

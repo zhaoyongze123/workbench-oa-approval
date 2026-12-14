@@ -4,17 +4,17 @@ import Form from '@rjsf/shadcn';
 import type { RJSFSchema } from '@rjsf/utils';
 import validator from '@rjsf/validator-ajv8';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  ArrowRightLeft,
-  BellRing,
-  Check,
-  CopyPlus,
-  CornerUpLeft,
-  RotateCcw,
-} from 'lucide-react';
+import { ArrowRightLeft, CornerUpLeft } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import {
+  BellAnimatedIcon,
+  CheckDrawIcon,
+  CopyAnimatedIcon,
+  StatefulButton,
+  UndoAnimatedIcon,
+} from '@/components/motion';
 import { MemberGroupPicker } from '@/components/composite/MemberGroupPicker';
 import { BusinessDetailDrawer } from '@/components/composite/BusinessDetailDrawer';
 import { FormDialog } from '@/components/composite/FormDialog';
@@ -80,6 +80,7 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
   >(null);
   const [returnTargetStageId, setReturnTargetStageId] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
+  const [remindSuccessCount, setRemindSuccessCount] = useState(0);
 
   const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me });
   const preferencesQuery = useQuery({
@@ -264,6 +265,7 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
   const remindMutation = useMutation({
     mutationFn: () => api.remindInstance(instanceId!),
     onSuccess: async (res) => {
+      setRemindSuccessCount((c) => c + 1);
       toast.success(`已向 ${res.remindedUserIds.length} 位待审批人发送催办提醒`);
       await invalidateAll();
     },
@@ -425,7 +427,7 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
         className="shrink-0 text-xs text-muted-foreground"
         onClick={() => {
           const progress = document.getElementById('approval-progress');
-          progress?.scrollIntoView({ block: 'start' });
+          progress?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
           progress?.focus({ preventScroll: true });
         }}
       >
@@ -477,21 +479,24 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
                       disabled={busy}
                       onClick={() => setShowTransfer(true)}
                     >
-                      <ArrowRightLeft className="size-4" />
+                      <ArrowRightLeft data-oa-icon-motion="swap" className="size-4" />
                       转交
                     </Button>
                   )}
                   {canWithdraw && (
-                    <Button
+                    <StatefulButton
                       variant="ghost"
                       size="sm"
                       data-testid="remind-btn"
-                      disabled={busy || remindMutation.isPending}
+                      disabled={busy}
+                      loading={remindMutation.isPending}
+                      successSignal={remindSuccessCount}
+                      idleIcon={<BellAnimatedIcon className="size-4" />}
+                      idleLabel="催办"
+                      loadingLabel="催办中…"
+                      successLabel="已催办"
                       onClick={() => remindMutation.mutate()}
-                    >
-                      <BellRing className="size-4" />
-                      催办
-                    </Button>
+                    />
                   )}
                   {canRelaunch && (
                     <Button
@@ -504,7 +509,7 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
                         void navigate(`/new?relaunchFrom=${targetId}`);
                       }}
                     >
-                      <CopyPlus className="size-4" />
+                      <CopyAnimatedIcon className="size-4" />
                       重新发起
                     </Button>
                   )}
@@ -520,7 +525,7 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
                       disabled={busy}
                       onClick={() => setConfirmAction('withdraw')}
                     >
-                      <RotateCcw data-oa-icon-motion="undo" className="size-4" />
+                      <UndoAnimatedIcon className="size-4" />
                       撤回申请
                     </Button>
                   )}
@@ -534,7 +539,7 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
                           disabled={busy}
                           onClick={handleReturnClick}
                         >
-                          <CornerUpLeft className="size-4" />
+                          <CornerUpLeft data-oa-icon-motion="back" className="size-4" />
                           退回
                         </Button>
                       )}
@@ -564,7 +569,7 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
                           disabled={busy}
                           onClick={() => decideMutation.mutate('approved')}
                         >
-                          <Check className="size-4" />
+                          <CheckDrawIcon className="size-4" />
                           {busy
                             ? '处理中…'
                             : myPendingTask.taskType === 'handling'
@@ -625,11 +630,11 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
           ) : detail ? (
             <m.div
               key={`detail-content-${detail.instance.id}`}
-              initial={{ opacity: 0, y: 4 }}
+              initial={{ opacity: 0, y: 10 }}
               animate={{
                 opacity: 1,
                 y: 0,
-                transition: { duration: MOTION_DURATION.fast, ease: MOTION_EASE.outExpo },
+                transition: { duration: MOTION_DURATION.normal, ease: MOTION_EASE.outExpo },
               }}
               exit={{ opacity: 0, transition: { duration: 0.08 } }}
               className="space-y-6"
@@ -768,7 +773,7 @@ function InstanceDetailSession({ instanceId, onClose }: InstanceDetailSheetProps
         onOpenChange={(open) => !open && setConfirmAction(null)}
       >
         <DialogContent>
-          <DialogHeader>
+          <DialogHeader className="pr-8">
             <DialogTitle>确认退回审批</DialogTitle>
             <DialogDescription>
               退回后会从已保存的流程等待状态恢复；同一并行等待批次中的其他节点也会重新打开。

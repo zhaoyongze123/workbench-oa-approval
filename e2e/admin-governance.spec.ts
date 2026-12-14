@@ -69,7 +69,7 @@ test.describe('System Management E2E (Users, Permissions, Analytics, Settings)',
     await expect(page.getByText(/备份完成：oa-backup-/)).toBeVisible();
 
     await page.getByRole('tab', { name: 'Workbench 与状态' }).click();
-    await expect(page.getByText('healthy')).toBeVisible();
+    await expect(page.getByText('运行正常', { exact: true })).toBeVisible();
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, 'admin-settings.png'),
       fullPage: true,

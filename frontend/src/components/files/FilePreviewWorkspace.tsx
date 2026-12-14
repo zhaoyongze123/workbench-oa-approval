@@ -27,18 +27,31 @@ export function FilePreviewWorkspace({
   const observeViewport = useCallback(
     (node: HTMLDivElement | null) => {
       if (!node || !onViewportResize) return;
+      let rafId: number | null = null;
+      let lastWidth: number | null = null;
       const measure = () => {
         const style = getComputedStyle(node);
-        onViewportResize(
+        const width =
           node.clientWidth -
-            parseFloat(style.paddingLeft) -
-            parseFloat(style.paddingRight),
-        );
+          parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight);
+        if (width === lastWidth) return;
+        lastWidth = width;
+        onViewportResize(width);
       };
-      const observer = new ResizeObserver(measure);
+      const observer = new ResizeObserver(() => {
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          measure();
+        });
+      });
       observer.observe(node);
       measure();
-      return () => observer.disconnect();
+      return () => {
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+        observer.disconnect();
+      };
     },
     [onViewportResize],
   );

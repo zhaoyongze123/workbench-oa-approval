@@ -1,10 +1,16 @@
 import { useDirtyNavigation } from '@/lib/view-state';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Database, Download, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { Database, Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { AdminAttachmentManager } from '@/components/files/AdminAttachmentManager';
 import { formatFileSize } from '@/components/files/file-utils';
+import {
+  SaveAnimatedIcon,
+  StatefulButton,
+  TrashAnimatedIcon,
+  UndoAnimatedIcon,
+} from '@/components/motion';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -43,7 +49,7 @@ export function SettingsAdminPage() {
 
   if (settingsQuery.isLoading || !settingsQuery.data) {
     return (
-      <div className="rounded-lg border bg-card p-10 text-center text-sm text-muted-foreground">
+      <div className="max-w-4xl rounded-lg border bg-card p-10 text-center text-sm text-muted-foreground">
         加载系统设置中…
       </div>
     );
@@ -72,6 +78,9 @@ function SettingsEditor({
     keyof SystemSettingsBundle | null
   >(null);
   const [confirmPruneAudit, setConfirmPruneAudit] = useState(false);
+  const [savedCategorySignal, setSavedCategorySignal] = useState<
+    Record<string, number>
+  >({});
 
   const backupsQuery = useQuery({
     queryKey: ['admin-backups'],
@@ -118,6 +127,10 @@ function SettingsEditor({
       patch: Record<string, unknown>;
     }) => api.updateSettingsCategory(category, patch),
     onSuccess: (updated, vars) => {
+      setSavedCategorySignal((prev) => ({
+        ...prev,
+        [vars.category]: (prev[vars.category] ?? 0) + 1,
+      }));
       toast.success('设置已保存');
       setDraft((prev) => ({
         ...prev,
@@ -179,11 +192,11 @@ function SettingsEditor({
   });
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-4xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold tracking-tight">系统设置</h2>
+        <h1 className="text-xl font-semibold tracking-tight">系统设置</h1>
         {anyDirty && (
-          <Badge variant="outline" className="text-xs">
+          <Badge variant="warning" className="text-xs">
             有未保存更改
           </Badge>
         )}
@@ -225,20 +238,27 @@ function SettingsEditor({
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Button
+                <StatefulButton
+                  variant="default"
                   size="sm"
                   className="gap-1.5"
+                  loading={
+                    saveMutation.isPending &&
+                    saveMutation.variables?.category === 'general'
+                  }
                   disabled={saveMutation.isPending}
+                  successSignal={savedCategorySignal.general ?? 0}
+                  idleIcon={<SaveAnimatedIcon className="h-3.5 w-3.5" />}
+                  idleLabel="保存通用设置"
+                  loadingLabel="保存中…"
+                  successLabel="已保存"
                   onClick={() =>
                     saveMutation.mutate({
                       category: 'general',
                       patch: draft.general,
                     })
                   }
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  保存通用设置
-                </Button>
+                />
                 <Button
                   type="button"
                   variant="outline"
@@ -246,7 +266,7 @@ function SettingsEditor({
                   className="gap-1.5"
                   onClick={() => setResetTarget('general')}
                 >
-                  <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
+                  <UndoAnimatedIcon className="h-3.5 w-3.5" />
                   恢复默认
                 </Button>
                 {isDirty('general') && (
@@ -324,20 +344,27 @@ function SettingsEditor({
                 审批驳回时必须填写驳回理由
               </label>
               <div className="flex flex-wrap items-center gap-2">
-                <Button
+                <StatefulButton
+                  variant="default"
                   size="sm"
                   className="gap-1.5"
+                  loading={
+                    saveMutation.isPending &&
+                    saveMutation.variables?.category === 'approval'
+                  }
                   disabled={saveMutation.isPending}
+                  successSignal={savedCategorySignal.approval ?? 0}
+                  idleIcon={<SaveAnimatedIcon className="h-3.5 w-3.5" />}
+                  idleLabel="保存审批规则"
+                  loadingLabel="保存中…"
+                  successLabel="已保存"
                   onClick={() =>
                     saveMutation.mutate({
                       category: 'approval',
                       patch: draft.approval,
                     })
                   }
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  保存审批规则
-                </Button>
+                />
                 <Button
                   type="button"
                   variant="outline"
@@ -345,7 +372,7 @@ function SettingsEditor({
                   className="gap-1.5"
                   onClick={() => setResetTarget('approval')}
                 >
-                  <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
+                  <UndoAnimatedIcon className="h-3.5 w-3.5" />
                   恢复默认
                 </Button>
               </div>
@@ -413,20 +440,27 @@ function SettingsEditor({
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Button
+                <StatefulButton
+                  variant="default"
                   size="sm"
                   className="gap-1.5"
+                  loading={
+                    saveMutation.isPending &&
+                    saveMutation.variables?.category === 'notification'
+                  }
                   disabled={saveMutation.isPending}
+                  successSignal={savedCategorySignal.notification ?? 0}
+                  idleIcon={<SaveAnimatedIcon className="h-3.5 w-3.5" />}
+                  idleLabel="保存通知设置"
+                  loadingLabel="保存中…"
+                  successLabel="已保存"
                   onClick={() =>
                     saveMutation.mutate({
                       category: 'notification',
                       patch: draft.notification,
                     })
                   }
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  保存通知设置
-                </Button>
+                />
                 <Button
                   type="button"
                   variant="outline"
@@ -434,7 +468,7 @@ function SettingsEditor({
                   className="gap-1.5"
                   onClick={() => setResetTarget('notification')}
                 >
-                  <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
+                  <UndoAnimatedIcon className="h-3.5 w-3.5" />
                   恢复默认
                 </Button>
               </div>
@@ -491,20 +525,27 @@ function SettingsEditor({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Button
+                <StatefulButton
+                  variant="default"
                   size="sm"
                   className="gap-1.5"
+                  loading={
+                    saveMutation.isPending &&
+                    saveMutation.variables?.category === 'file'
+                  }
                   disabled={saveMutation.isPending}
+                  successSignal={savedCategorySignal.file ?? 0}
+                  idleIcon={<SaveAnimatedIcon className="h-3.5 w-3.5" />}
+                  idleLabel="保存文件策略"
+                  loadingLabel="保存中…"
+                  successLabel="已保存"
                   onClick={() =>
                     saveMutation.mutate({
                       category: 'file',
                       patch: draft.file,
                     })
                   }
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  保存文件策略
-                </Button>
+                />
                 <Button
                   type="button"
                   variant="outline"
@@ -512,7 +553,7 @@ function SettingsEditor({
                   className="gap-1.5"
                   onClick={() => setResetTarget('file')}
                 >
-                  <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
+                  <UndoAnimatedIcon className="h-3.5 w-3.5" />
                   恢复默认
                 </Button>
               </div>
@@ -548,11 +589,20 @@ function SettingsEditor({
                     }
                   />
                 </div>
-                <Button
+                <StatefulButton
                   size="sm"
                   variant="outline"
                   className="gap-1.5"
+                  loading={
+                    saveMutation.isPending &&
+                    saveMutation.variables?.category === 'data'
+                  }
                   disabled={saveMutation.isPending}
+                  successSignal={savedCategorySignal.data ?? 0}
+                  idleIcon={<SaveAnimatedIcon className="h-3.5 w-3.5" />}
+                  idleLabel="保存保留策略"
+                  loadingLabel="保存中…"
+                  successLabel="已保存"
                   onClick={() =>
                     saveMutation.mutate({
                       category: 'data',
@@ -561,10 +611,7 @@ function SettingsEditor({
                       },
                     })
                   }
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  保存保留策略
-                </Button>
+                />
                 <Button
                   type="button"
                   size="sm"
@@ -582,9 +629,8 @@ function SettingsEditor({
                 )}
               </div>
 
-              <div className="overflow-x-auto rounded-md border">
-                <Table>
-                  <TableHeader>
+              <Table>
+                <TableHeader>
                     <TableRow>
                       <TableHead className="text-xs">备份文件名</TableHead>
                       <TableHead className="text-xs">大小</TableHead>
@@ -630,8 +676,7 @@ function SettingsEditor({
                       ))
                     )}
                   </TableBody>
-                </Table>
-              </div>
+              </Table>
             </CardContent>
           </Card>
 
@@ -651,7 +696,19 @@ function SettingsEditor({
                   <div className="space-y-1 rounded-md border p-3">
                     <div className="text-muted-foreground">服务健康状态</div>
                     <div className="flex items-center gap-2 font-medium">
-                      <Badge>{statusData.status}</Badge>
+                      <Badge
+                        variant={
+                          statusData.status === 'ok' ||
+                          statusData.status === 'healthy'
+                            ? 'success'
+                            : 'warning'
+                        }
+                      >
+                        {statusData.status === 'ok' ||
+                        statusData.status === 'healthy'
+                          ? '运行正常'
+                          : statusData.status}
+                      </Badge>
                       <span>v{statusData.version} · {statusData.nodeVersion}</span>
                     </div>
                   </div>
@@ -714,20 +771,27 @@ function SettingsEditor({
                     }
                   />
                 </div>
-                <Button
+                <StatefulButton
+                  variant="default"
                   size="sm"
                   className="gap-1.5"
+                  loading={
+                    saveMutation.isPending &&
+                    saveMutation.variables?.category === 'security'
+                  }
                   disabled={saveMutation.isPending}
+                  successSignal={savedCategorySignal.security ?? 0}
+                  idleIcon={<SaveAnimatedIcon className="h-3.5 w-3.5" />}
+                  idleLabel="保存保留天数"
+                  loadingLabel="保存中…"
+                  successLabel="已保存"
                   onClick={() =>
                     saveMutation.mutate({
                       category: 'security',
                       patch: draft.security,
                     })
                   }
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  保存保留天数
-                </Button>
+                />
                 <Button
                   type="button"
                   variant="outline"
@@ -735,7 +799,7 @@ function SettingsEditor({
                   className="gap-1.5"
                   onClick={() => setConfirmPruneAudit(true)}
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <TrashAnimatedIcon className="h-3.5 w-3.5" />
                   清理过期审计日志
                 </Button>
                 <Button
@@ -745,7 +809,7 @@ function SettingsEditor({
                   className="gap-1.5"
                   onClick={() => setResetTarget('security')}
                 >
-                  <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
+                  <UndoAnimatedIcon className="h-3.5 w-3.5" />
                   恢复默认
                 </Button>
               </div>

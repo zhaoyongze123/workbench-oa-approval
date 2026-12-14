@@ -3,7 +3,15 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useSessionViewState } from '@/lib/view-state';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BarChart3, Download, TrendingUp } from 'lucide-react';
+import {
+  AlertTriangle,
+  BarChart3,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  Download,
+  TrendingUp,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import {
   Area,
@@ -222,13 +230,20 @@ export function AnalyticsPage() {
       <div className="space-y-6" aria-busy={analyticsQuery.isFetching}>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StaggerItem index={0}>
-          <Card className="h-full hover:border-foreground/15">
+          <Card className="h-full hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-sm motion-reduce:hover:translate-y-0">
             <CardContent className="p-4">
-              <div className="text-xs text-muted-foreground">总审批量</div>
-              <div className="mt-1 text-2xl font-semibold tabular-nums">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
+                  总审批量
+                </span>
+                <span className="flex h-7 w-7 items-center justify-center rounded-md bg-muted/70 text-muted-foreground">
+                  <ClipboardList className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">
                 <AnimatedNumber value={data?.overview.total ?? 0} />
               </div>
-              <div className="mt-1 text-[11px] text-muted-foreground">
+              <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">
                 待办 {data?.overview.pending ?? 0} · 完成率{' '}
                 {data?.overview.completionRate ?? 0}%
               </div>
@@ -236,17 +251,24 @@ export function AnalyticsPage() {
           </Card>
         </StaggerItem>
         <StaggerItem index={1}>
-          <Card className="h-full hover:border-foreground/15">
+          <Card className="h-full hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-sm motion-reduce:hover:translate-y-0">
             <CardContent className="p-4">
-              <div className="text-xs text-muted-foreground">审批通过率</div>
-              <div className="mt-1 text-2xl font-semibold tabular-nums">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
+                  审批通过率
+                </span>
+                <span className="flex h-7 w-7 items-center justify-center rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">
                 <AnimatedNumber
                   value={data?.overview.approvalRate ?? 0}
                   decimals={1}
                   suffix="%"
                 />
               </div>
-              <div className="mt-1 text-[11px] text-muted-foreground">
+              <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">
                 通过 {data?.overview.approved ?? 0} / 驳回{' '}
                 {data?.overview.rejected ?? 0}
               </div>
@@ -254,17 +276,24 @@ export function AnalyticsPage() {
           </Card>
         </StaggerItem>
         <StaggerItem index={2}>
-          <Card className="h-full hover:border-foreground/15">
+          <Card className="h-full hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-sm motion-reduce:hover:translate-y-0">
             <CardContent className="p-4">
-              <div className="text-xs text-muted-foreground">处理效率（耗时）</div>
-              <div className="mt-1 text-2xl font-semibold tabular-nums">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
+                  处理效率（耗时）
+                </span>
+                <span className="flex h-7 w-7 items-center justify-center rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-400">
+                  <Clock className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">
                 <AnimatedNumber
                   value={data?.overview.avgDurationHours ?? 0}
                   decimals={1}
                   suffix=" h"
                 />
               </div>
-              <div className="mt-1 text-[11px] text-muted-foreground">
+              <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">
                 中位 {data?.overview.medianDurationHours ?? 0} h · P95{' '}
                 {data?.overview.p95DurationHours ?? 0} h
               </div>
@@ -272,13 +301,26 @@ export function AnalyticsPage() {
           </Card>
         </StaggerItem>
         <StaggerItem index={3}>
-          <Card className="h-full hover:border-foreground/15">
+          <Card className="h-full hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-sm motion-reduce:hover:translate-y-0">
             <CardContent className="p-4">
-              <div className="text-xs text-muted-foreground">超时与渠道占比</div>
-              <div className="mt-1 text-2xl font-semibold tabular-nums">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
+                  超时与渠道占比
+                </span>
+                <span
+                  className={
+                    (data?.overview.overduePendingCount ?? 0) > 0
+                      ? 'flex h-7 w-7 items-center justify-center rounded-md bg-amber-500/12 text-amber-600 dark:text-amber-400'
+                      : 'flex h-7 w-7 items-center justify-center rounded-md bg-muted/70 text-muted-foreground'
+                  }
+                >
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">
                 <AnimatedNumber value={data?.overview.overduePendingCount ?? 0} />
               </div>
-              <div className="mt-1 text-[11px] text-muted-foreground">
+              <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">
                 催办 {data?.overview.totalReminders ?? 0} 次 · Web{' '}
                 {data?.overview.webCount ?? 0} / Agent{' '}
                 {data?.overview.gatewayCount ?? 0}
@@ -290,26 +332,75 @@ export function AnalyticsPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader className="pb-2">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-semibold">审批趋势</CardTitle>
+            {hasTrendData && (
+              <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-chart-1" />
+                  发起量
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-chart-2" />
+                  已通过
+                </span>
+              </div>
+            )}
           </CardHeader>
           <CardContent className="h-64">
             {hasTrendData ? (
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={data?.trends ?? []}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="bucket" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
-                  <Tooltip contentStyle={{ background: 'var(--popover)', color: 'var(--popover-foreground)', borderColor: 'var(--border)', borderRadius: 'var(--radius)' }} />
+                <AreaChart
+                  data={data?.trends ?? []}
+                  margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="oaTrendTotal" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="var(--chart-1)" stopOpacity={0.26} />
+                      <stop offset="95%" stopColor="var(--chart-1)" stopOpacity={0.02} />
+                    </linearGradient>
+                    <linearGradient id="oaTrendApproved" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="var(--chart-2)" stopOpacity={0.26} />
+                      <stop offset="95%" stopColor="var(--chart-2)" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    vertical={false}
+                    strokeDasharray="3 3"
+                    stroke="var(--border)"
+                  />
+                  <XAxis
+                    dataKey="bucket"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                  />
+                  <YAxis
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                    allowDecimals={false}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: 'var(--popover)',
+                      borderColor: 'var(--border)',
+                      borderRadius: '0.5rem',
+                      fontSize: '12px',
+                      color: 'var(--popover-foreground)',
+                    }}
+                  />
                   <Area
                     isAnimationActive={!prefersReducedMotion}
                     animationDuration={220}
                     type="monotone"
                     dataKey="total"
                     name="发起量"
-                    stroke="var(--primary)"
-                    fill="var(--primary)"
-                    fillOpacity={0.15}
+                    stroke="var(--chart-1)"
+                    strokeWidth={2}
+                    fill="url(#oaTrendTotal)"
+                    dot={{ r: 3.5, strokeWidth: 1.5, fill: 'var(--card)' }}
+                    activeDot={{ r: 5 }}
                   />
                   <Area
                     isAnimationActive={!prefersReducedMotion}
@@ -318,8 +409,10 @@ export function AnalyticsPage() {
                     dataKey="approved"
                     name="已通过"
                     stroke="var(--chart-2)"
-                    fill="var(--chart-2)"
-                    fillOpacity={0.15}
+                    strokeWidth={2}
+                    fill="url(#oaTrendApproved)"
+                    dot={{ r: 3.5, strokeWidth: 1.5, fill: 'var(--card)' }}
+                    activeDot={{ r: 5 }}
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -341,18 +434,45 @@ export function AnalyticsPage() {
           <CardContent className="h-64">
             {hasTemplateChartData ? (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={data?.templates ?? []}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
-                  <Tooltip contentStyle={{ background: 'var(--popover)', color: 'var(--popover-foreground)', borderColor: 'var(--border)', borderRadius: 'var(--radius)' }} />
+                <BarChart
+                  data={data?.templates ?? []}
+                  margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
+                >
+                  <CartesianGrid
+                    vertical={false}
+                    strokeDasharray="3 3"
+                    stroke="var(--border)"
+                  />
+                  <XAxis
+                    dataKey="name"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                  />
+                  <YAxis
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                    allowDecimals={false}
+                  />
+                  <Tooltip
+                    cursor={{ fill: 'var(--muted)', opacity: 0.45 }}
+                    contentStyle={{
+                      backgroundColor: 'var(--popover)',
+                      borderColor: 'var(--border)',
+                      borderRadius: '0.5rem',
+                      fontSize: '12px',
+                      color: 'var(--popover-foreground)',
+                    }}
+                  />
                   <Bar
                     isAnimationActive={!prefersReducedMotion}
                     animationDuration={220}
                     dataKey="total"
                     name="发起数"
-                    fill="var(--primary)"
-                    radius={[4, 4, 0, 0]}
+                    fill="var(--chart-1)"
+                    maxBarSize={44}
+                    radius={[6, 6, 0, 0]}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -397,7 +517,7 @@ export function AnalyticsPage() {
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       <Badge
-                        variant={u.pendingCount > 0 ? 'secondary' : 'outline'}
+                        variant={u.pendingCount > 0 ? 'warning' : 'secondary'}
                       >
                         {u.pendingCount}
                       </Badge>

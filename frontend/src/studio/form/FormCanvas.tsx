@@ -15,20 +15,22 @@ import {
   ArrowDown,
   ArrowUp,
   Columns2,
-  Copy,
-  Eye,
   GitBranch,
   GripVertical,
   Monitor,
-  PenLine,
-  Redo2,
   Rows2,
   Smartphone,
-  Trash2,
-  Undo2,
 } from 'lucide-react';
 import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
+import {
+  CopyAnimatedIcon,
+  EyeAnimatedIcon,
+  PenLineAnimatedIcon,
+  RedoAnimatedIcon,
+  TrashAnimatedIcon,
+  UndoAnimatedIcon,
+} from '@/components/motion';
 import {
   OA_RJSF_FIELDS,
   OA_RJSF_TEMPLATES,
@@ -41,7 +43,7 @@ import {
   FORM_GRID_CONTAINER_CLASS,
   getFieldGridSpanClass,
 } from '@/lib/form-grid-layout';
-import { MOTION_EASE } from '@/lib/motion';
+import { MOTION_DURATION, MOTION_EASE } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import type { OaFormRule } from '../../../../src/shared/form-rules/index.js';
 import {
@@ -71,7 +73,6 @@ interface SortableFieldCardProps {
   onDuplicate: (index: number) => void;
   onDelete: (index: number) => void;
 }
-
 function SortableFieldCard({
   item,
   index,
@@ -155,8 +156,8 @@ function SortableFieldCard({
           className={cn(
             'absolute -top-3 right-2 z-10 flex items-center gap-0.5 rounded-md border bg-background px-1 py-0.5 shadow-xs transition-[opacity,transform,translate] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)]',
             selected
-              ? 'translate-y-0 opacity-100'
-              : 'pointer-events-none translate-y-0.5 opacity-0 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-y-0 group-focus-within:opacity-100',
+              ? 'scale-100 translate-y-0 opacity-100'
+              : 'pointer-events-none scale-95 translate-y-1 opacity-0 group-hover:pointer-events-auto group-hover:scale-100 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:scale-100 group-focus-within:translate-y-0 group-focus-within:opacity-100',
           )}
           onClick={(e) => e.stopPropagation()}
         >
@@ -215,7 +216,7 @@ function SortableFieldCard({
             title="复制字段"
             onClick={() => onDuplicate(index)}
           >
-            <Copy data-oa-icon-motion="copy" className="h-3 w-3" />
+            <CopyAnimatedIcon className="h-3 w-3" />
           </Button>
           <Button
             type="button"
@@ -226,7 +227,7 @@ function SortableFieldCard({
             title="删除字段"
             onClick={() => onDelete(index)}
           >
-            <Trash2 className="h-3 w-3" />
+            <TrashAnimatedIcon className="h-3 w-3" />
           </Button>
         </div>
       )}
@@ -283,7 +284,6 @@ function SortableFieldCard({
     </div>
   );
 }
-
 interface FormCanvasProps {
   controls: FormControlItem[];
   rootExtras: Record<string, unknown>;
@@ -369,7 +369,7 @@ export function FormCanvas({
                 disabled={!canUndo}
                 onClick={onUndo}
               >
-                <Undo2 className="h-3.5 w-3.5" />
+                <UndoAnimatedIcon className="h-3.5 w-3.5" />
                 撤销
               </Button>
               <Button
@@ -380,7 +380,7 @@ export function FormCanvas({
                 disabled={!canRedo}
                 onClick={onRedo}
               >
-                <Redo2 className="h-3.5 w-3.5" />
+                <RedoAnimatedIcon className="h-3.5 w-3.5" />
                 重做
               </Button>
             </div>
@@ -398,7 +398,7 @@ export function FormCanvas({
               className="h-7 gap-1.5 px-2.5 text-xs"
               onClick={onOpenRules}
             >
-              <GitBranch className="h-3.5 w-3.5" />
+              <GitBranch data-oa-icon-motion="settings" className="h-3.5 w-3.5" />
               联动规则{rulesCount > 0 ? ` (${rulesCount})` : ''}
             </Button>
           )}
@@ -437,7 +437,7 @@ export function FormCanvas({
               aria-pressed={mode === 'design'}
               onClick={() => setMode('design')}
             >
-              <PenLine className="h-3.5 w-3.5" />
+              <PenLineAnimatedIcon className="h-3.5 w-3.5" />
               设计画布
             </Button>
             <Button
@@ -448,7 +448,7 @@ export function FormCanvas({
               aria-pressed={mode === 'preview'}
               onClick={() => setMode('preview')}
             >
-              <Eye className="h-3.5 w-3.5" />
+              <EyeAnimatedIcon className="h-3.5 w-3.5" />
               真实预览
             </Button>
           </div>
@@ -458,7 +458,7 @@ export function FormCanvas({
       <div className="flex-1 overflow-y-auto p-3 sm:p-4 xl:p-6">
         <div
           className={cn(
-            'mx-auto',
+            'mx-auto transition-[max-width] duration-300 ease-[var(--ease-out-expo)]',
             mode === 'preview' && previewViewport === 'mobile'
               ? 'max-w-sm'
               : 'max-w-2xl',
@@ -468,16 +468,19 @@ export function FormCanvas({
             {mode === 'design' ? (
               <m.div
                 key="canvas-design"
-                initial={{ opacity: 0, y: 4 }}
+                initial={{ opacity: 0, y: 10 }}
                 animate={{
                   opacity: 1,
                   y: 0,
-                  transition: { duration: 0.14, ease: MOTION_EASE.outExpo },
+                  transition: {
+                    duration: MOTION_DURATION.normal,
+                    ease: MOTION_EASE.outExpo,
+                  },
                 }}
                 exit={{
                   opacity: 0,
-                  y: -2,
-                  transition: { duration: 0.08, ease: MOTION_EASE.inOutCubic },
+                  y: -4,
+                  transition: { duration: 0.09, ease: MOTION_EASE.inOutCubic },
                 }}
               >
                 <div
@@ -533,16 +536,19 @@ export function FormCanvas({
             ) : (
               <m.div
                 key="canvas-preview"
-                initial={{ opacity: 0, y: 4 }}
+                initial={{ opacity: 0, y: 10 }}
                 animate={{
                   opacity: 1,
                   y: 0,
-                  transition: { duration: 0.14, ease: MOTION_EASE.outExpo },
+                  transition: {
+                    duration: MOTION_DURATION.normal,
+                    ease: MOTION_EASE.outExpo,
+                  },
                 }}
                 exit={{
                   opacity: 0,
-                  y: -2,
-                  transition: { duration: 0.08, ease: MOTION_EASE.inOutCubic },
+                  y: -4,
+                  transition: { duration: 0.09, ease: MOTION_EASE.inOutCubic },
                 }}
                 data-testid="form-preview-container"
                 className="rounded-xl border bg-background p-6 shadow-xs"

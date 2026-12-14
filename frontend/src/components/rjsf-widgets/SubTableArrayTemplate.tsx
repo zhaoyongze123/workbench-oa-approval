@@ -67,9 +67,8 @@ export function SubTableArrayTemplate(props: ArrayFieldTemplateProps) {
           暂无明细行，点击右上角「添加明细」
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-md border">
-          <Table>
-            <TableHeader>
+        <Table>
+          <TableHeader>
               <TableRow>
                 <TableHead className="w-10 text-center">#</TableHead>
                 {columnEntries.length > 0 ? (
@@ -115,8 +114,7 @@ export function SubTableArrayTemplate(props: ArrayFieldTemplateProps) {
                 </TableRow>
               )}
             </TableBody>
-          </Table>
-        </div>
+        </Table>
       )}
     </div>
   );

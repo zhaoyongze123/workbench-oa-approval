@@ -5,8 +5,10 @@ export const WorkflowStudioContext = createContext<{
   selectedId: string | null;
   onSelect: (node: FlowNodeEntity) => void;
   onChanged: () => void;
+  formFieldLabels: Record<string, string>;
 }>({
   selectedId: null,
   onSelect: () => {},
   onChanged: () => {},
+  formFieldLabels: {},
 });

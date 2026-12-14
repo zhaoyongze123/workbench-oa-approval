@@ -59,6 +59,10 @@ export function DataTablePagination({
   const safePage = Math.min(Math.max(1, page), totalPages);
   const [jumpInput, setJumpInput] = useState('');
 
+  if (total <= 0) {
+    return null;
+  }
+
   const pageTokens = buildPageTokens(safePage, totalPages);
 
   const commitJump = () => {

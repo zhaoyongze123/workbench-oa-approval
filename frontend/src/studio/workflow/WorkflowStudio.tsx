@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import '@flowgram.ai/fixed-layout-editor/index.css';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   EditorRenderer,
   FixedLayoutEditorProvider,
@@ -14,7 +14,8 @@ import {
   type FlowNodeEntity,
   type FlowNodeRegistry,
 } from '@flowgram.ai/fixed-layout-editor';
-import { Redo2, RotateCcw, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
+import { RedoAnimatedIcon, UndoAnimatedIcon } from '@/components/motion';
 import { Button } from '@/components/ui/button';
 import type { AdminTemplate, FlowDefinitionV2 } from '@/lib/api';
 import {
@@ -97,7 +98,7 @@ function StudioToolbar({ onChanged }: { onChanged: () => void }) {
   const history = ctx.get(HistoryService);
 
   return (
-    <div className="flex items-center justify-between border-b bg-background px-4 py-2">
+    <div className="flex items-center justify-between border-b bg-card px-4 py-2">
       <div className="flex items-center gap-1.5">
         <Button
           type="button"
@@ -108,7 +109,7 @@ function StudioToolbar({ onChanged }: { onChanged: () => void }) {
             void Promise.resolve(history.undo()).then(onChanged);
           }}
         >
-          <Undo2 data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
+          <UndoAnimatedIcon className="h-3.5 w-3.5" />
           撤销
         </Button>
         <Button
@@ -120,7 +121,7 @@ function StudioToolbar({ onChanged }: { onChanged: () => void }) {
             void Promise.resolve(history.redo()).then(onChanged);
           }}
         >
-          <Redo2 data-oa-icon-motion="refresh" className="h-3.5 w-3.5" />
+          <RedoAnimatedIcon className="h-3.5 w-3.5" />
           重做
         </Button>
       </div>
@@ -135,7 +136,7 @@ function StudioToolbar({ onChanged }: { onChanged: () => void }) {
           title="缩小画布"
           onClick={() => tools.zoomout()}
         >
-          <ZoomOut className="h-3.5 w-3.5" />
+          <ZoomOut data-oa-icon-motion="zoom-out" className="h-3.5 w-3.5" />
         </Button>
         <Button
           type="button"
@@ -146,7 +147,7 @@ function StudioToolbar({ onChanged }: { onChanged: () => void }) {
           title="放大画布"
           onClick={() => tools.zoomin()}
         >
-          <ZoomIn className="h-3.5 w-3.5" />
+          <ZoomIn data-oa-icon-motion="zoom-in" className="h-3.5 w-3.5" />
         </Button>
         <Button
           type="button"
@@ -155,7 +156,7 @@ function StudioToolbar({ onChanged }: { onChanged: () => void }) {
           className="h-7 gap-1 px-2 text-xs"
           onClick={() => tools.fitView()}
         >
-          <RotateCcw data-oa-icon-motion="undo" className="h-3.5 w-3.5" />
+          <Maximize2 className="h-3.5 w-3.5" />
           居中适配
         </Button>
       </div>
@@ -163,15 +164,76 @@ function StudioToolbar({ onChanged }: { onChanged: () => void }) {
   );
 }
 
+function WorkflowNodeFocusController({
+  focusNodeRequest,
+  onSelectNode,
+}: {
+  focusNodeRequest?: { nodeId: string; nonce: number } | null;
+  onSelectNode: (node: FlowNodeEntity) => void;
+}) {
+  const ctx = useClientContext();
+  const tools = usePlaygroundTools();
+  const ctxRef = useRef(ctx);
+  const toolsRef = useRef(tools);
+  const onSelectNodeRef = useRef(onSelectNode);
+  const lastHandledNonceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    ctxRef.current = ctx;
+    toolsRef.current = tools;
+    onSelectNodeRef.current = onSelectNode;
+  });
+
+  useEffect(() => {
+    if (!focusNodeRequest?.nodeId) return;
+    if (lastHandledNonceRef.current === focusNodeRequest.nonce) return;
+
+    let cancelled = false;
+    let rafId = 0;
+    let fitTimerId = 0;
+    let attempts = 0;
+
+    const tryFocus = () => {
+      if (cancelled) return;
+      const node = ctxRef.current.document.getNode(focusNodeRequest.nodeId);
+      if (node) {
+        lastHandledNonceRef.current = focusNodeRequest.nonce;
+        onSelectNodeRef.current(node);
+        fitTimerId = window.setTimeout(() => {
+          if (!cancelled) {
+            void toolsRef.current.fitView();
+          }
+        }, 60);
+        return;
+      }
+      attempts += 1;
+      if (attempts < 20) {
+        rafId = window.requestAnimationFrame(tryFocus);
+      }
+    };
+
+    tryFocus();
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(fitTimerId);
+    };
+  }, [focusNodeRequest]);
+
+  return null;
+}
+
 interface WorkflowStudioProps {
   flowConfig: AdminTemplate['flowConfig'];
   formSchema: Record<string, unknown>;
+  focusNodeRequest?: { nodeId: string; nonce: number } | null;
   onChange: (nextFlow: FlowDefinitionV2) => void;
 }
 
 export function WorkflowStudio({
   flowConfig,
   formSchema,
+  focusNodeRequest,
   onChange,
 }: WorkflowStudioProps) {
   const editorRef = useRef<FixedLayoutPluginContext | null>(null);
@@ -245,13 +307,26 @@ export function WorkflowStudio({
     [],
   );
 
+  const formFieldLabels = useMemo(() => {
+    const props = (formSchema?.properties ?? {}) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const map: Record<string, string> = {};
+    for (const [key, prop] of Object.entries(props)) {
+      map[key] = typeof prop?.title === 'string' && prop.title.trim() ? prop.title.trim() : key;
+    }
+    return map;
+  }, [formSchema]);
+
   const contextValue = useMemo(
     () => ({
       selectedId: selectedNodeId,
       onSelect: handleSelectNode,
       onChanged: syncFromEditor,
+      formFieldLabels,
     }),
-    [selectedNodeId, handleSelectNode, syncFromEditor],
+    [selectedNodeId, handleSelectNode, syncFromEditor, formFieldLabels],
   );
 
   return (
@@ -264,7 +339,11 @@ export function WorkflowStudio({
         nodeRegistries={NODE_REGISTRIES}
         materials={materials}
       >
-        <div className="flex min-h-0 flex-1 overflow-hidden rounded-lg border bg-background">
+        <WorkflowNodeFocusController
+          focusNodeRequest={focusNodeRequest}
+          onSelectNode={handleSelectNode}
+        />
+        <div className="flex min-h-0 flex-1 overflow-hidden rounded-lg border bg-card">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <StudioToolbar onChanged={syncFromEditor} />
             <div className="relative min-h-0 flex-1 bg-muted/25">

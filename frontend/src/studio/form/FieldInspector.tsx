@@ -4,10 +4,13 @@ import {
   ArrowUp,
   Code2,
   GitBranch,
-  Plus,
-  Trash2,
 } from 'lucide-react';
 import { m } from 'motion/react';
+import {
+  CopyButton,
+  PlusAnimatedIcon,
+  TrashAnimatedIcon,
+} from '@/components/motion';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -28,7 +31,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
-import { MOTION_EASE } from '@/lib/motion';
+import { MOTION_DURATION, MOTION_EASE } from '@/lib/motion';
 import type { OaFormRule } from '../../../../src/shared/form-rules/index.js';
 import {
   CONTROL_CATALOG,
@@ -140,9 +143,9 @@ export function FieldInspector({
 
       <m.div
         key={selected.key}
-        initial={{ opacity: 0, y: 4 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.14, ease: MOTION_EASE.outExpo }}
+        initial={{ opacity: 0, x: 10 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.outExpo }}
         className="flex-1 space-y-4 overflow-y-auto p-4 text-xs"
       >
         <div className="space-y-1.5">
@@ -463,7 +466,7 @@ export function FieldInspector({
                       })
                     }
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <TrashAnimatedIcon className="h-3.5 w-3.5" />
                   </Button>
                 </div>
               ))}
@@ -486,7 +489,7 @@ export function FieldInspector({
                     setNewOption('');
                   }}
                 >
-                  <Plus data-oa-icon-motion="add" className="h-3.5 w-3.5" />
+                  <PlusAnimatedIcon className="h-3.5 w-3.5" />
                 </Button>
               </div>
             </div>
@@ -698,7 +701,7 @@ export function FieldInspector({
                   onUpdate({ subtableColumns: [...cols, newCol] });
                 }}
               >
-                <Plus data-oa-icon-motion="add" className="h-3 w-3" />
+                <PlusAnimatedIcon className="h-3 w-3" />
                 添加列
               </Button>
             </div>
@@ -767,7 +770,7 @@ export function FieldInspector({
                             })
                           }
                         >
-                          <Trash2 className="h-3 w-3" />
+                          <TrashAnimatedIcon className="h-3 w-3" />
                         </Button>
                       </div>
                     </div>
@@ -928,7 +931,7 @@ export function FieldInspector({
                 className="h-6 gap-1 px-1.5 text-[11px]"
                 onClick={() => onOpenRulesForField(null, selected.key)}
               >
-                <Plus data-oa-icon-motion="add" className="h-3 w-3" />
+                <PlusAnimatedIcon className="h-3 w-3" />
                 配置联动
               </Button>
             </div>
@@ -943,7 +946,7 @@ export function FieldInspector({
                     key={rule.id}
                     type="button"
                     onClick={() => onOpenRulesForField(rule.id, null)}
-                    className="w-full rounded-md border bg-muted/20 p-2 text-left transition-colors hover:border-primary/40 hover:bg-muted/40"
+                    className="w-full cursor-pointer rounded-md border bg-muted/20 p-2 text-left transition-[border-color,background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out-expo)] hover:-translate-y-0.5 hover:border-primary/40 hover:bg-muted/40 active:translate-y-0 active:scale-[0.985]"
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className="flex items-center gap-1 truncate font-medium text-foreground">
@@ -998,26 +1001,46 @@ function SchemaJsonDrawer({
     <Sheet>
       <SheetTrigger asChild>
         <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs">
-          <Code2 className="h-3.5 w-3.5" />
+          <Code2 data-oa-icon-motion="preview" className="h-3.5 w-3.5" />
           Schema
         </Button>
       </SheetTrigger>
       <SheetContent className="w-[480px] overflow-y-auto sm:max-w-[480px]">
-        <SheetHeader>
+        <SheetHeader className="pr-12">
           <SheetTitle>JSON Schema & UI Schema（只读检查）</SheetTitle>
         </SheetHeader>
-        <div className="mt-4 space-y-4">
+        <div className="space-y-4 px-6 py-4">
           <div>
-            <div className="mb-1 text-xs font-medium text-muted-foreground">
-              formSchema
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">
+                formSchema
+              </span>
+              <CopyButton
+                value={JSON.stringify(formSchema, null, 2)}
+                label="复制"
+                copiedLabel="已复制"
+                size="sm"
+                className="h-6 px-2 text-[11px]"
+                data-testid="copy-form-schema-btn"
+              />
             </div>
             <pre className="max-h-72 overflow-auto rounded-md border bg-muted/30 p-3 text-[11px]">
               {JSON.stringify(formSchema, null, 2)}
             </pre>
           </div>
           <div>
-            <div className="mb-1 text-xs font-medium text-muted-foreground">
-              uiSchema
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">
+                uiSchema
+              </span>
+              <CopyButton
+                value={JSON.stringify(uiSchema, null, 2)}
+                label="复制"
+                copiedLabel="已复制"
+                size="sm"
+                className="h-6 px-2 text-[11px]"
+                data-testid="copy-ui-schema-btn"
+              />
             </div>
             <pre className="max-h-72 overflow-auto rounded-md border bg-muted/30 p-3 text-[11px]">
               {JSON.stringify(uiSchema, null, 2)}
