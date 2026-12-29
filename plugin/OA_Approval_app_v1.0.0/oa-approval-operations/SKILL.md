@@ -5,11 +5,11 @@ description: Manage approval templates, submit approval requests, inspect todo t
 
 # OA Approval Operations
 
-Use the OA Approval actions returned by Workbench action discovery. All discovered actions require `user_delegated` identity (`oa:read` for queries, `oa:write` for mutations).
+Use the OA Approval actions returned by Workbench action discovery, or call `oa.capabilities` once for a compact domain-grouped overview of available actions and permissions. All discovered actions require `user_delegated` identity (`oa:read` for queries, `oa:write` for mutations).
 
 ## Recommended Flow
 
-1. **Before creating an approval**: Prefer `oa.template.search` (available mode) then `oa.template.get` (published view, form section) with `oa:template:read` to obtain the real `templateId` and `formSchema`; use legacy `oa.template.list` only if those actions are not available, collect any missing required fields from the user, and pass a stable `idempotencyKey` on `oa.approval.create` so retries never create duplicate approvals.
+1. **Before creating an approval**: Prefer `oa.template.search` (available mode) then `oa.template.get` (published view, form section) with `oa:template:read` to obtain the real `templateId` and `formSchema`; use legacy `oa.template.list` only if those actions are not available, collect any missing required fields from the user, and pass a stable `idempotencyKey` in the request body on `oa.approval.create` (no custom headers needed) so retries never create duplicate approvals.
 2. **Checking the workbench**: Call `oa.workbench.summary` for the current member's tab counts and unread notification count. It returns counts only; use `oa.task.search` to locate real `instanceId` and `taskId` values, and `oa.approval.search` for bounded approval summaries by scope/status/template/requester/time. Follow `nextOffset` only when needed. Use legacy `oa.approval.list` only if the new actions are unavailable.
 3. **Handling pending approvals**: Confirm destructive or final decisions (`approved` / `rejected` / `withdraw`) with the user when intent is ambiguous. Use `oa.approval.batch-approve` only for simple approval tasks; handling tasks must open the detail and are returned as per-item failures.
 4. **Returning or reminding**: Read `oa.approval.get` first to obtain `instance.lockVersion` and `returnCandidates`. Pass both `expectedLockVersion` and the confirmed `expectedReopenedStageIds` to `oa.approval.return`; never guess a version or reopened scope. Use `oa.approval.remind` only as the requester, and respect the 5-minute cooldown reported by 400 responses.

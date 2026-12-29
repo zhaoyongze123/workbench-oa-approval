@@ -22,9 +22,15 @@ const draftSelectorSchema = z
   .strict();
 export const saveDraftSchema = z
   .object({
-    templateId: id.optional(),
-    expectedLockVersion: lockVersion.optional(),
-    definition: templateDefinitionSchema,
+    templateId: id
+      .optional()
+      .describe('已有草稿模板ID；从零新建空白模板时请勿传此字段，更新已有草稿时与 expectedLockVersion 成对传入'),
+    expectedLockVersion: lockVersion
+      .optional()
+      .describe('更新已有草稿时必填的读取锁版本；新建草稿时不传'),
+    definition: templateDefinitionSchema.describe(
+      '完整模板设计定义，包含 code、name、description、category、formSchema、uiSchema、flowDefinition（schemaVersion=2）',
+    ),
     allowInvalidDraft: z.boolean().default(false),
   })
   .strict()
@@ -45,24 +51,64 @@ const path = z
   .regex(
     /^\/(?:name|description|category|formSchema|uiSchema|flowDefinition)(?:\/|$)/,
     '只允许修改模板设计分区；ID、code、版本、生效状态和发起范围不可通过patch修改',
-  );
-const value = z.unknown().refine((input) => input !== undefined, '此操作必须提供value');
-export const designPatchOperationSchema = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('add'), path, value }).strict(),
-  z.object({ op: z.literal('replace'), path, value }).strict(),
-  z.object({ op: z.literal('remove'), path }).strict(),
-  z.object({ op: z.literal('test'), path, value }).strict(),
-]);
+  )
+  .describe('RFC 6902 JSON Pointer 路径，必须以 /name、/description、/category、/formSchema、/uiSchema 或 /flowDefinition 开头');
+export const designPatchOperationSchema = z
+  .object({
+    op: z.enum(['add', 'replace', 'remove', 'test']).describe('RFC 6902 操作类型'),
+    path,
+    value: z.unknown().optional().describe('add/replace/test 操作的新值；remove 操作不得传此字段'),
+  })
+  .strict()
+  .superRefine((item, ctx) => {
+    if (item.op === 'remove') {
+      if (item.value !== undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['value'],
+          message: 'remove操作不得提供value',
+        });
+      }
+    } else if (item.value === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['value'],
+        message: '此操作必须提供value',
+      });
+    }
+  });
 export const patchDraftSchema = draftSelectorSchema
   .extend({
     operations: z.array(designPatchOperationSchema).min(1).max(100),
     allowInvalidDraft: z.boolean().default(false),
   })
   .strict();
-export const validateDraftSchema = z.union([
-  draftSelectorSchema,
-  z.object({ definition: templateDefinitionSchema }).strict(),
-]);
+export const validateDraftSchema = z
+  .object({
+    templateId: id
+      .optional()
+      .describe('校验已保存草稿时传入，须与 expectedLockVersion 成对使用；与 definition 互斥'),
+    expectedLockVersion: lockVersion
+      .optional()
+      .describe('校验已保存草稿时的读取锁版本；与 definition 互斥'),
+    definition: templateDefinitionSchema
+      .optional()
+      .describe('校验内联模板定义时传入；与 templateId/expectedLockVersion 互斥'),
+  })
+  .strict()
+  .superRefine((input, ctx) => {
+    const stored =
+      input.templateId !== undefined && input.expectedLockVersion !== undefined;
+    if (
+      (input.definition !== undefined) === stored ||
+      (input.templateId === undefined) !== (input.expectedLockVersion === undefined)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: '请选择完整内联设计definition，或同时提供templateId与expectedLockVersion，不能混用',
+      });
+    }
+  });
 export const simulateDraftSchema = z
   .object({
     templateId: id.optional(),
@@ -149,6 +195,9 @@ export const duplicateDraftSchema = z
     name: z.string().trim().min(1).max(100),
   })
   .strict();
+export const deleteDraftSchema = draftSelectorSchema.describe(
+  '仅用于清理从未发布且无审批实例引用的错误草稿，须携带读取锁版本',
+);
 export const templateVersionsSchema = z
   .object({
     templateId: id,

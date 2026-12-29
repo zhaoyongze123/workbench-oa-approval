@@ -285,11 +285,19 @@ export function buildOaOpenApiContract(
     },
     '/api/actions/approvals': {
       get: operation('oa.approval.list', '分页查询当前成员可见审批与待办', 'get', {
-        parameters: Object.entries(listActionSchema.shape).map(([name, schema]) => ({
-          name,
-          in: 'query',
-          schema: zodToJsonSchema(schema, { target: 'openApi3', $refStrategy: 'none' }),
-        })),
+        parameters: (() => {
+          const listSchema = zodToJsonSchema(listActionSchema, {
+            target: 'openApi3',
+            $refStrategy: 'none',
+          }) as { properties?: Record<string, object>; required?: string[] };
+          const required = listSchema.required ?? [];
+          return Object.entries(listSchema.properties ?? {}).map(([name, schema]) => ({
+            name,
+            in: 'query',
+            required: required.includes(name),
+            schema,
+          }));
+        })(),
         responses: {
           '200': json({
             type: 'object',
@@ -309,15 +317,8 @@ export function buildOaOpenApiContract(
           '503': errorResponse,
         },
       }),
-      post: operation('oa.approval.create', '发起审批，建议携带稳定幂等键', 'post', {
+      post: operation('oa.approval.create', '发起审批，建议携带 body 中的 idempotencyKey', 'post', {
         requestBody: body(createActionSchema),
-        parameters: [
-          {
-            name: 'Idempotency-Key',
-            in: 'header',
-            schema: { type: 'string', minLength: 1, maxLength: 128 },
-          },
-        ],
       }),
     },
     '/api/actions/approvals/summary': {

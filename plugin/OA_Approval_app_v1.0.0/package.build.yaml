@@ -24,6 +24,7 @@ skills:
       - oa.approval.preview
       - oa.attachment.search
       - oa.workbench.summary
+      - oa.capabilities
   - key: oa-template-design
     entry: oa-template-design/SKILL.md
     actionIds:
@@ -32,6 +33,7 @@ skills:
       - oa.template.configure
       - oa.template.diff
       - oa.template.duplicate
+      - oa.template.delete-draft
       - oa.template.get
       - oa.template.patch
       - oa.template.publish

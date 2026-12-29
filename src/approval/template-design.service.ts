@@ -11,7 +11,12 @@ import { desc, eq, sql } from 'drizzle-orm';
 import type { Operation } from 'fast-json-patch';
 import { DB_CONTEXT } from '../db/context.js';
 import type { DatabaseContext } from '../db/database.js';
-import { approvalTemplateVersions, permissionAuditLogs } from '../db/schema.js';
+import {
+  approvalInstances,
+  approvalTemplates,
+  approvalTemplateVersions,
+  permissionAuditLogs,
+} from '../db/schema.js';
 import { TemplateService } from './template.service.js';
 import {
   TemplateValidationService,
@@ -27,6 +32,7 @@ import {
 } from './template-design.document.js';
 import {
   configureTemplateSchema,
+  deleteDraftSchema,
   diffDraftSchema,
   duplicateDraftSchema,
   parseTemplateDefinition,
@@ -198,7 +204,7 @@ export class TemplateDesignService {
     this.assertAdmin(actor);
     const input = validateDraftSchema.parse(raw);
     const stored =
-      'templateId' in input
+      input.templateId !== undefined && input.expectedLockVersion !== undefined
         ? this.read(actor, input.templateId, input.expectedLockVersion)
         : undefined;
     const definition =
@@ -466,6 +472,74 @@ export class TemplateDesignService {
       after,
       confirmedChangeDigest,
     };
+  }
+
+  deleteDraft(actor: DesignActor, raw: unknown) {
+    this.assertAdmin(actor);
+    const input = deleteDraftSchema.parse(raw);
+    const now = new Date().toISOString();
+    return this.dbCtx.sqlite.transaction(() => {
+      const existing = this.templates.getTemplateById(input.templateId);
+      if (existing.lockVersion !== input.expectedLockVersion) {
+        throw new ConflictException({
+          code: 'LOCK_VERSION_CONFLICT',
+          message: `模板锁版本冲突：期望 ${input.expectedLockVersion}，当前为 ${existing.lockVersion}`,
+          latestLockVersion: existing.lockVersion,
+        });
+      }
+      const versionCount = this.dbCtx.db
+        .select({ count: sql<number>`count(*)` })
+        .from(approvalTemplateVersions)
+        .where(eq(approvalTemplateVersions.templateId, input.templateId))
+        .get()!.count;
+      const instanceCount = this.dbCtx.db
+        .select({ count: sql<number>`count(*)` })
+        .from(approvalInstances)
+        .where(eq(approvalInstances.templateId, input.templateId))
+        .get()!.count;
+      if (existing.status !== 'draft' || versionCount > 0 || instanceCount > 0) {
+        throw new ConflictException({
+          code: 'TEMPLATE_NOT_DELETABLE',
+          message:
+            '仅允许删除从未发布且无审批实例引用的草稿；已发布或有历史版本的模板请改用 oa.template.configure 停用',
+        });
+      }
+      const deleted = this.dbCtx.db
+        .delete(approvalTemplates)
+        .where(
+          sql`${approvalTemplates.id} = ${input.templateId} AND ${approvalTemplates.lockVersion} = ${input.expectedLockVersion}`,
+        )
+        .run();
+      if (deleted.changes !== 1) {
+        throw new ConflictException('模板状态已变更，请重新读取后重试');
+      }
+      this.dbCtx.db
+        .insert(permissionAuditLogs)
+        .values({
+          id: randomUUID(),
+          actorId: actor.id,
+          action: 'template.draft.deleted',
+          targetType: 'template',
+          targetId: input.templateId,
+          beforeJson: JSON.stringify({
+            templateId: input.templateId,
+            code: existing.code,
+            name: existing.name,
+            status: existing.status,
+            lockVersion: existing.lockVersion,
+          }),
+          afterJson: JSON.stringify({ deleted: true, channel: 'gateway' }),
+          createdAt: now,
+        })
+        .run();
+      return {
+        deleted: true as const,
+        templateId: existing.id,
+        code: existing.code,
+        name: existing.name,
+        deletedLockVersion: existing.lockVersion,
+      };
+    })();
   }
 
   versions(actor: DesignActor, raw: unknown) {
