@@ -341,3 +341,29 @@ export const userPreferences = sqliteTable('user_preferences', {
   favoriteTemplateIdsJson: text('favorite_template_ids_json').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
+
+export const workbenchEventOutbox = sqliteTable(
+  'workbench_event_outbox',
+  {
+    id: text('id').primaryKey(),
+    eventKey: text('event_key').notNull(),
+    version: integer('version').notNull().default(1),
+    idempotencyKey: text('idempotency_key').notNull().unique(),
+    occurredAt: text('occurred_at').notNull(),
+    payloadJson: text('payload_json').notNull(),
+    status: text('status').notNull().default('pending'), // pending | published | failed
+    attempts: integer('attempts').notNull().default(0),
+    nextRetryAt: text('next_retry_at'),
+    platformEventId: text('platform_event_id'),
+    acceptedAt: text('accepted_at'),
+    lastError: text('last_error'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_workbench_event_outbox_status_retry').on(
+      table.status,
+      table.nextRetryAt,
+    ),
+  ],
+);
