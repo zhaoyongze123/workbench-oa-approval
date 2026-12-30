@@ -1,6 +1,8 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, Optional } from '@nestjs/common';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
+import type { DatabaseContext } from '../db/database.js';
+import { approvalTemplates } from '../db/schema.js';
 import { CONTROL_CATALOG } from '../shared/form-design-capabilities.js';
 import {
   CONDITION_OPERATORS,
@@ -8,6 +10,7 @@ import {
   HIDDEN_POLICIES,
 } from '../shared/workflow-validation/index.js';
 import { FlowDefinitionV2Schema } from '../workflow/flow-model.js';
+import { DB_CONTEXT } from './template.service.js';
 import { templateDefinitionSchema } from './template-design.schemas.js';
 import type { DesignActor } from './template-design.service.js';
 
@@ -16,12 +19,37 @@ export const capabilitiesQuerySchema = z
   .strict();
 @Injectable()
 export class TemplateDesignCapabilitiesService {
+  constructor(
+    @Optional() @Inject(DB_CONTEXT) private readonly dbCtx?: DatabaseContext,
+  ) {}
+
+  private listCategories(): string[] {
+    const defaults = ['通用', '人事行政', '财务采购'];
+    if (!this.dbCtx) return defaults;
+    const rows = this.dbCtx.db
+      .selectDistinct({ category: approvalTemplates.category })
+      .from(approvalTemplates)
+      .all();
+    const merged = new Set(defaults);
+    for (const row of rows) {
+      const cat = row.category?.trim();
+      if (cat) merged.add(cat);
+    }
+    return [...merged];
+  }
+
   get(actor: DesignActor, raw: unknown) {
     if (actor.role !== 'admin')
       throw new ForbiddenException('仅OA管理员可以读取设计能力');
     const input = capabilitiesQuerySchema.parse(raw);
     return {
       schemaVersion: 2 as const,
+      existingCategories: this.listCategories(),
+      namingGuide: {
+        getSections: ['metadata', 'form', 'ui', 'flow', 'launchPolicy'],
+        definitionFields: ['code', 'name', 'description', 'category', 'formSchema', 'uiSchema', 'flowDefinition'],
+        patchPathPrefixes: ['/name', '/description', '/category', '/formSchema', '/uiSchema', '/flowDefinition'],
+      },
       controls: CONTROL_CATALOG.map(({ type, label, category, deprecated }) => ({
         type,
         label,

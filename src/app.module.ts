@@ -37,7 +37,7 @@ import { FieldPermissionService } from './approval/field-permission.service.js';
 import { DB_CONTEXT, TemplateService } from './approval/template.service.js';
 import { AbilityFactory } from './authz/ability.factory.js';
 import { PayloadStructureMiddleware } from './common/payload-limits.js';
-import { ZodExceptionFilter } from './common/zod-exception.filter.js';
+import { ActionExceptionFilter } from './common/action-exception.filter.js';
 import { createDatabase, type DatabaseContext } from './db/database.js';
 import { UserAdminController } from './users/user-admin.controller.js';
 import { UserAdminService } from './users/user-admin.service.js';
@@ -105,7 +105,7 @@ export class AppModule implements NestModule {
         TemplateValidationService,
         FlowSimulationService,
         TemplateDesignCapabilitiesService,
-        { provide: APP_FILTER, useClass: ZodExceptionFilter },
+        { provide: APP_FILTER, useClass: ActionExceptionFilter },
         { provide: DB_CONTEXT, useValue: dbCtx },
         { provide: APPLICATION_ID, useValue: config.applicationId },
         BpmnWorkflowAdapter,

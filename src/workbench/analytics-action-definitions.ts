@@ -2,8 +2,14 @@ import { z } from 'zod';
 import type { ActionDefinitions } from './action-definition.js';
 
 const queryShape = {
-  from: z.string().datetime(),
-  to: z.string().datetime(),
+  from: z
+    .string()
+    .datetime({ offset: true })
+    .describe('ISO 8601 开始时间，支持 Z 或 +08:00 偏移，例如 2026-12-01T00:00:00+08:00'),
+  to: z
+    .string()
+    .datetime({ offset: true })
+    .describe('ISO 8601 结束时间，支持 Z 或 +08:00 偏移，例如 2026-12-16T23:59:59+08:00'),
   templateId: z.string().min(1).max(100).optional(),
   metricField: z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/).max(100).optional(),
   groupBy: z.enum(['overview', 'day', 'week', 'month', 'template', 'user', 'stage']).default('overview'),

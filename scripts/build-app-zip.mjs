@@ -399,6 +399,60 @@ function compareMappedFields(action, operation, contract) {
   }
 }
 
+function assertNoDeepRefs(node, actionId, where) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const item of node) assertNoDeepRefs(item, actionId, where);
+    return;
+  }
+  if (typeof node.$ref === 'string') {
+    const segs = node.$ref.split('/');
+    if (segs.length > 4 || node.$ref.startsWith('#/components/schemas/')) {
+      throw new Error(`AX契约门禁失败（${actionId} ${where}）：禁止未内联的 $ref：${node.$ref}`);
+    }
+  }
+  for (const val of Object.values(node)) assertNoDeepRefs(val, actionId, where);
+}
+
+function assertAxContractQuality(contract, actionId) {
+  const schemas = contract.components?.schemas ?? {};
+  for (const methods of Object.values(contract.paths ?? {})) {
+    for (const op of Object.values(methods ?? {})) {
+      if (!op || typeof op !== 'object' || op.operationId !== actionId) continue;
+      for (const param of op.parameters ?? []) {
+        if (param.in === 'header' || param.in === 'cookie') {
+          throw new Error(`AX契约门禁失败（${actionId}）：禁止声明 ${param.in} 参数 ${param.name}`);
+        }
+        if (param.in === 'query' && param.schema && typeof param.schema === 'object') {
+          for (const kw of ['anyOf', 'oneOf', 'allOf', 'not', '$ref']) {
+            if (kw in param.schema) {
+              throw new Error(`AX契约门禁失败（${actionId}）：query 参数 ${param.name} 不得包含 ${kw}`);
+            }
+          }
+        }
+      }
+      const rbSchema = op.requestBody?.content?.['application/json']?.schema;
+      if (rbSchema) {
+        const resolved = rbSchema.$ref ? schemas[rbSchema.$ref.split('/').pop()] : rbSchema;
+        if (!resolved || typeof resolved !== 'object') {
+          throw new Error(`AX契约门禁失败（${actionId}）：requestBody schema 无法解析`);
+        }
+        if ('anyOf' in resolved || 'oneOf' in resolved) {
+          throw new Error(`AX契约门禁失败（${actionId}）：requestBody 顶层不得使用 anyOf/oneOf`);
+        }
+        if (
+          resolved.type === 'object' &&
+          (!resolved.properties || Object.keys(resolved.properties).length === 0) &&
+          !resolved.additionalProperties
+        ) {
+          throw new Error(`AX契约门禁失败（${actionId}）：禁止空 object 请求体契约`);
+        }
+        assertNoDeepRefs(resolved, actionId, 'requestBody');
+      }
+    }
+  }
+}
+
 /** SDK Registry 导出的 OpenAPI 操作与安装 manifest 必须双向逐项一致。 */
 export function validateContractManifest(contract, packageDir = PACKAGE_DIR, baseUrl) {
   const manifest = validateManifest(baseUrl, packageDir);
@@ -410,6 +464,7 @@ export function validateContractManifest(contract, packageDir = PACKAGE_DIR, bas
     const operation = byId.get(action.key);
     if (!operation) throw new Error(`manifest Action 未在 SDK/OpenAPI Registry 注册：${action.key}`);
     compareMappedFields(action, operation, contract);
+    assertAxContractQuality(contract, action.key);
     byId.delete(action.key);
   }
   if (byId.size > 0) throw new Error(`SDK/OpenAPI Registry Action 未装入 manifest：${[...byId.keys()].join(', ')}`);

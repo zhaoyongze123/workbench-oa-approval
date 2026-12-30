@@ -126,6 +126,18 @@ export class TemplateDesignActionsController {
     return this.designs.duplicate(this.resolveActor(actor), body);
   }
 
+  @Post('delete-draft')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store, private')
+  @ExposeApi({
+    id: 'oa.template.delete-draft',
+    scope: 'oa:template:design',
+    identities: ['user_delegated'],
+  })
+  deleteDraft(@WorkbenchActor() actor: Actor, @Body() body: unknown) {
+    return this.designs.deleteDraft(this.resolveActor(actor), body);
+  }
+
   @Post('configure')
   @HttpCode(200)
   @ExposeApi({

@@ -9,10 +9,11 @@ description: 使用真实组织资源创建和精确修改可执行审批模板�
 
 ## 完整任务路径
 
-1. 用 `oa.template.capabilities` 读取摘要。首次生成完整设计时按需传 `includeModels=true`；模型来自实际设计器，禁止猜字段或生成BPMN XML。复杂业务先澄清发起人、审批规则、金额边界、表单字段和退回影响。
+0. 如不确定当前角色或可用接口，先调用 `oa.capabilities` 一次获取全站能力与权限状态。
+1. 用 `oa.template.capabilities` 读取摘要（含现有分类 `existingCategories` 与字段路径对照 `namingGuide`）。首次生成完整设计时按需传 `includeModels=true`；模型来自实际设计器，禁止猜字段或生成BPMN XML。复杂业务先澄清发起人、审批规则、金额边界、表单字段和退回影响。
 2. 用 `oa.directory.search` 批量查找真实有效人员、部门和用户组。同名候选交由用户消歧，不能编造ID。用 `oa.template.search` 查重；用 `oa.template.get` 选择 draft/published/version 及所需分区。成员的可发起查询不授予设计权。
-3. 新建用 `oa.template.save-draft`，完整定义包括code/name/description/category/formSchema/uiSchema/flowDefinition。新设计采用V2。保存无效的未完成草稿必须显式 `allowInvalidDraft=true`，并向用户列出错误，不能宣称可发布。
-4. 修改先读draft锁版本；用 `oa.template.diff` 提交候选definition或RFC6902 operations，核对只改了用户指定内容，再用 `oa.template.patch` 原子提交同一批修改。字段重命名/删除必须同步修改UI顺序、公式、规则、字段权限和流程引用。完整保存具有替换语义，不适合只改一个字段。
+3. 从零新建空白模板直接调用 `oa.template.save-draft` 且**不传 `templateId` 和 `expectedLockVersion`**；完整定义包括code/name/description/category/formSchema/uiSchema/flowDefinition。新设计采用V2。保存无效的未完成草稿必须显式 `allowInvalidDraft=true`，并向用户列出错误，不能宣称可发布。若误建了从未发布的错误草稿，可用 `oa.template.delete-draft`（携带 `templateId` 与 `expectedLockVersion`）安全清理。
+4. 修改先读draft锁版本；用 `oa.template.diff` 提交候选definition或RFC6902 operations，核对只改了用户指定内容，再用 `oa.template.patch` 原子提交同一批修改。注意 `oa.template.get` 的 `sections` 叫 `form/ui/flow`，而 `oa.template.patch` 路径必须以 `/name`、`/description`、`/category`、`/formSchema`、`/uiSchema` 或 `/flowDefinition` 开头。字段重命名/删除必须同步修改UI顺序、公式、规则、字段权限和流程引用。完整保存具有替换语义，不适合只改一个字段。
 5. 用 `oa.template.validate` 获取字段路径错误和建议；用 `oa.template.simulate` 提供真实发起人、表单及必要自选人。针对每个边界和并行路径逐项核对。failed/unresolved/truncated均未通过模拟；不将“假定同意”的模拟视为人员已审批。
 6. 展示最终修改及对新申请的影响，取得用户发布意图；重新校验保存版本，带其 `definitionDigest` 和 `publishConfirmationDigest` 作为 `confirmedChangeDigest` 调用 `oa.template.publish`。摘要只绑定内容，不是身份凭证或用户确认的替代物。
 

@@ -80,12 +80,24 @@ export const searchApprovalActionSchema = z.object({
   status: z.enum(['pending', 'approved', 'rejected', 'withdrawn']).optional(),
   templateId: z.string().min(1).max(100).optional(),
   requesterId: z.string().min(1).max(100).optional(),
-  createdFrom: z.string().datetime().optional(),
-  createdTo: z.string().datetime().optional(),
+  createdFrom: z
+    .string()
+    .datetime({ offset: true })
+    .optional()
+    .describe('ISO 8601 开始时间，支持 Z 或 +08:00 偏移'),
+  createdTo: z
+    .string()
+    .datetime({ offset: true })
+    .optional()
+    .describe('ISO 8601 结束时间，支持 Z 或 +08:00 偏移'),
   order: z.enum(['asc', 'desc']).default('desc'),
   filters: z.array(businessFilter).max(5).optional(),
   sort: z.array(z.object({ field: businessField, direction: z.enum(['asc', 'desc']) }).strict()).max(1).optional(),
-  dueBefore: z.string().datetime().optional(),
+  dueBefore: z
+    .string()
+    .datetime({ offset: true })
+    .optional()
+    .describe('ISO 8601 截止时间，支持 Z 或 +08:00 偏移'),
   ...pageInput,
 }).strict().superRefine((value, ctx) => {
   if ((value.filters?.length || value.sort?.length) && !value.templateId) {

@@ -10,6 +10,7 @@ import {
   publishDraftSchema,
   restoreDraftSchema,
   duplicateDraftSchema,
+  deleteDraftSchema,
   templateVersionsSchema,
 } from '../approval/template-design.schemas.js';
 import { capabilitiesQuerySchema } from '../approval/template-design-capabilities.service.js';
@@ -162,6 +163,18 @@ export const templateDesignActionDefinitions: ActionDefinitions = {
     output: saveResult,
     responseCode: 200,
   },
+  'oa.template.delete-draft': {
+    summary: '安全清理从未发布且无实例引用的错误草稿',
+    input: deleteDraftSchema,
+    output: z.object({
+      deleted: z.literal(true),
+      templateId: id,
+      code: z.string(),
+      name: z.string(),
+      deletedLockVersion: z.number().int(),
+    }),
+    responseCode: 200,
+  },
 
   'oa.template.configure': {
     summary: '预览并确认模板启停或发起范围变更',
@@ -202,6 +215,12 @@ export const templateDesignActionDefinitions: ActionDefinitions = {
     inputLocation: 'query',
     output: z.object({
       schemaVersion: z.literal(2),
+      existingCategories: z.array(z.string()),
+      namingGuide: z.object({
+        getSections: z.array(z.string()),
+        definitionFields: z.array(z.string()),
+        patchPathPrefixes: z.array(z.string()),
+      }),
       controls: z.array(
         z.object({
           type: z.string(),
