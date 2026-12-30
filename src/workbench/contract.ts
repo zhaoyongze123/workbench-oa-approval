@@ -8,6 +8,7 @@ import { organizationActionDefinitions } from './organization-action-definitions
 import { personalActionDefinitions } from './personal-action-definitions.js';
 import { buildActionPaths } from './action-definition.js';
 import { discoveryActionDefinitions } from './discovery-action-definitions.js';
+import { OA_EVENT_DEFINITIONS } from './oa-events.js';
 import { templateDesignActionDefinitions } from './template-design-action-definitions.js';
 import { WorkbenchRegistry } from '@basilos-ai/workbench-sdk/nestjs';
 import { zodToJsonSchema } from 'zod-to-json-schema';
@@ -451,10 +452,20 @@ export function buildOaOpenApiContract(
       throw new Error(`扩展契约不得覆盖既有路由：${route}`);
     Object.assign(paths, { [route]: methods });
   }
-  return registry.openApi({
-    openapi: '3.0.3',
-    info: { title: 'OA Approval Agent API', version },
-    paths,
-    components: extended.components,
-  });
+  return {
+    ...registry.openApi({
+      openapi: '3.0.3',
+      info: { title: 'OA Approval Agent API', version },
+      paths,
+      components: extended.components,
+    }),
+    'x-workbench-events': OA_EVENT_DEFINITIONS.map((e) => ({
+      ...e,
+      payloadSchema: {
+        ...e.payloadSchema,
+        properties: { ...e.payloadSchema.properties },
+        required: [...e.payloadSchema.required],
+      },
+    })),
+  };
 }

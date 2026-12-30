@@ -45,6 +45,10 @@ import { BpmnWorkflowAdapter } from './workflow/bpmn-workflow.adapter.js';
 import { PersonalActionsController } from './workbench/action-personal.controller.js';
 import { ApprovalActionsController } from './workbench/action-approval.controller.js';
 import {
+  WORKBENCH_EVENT_OPTIONS,
+  WorkbenchEventPublisherService,
+} from './workbench/workbench-event-publisher.service.js';
+import {
   APPLICATION_ID,
   BrowserIdentityGuard,
 } from './workbench/browser-identity.guard.js';
@@ -108,6 +112,8 @@ export class AppModule implements NestModule {
         { provide: APP_FILTER, useClass: ZodExceptionFilter },
         { provide: DB_CONTEXT, useValue: dbCtx },
         { provide: APPLICATION_ID, useValue: config.applicationId },
+        { provide: WORKBENCH_EVENT_OPTIONS, useValue: config.workbench },
+        WorkbenchEventPublisherService,
         BpmnWorkflowAdapter,
         AbilityFactory,
         UserAdminService,
@@ -126,6 +132,7 @@ export class AppModule implements NestModule {
       ],
       exports: [
         DB_CONTEXT,
+        WorkbenchEventPublisherService,
         BpmnWorkflowAdapter,
         ApprovalAccessPolicy,
         ApproverResolver,

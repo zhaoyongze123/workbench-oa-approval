@@ -20,12 +20,19 @@ import {
   approvalComments,
   approvalInstances,
   approvalTasks,
+  approvalTemplates,
   approvalTemplateVersions,
   approvalWorkflowCheckpoints,
   auditLogs,
   notifications,
   users,
 } from '../db/schema.js';
+import {
+  buildApprovalEventPayload,
+  OA_EVENT_KEYS,
+  type OaEventKey,
+} from '../workbench/oa-events.js';
+import { WorkbenchEventPublisherService } from '../workbench/workbench-event-publisher.service.js';
 import { BpmnWorkflowAdapter } from '../workflow/bpmn-workflow.adapter.js';
 import type { CompiledCcRuleV2, CompiledStageRuleV2 } from '../workflow/flow-model.js';
 import { ApprovalAccessPolicy } from './approval.policy.js';
@@ -171,6 +178,7 @@ export class ApprovalService {
     private readonly fieldPermissions: FieldPermissionService,
     private readonly attachments: AttachmentService,
     @Optional() private readonly settings?: SettingsService,
+    @Optional() private readonly eventPublisher?: WorkbenchEventPublisherService,
   ) {
     const AjvCtor =
       (AjvModule as unknown as { default: typeof AjvModule.default }).default ??
@@ -557,11 +565,57 @@ export class ApprovalService {
         .run();
 
       this.attachments.linkInstanceAttachments(requesterId, instanceId, authoritativeFormData);
+      this.enqueueLifecycleEvent({
+        eventKey: OA_EVENT_KEYS.CREATED,
+        instanceId,
+        lockVersion: 0,
+        templateId: version.templateId,
+        occurredAt: now,
+      });
+      if (step.status !== 'waiting') {
+        this.enqueueLifecycleEvent({
+          eventKey: OA_EVENT_KEYS.APPROVED,
+          instanceId,
+          lockVersion: 0,
+          templateId: version.templateId,
+          occurredAt: now,
+        });
+      }
       return instanceId;
     });
 
     const finalId = commitTx.immediate();
+    this.eventPublisher?.scheduleFlush();
     return this.getInstance(requesterId, finalId);
+  }
+
+  private enqueueLifecycleEvent(params: {
+    eventKey: OaEventKey;
+    instanceId: string;
+    lockVersion: number;
+    templateId: string;
+    occurredAt: string;
+  }) {
+    if (!this.eventPublisher) return;
+    const tpl = this.dbCtx.db
+      .select({
+        code: approvalTemplates.code,
+        category: approvalTemplates.category,
+      })
+      .from(approvalTemplates)
+      .where(eq(approvalTemplates.id, params.templateId))
+      .get();
+    this.eventPublisher.enqueueInTransaction({
+      eventKey: params.eventKey,
+      idempotencyKey: `${params.eventKey}:v1:${params.instanceId}:v${params.lockVersion}`,
+      occurredAt: params.occurredAt,
+      data: buildApprovalEventPayload({
+        approvalId: params.instanceId,
+        templateId: params.templateId,
+        templateCode: tpl?.code ?? null,
+        category: tpl?.category ?? null,
+      }),
+    });
   }
 
   private operationId(actorId: string, instanceId: string, key: string, kind: string) {
@@ -855,6 +909,16 @@ export class ApprovalService {
           isRead: 0,
           createdAt: now,
         });
+        this.enqueueLifecycleEvent({
+          eventKey:
+            nextInstanceStatus === 'approved'
+              ? OA_EVENT_KEYS.APPROVED
+              : OA_EVENT_KEYS.REJECTED,
+          instanceId: instance.id,
+          lockVersion: expectedLockVersion + 1,
+          templateId: instance.templateId,
+          occurredAt: now,
+        });
       }
 
       this.dbCtx.db
@@ -879,6 +943,7 @@ export class ApprovalService {
     });
 
     commitTx.immediate();
+    this.eventPublisher?.scheduleFlush();
     return this.getInstance(actorUserId, instance.id);
   }
 
@@ -1110,9 +1175,17 @@ export class ApprovalService {
           createdAt: now,
         })
         .run();
+      this.enqueueLifecycleEvent({
+        eventKey: OA_EVENT_KEYS.WITHDRAWN,
+        instanceId: instance.id,
+        lockVersion: instance.lockVersion + 1,
+        templateId: instance.templateId,
+        occurredAt: now,
+      });
     });
 
     commitTx.immediate();
+    this.eventPublisher?.scheduleFlush();
     return this.getInstance(actorUserId, instanceId);
   }
 
@@ -2200,9 +2273,19 @@ export class ApprovalService {
           createdAt: now,
         })
         .run();
+      if (nextStatus === 'approved') {
+        this.enqueueLifecycleEvent({
+          eventKey: OA_EVENT_KEYS.APPROVED,
+          instanceId: instance.id,
+          lockVersion: expectedLockVersion + 1,
+          templateId: instance.templateId,
+          occurredAt: now,
+        });
+      }
     });
 
     commitTx.immediate();
+    this.eventPublisher?.scheduleFlush();
     return {
       ...(await this.getInstanceWithUpcoming(actorUserId, instance.id)),
       returnImpact: {
@@ -2467,10 +2550,27 @@ export class ApprovalService {
         .run();
 
       this.attachments.linkInstanceAttachments(requesterId, instanceId, input.formData);
+      this.enqueueLifecycleEvent({
+        eventKey: OA_EVENT_KEYS.CREATED,
+        instanceId,
+        lockVersion: 0,
+        templateId: version.templateId,
+        occurredAt: now,
+      });
+      if (nextStatus === 'approved') {
+        this.enqueueLifecycleEvent({
+          eventKey: OA_EVENT_KEYS.APPROVED,
+          instanceId,
+          lockVersion: 0,
+          templateId: version.templateId,
+          occurredAt: now,
+        });
+      }
       return instanceId;
     });
 
     const finalId = commitTx.immediate();
+    this.eventPublisher?.scheduleFlush();
     return this.getInstance(requesterId, finalId);
   }
 
@@ -2857,6 +2957,16 @@ export class ApprovalService {
           isRead: 0,
           createdAt: now,
         });
+        this.enqueueLifecycleEvent({
+          eventKey:
+            nextInstanceStatus === 'approved'
+              ? OA_EVENT_KEYS.APPROVED
+              : OA_EVENT_KEYS.REJECTED,
+          instanceId: instance.id,
+          lockVersion: expectedLockVersion + 1,
+          templateId: instance.templateId,
+          occurredAt: now,
+        });
       }
 
       this.dbCtx.db
@@ -2884,6 +2994,7 @@ export class ApprovalService {
     });
 
     commitTx.immediate();
+    this.eventPublisher?.scheduleFlush();
     return this.getInstance(actorUserId, instance.id);
   }
 
