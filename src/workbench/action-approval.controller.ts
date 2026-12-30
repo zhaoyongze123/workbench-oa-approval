@@ -1,7 +1,6 @@
 import { assertActionReadBudget, boundedApprovalMutation } from '../common/action-response-budget.js';
 import {
   Body,
-  BadRequestException,
   Controller,
   ForbiddenException,
   Get,
@@ -211,16 +210,13 @@ export class ApprovalActionsController {
   ) {
     const user = this.resolveActorUser(actor);
     const input = createActionSchema.parse(body);
-    if (input.idempotencyKey && headerKey && input.idempotencyKey !== headerKey) {
-      throw new BadRequestException('请求头与正文的幂等键不一致');
-    }
+    const normalizedHeaderKey = headerKey?.trim() || undefined;
     const parsed = createActionSchema.parse({
       ...input,
-      idempotencyKey: input.idempotencyKey ?? headerKey,
+      idempotencyKey: input.idempotencyKey ?? normalizedHeaderKey,
     });
     return boundedApprovalMutation(await this.approvals.createInstance(user.id, {
       ...parsed,
-      idempotencyKey: parsed.idempotencyKey ?? headerKey,
       channel: 'gateway',
     }));
   }

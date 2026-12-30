@@ -588,15 +588,6 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
         idempotencyKey: 'web-idem-1',
       })
       .expect(409);
-    await request(server)
-      .post('/api/actions/approvals')
-      .set(
-        'x-workbench-gateway-actor',
-        signActionToken('1001', 'oa.approval.create', 'POST', 'oa:write'),
-      )
-      .set('idempotency-key', 'header-key')
-      .send({ templateId: tpl.id, formData: {}, idempotencyKey: 'body-key' })
-      .expect(400);
     userSvc.ensureByWorkbenchId('1004', '隔离用户');
     await request(server)
       .get(`/api/actions/approvals/${createRes.body.instance.id}`)
@@ -713,6 +704,33 @@ describe('Workbench Integration, Zod 400 Filter & OpenAPI Contract', () => {
     const validateList = validator.compile(listResponseSchema);
     expect(validateList(listRes.body), JSON.stringify(validateList.errors)).toBe(true);
     expect(listRes.body.items).toHaveLength(1);
+    const bodyPriorityRes = await request(server)
+      .post('/api/actions/approvals')
+      .set(
+        'x-workbench-gateway-actor',
+        signActionToken('1001', 'oa.approval.create', 'POST', 'oa:write'),
+      )
+      .set('idempotency-key', 'header-key-1')
+      .send({
+        templateId: tpl.id,
+        formData: { title: '正文幂等键优先', amount: 880 },
+        idempotencyKey: 'body-key-priority',
+      })
+      .expect(201);
+    const bodyPriorityRetry = await request(server)
+      .post('/api/actions/approvals')
+      .set(
+        'x-workbench-gateway-actor',
+        signActionToken('1001', 'oa.approval.create', 'POST', 'oa:write'),
+      )
+      .set('idempotency-key', 'header-key-2')
+      .send({
+        templateId: tpl.id,
+        formData: { title: '正文幂等键优先', amount: 880 },
+        idempotencyKey: 'body-key-priority',
+      })
+      .expect(201);
+    expect(bodyPriorityRetry.body.instance.id).toBe(bodyPriorityRes.body.instance.id);
     const taskId = listRes.body.todoTasks[0].id as string;
 
     await request(server)
