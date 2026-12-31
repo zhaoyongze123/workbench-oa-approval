@@ -111,7 +111,60 @@ const templateGetOutputSchema = z.object({
   }),
 });
 
+export const capabilitiesOverviewQuerySchema = z
+  .object({
+    domain: z
+      .enum([
+        'approval-operations',
+        'template-design',
+        'business-analysis',
+        'account-administration',
+        'system-administration',
+      ])
+      .optional()
+      .describe('可选，按业务域过滤能力列表'),
+  })
+  .strict();
+
+const capabilitiesOverviewOutputSchema = z.object({
+  actor: z.object({
+    userId: z.string(),
+    displayName: z.string(),
+    role: z.enum(['admin', 'member']),
+  }),
+  scopeNote: z.string(),
+  totalActions: z.number().int().nonnegative(),
+  domains: z.array(
+    z.object({
+      domain: z.string(),
+      skillKey: z.string(),
+      summary: z.string(),
+      actions: z.array(
+        z.object({
+          id: z.string(),
+          method: z.string(),
+          scope: z.string().nullable(),
+          allowed: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+  workflows: z.array(
+    z.object({
+      goal: z.string(),
+      steps: z.array(z.string()),
+    }),
+  ),
+});
+
 export const discoveryActionDefinitions = {
+  'oa.capabilities': {
+    summary: '一次获取OA全部业务域能力总览、OA内部角色可用性、所需scope与推荐调用链（平台scope授权由Workbench网关按单次Action校验）',
+    input: capabilitiesOverviewQuerySchema,
+    inputLocation: 'query',
+    output: capabilitiesOverviewOutputSchema,
+    responseCode: 200,
+  },
   'oa.directory.search': {
     summary: '按条件批量查找有效人员、部门和用户组',
     input: DirectorySearchSchema,

@@ -169,6 +169,29 @@ actions:
       unreadOnly: "{{input.unreadOnly}}"
       limit: "{{input.limit}}"
       offset: "{{input.offset}}"
+  - key: oa.notification.decide
+    name: 处理本人站内信审批卡片
+    description: 仅供 Workbench 卡片在本人确认后提交，需平台执行幂等键。常规审批请用 oa.approval.decide。
+    method: POST
+    url: "{{base}}/api/actions/approvals/notifications/decide"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:write
+    input:
+      ref:
+        type: string
+        required: true
+      decision:
+        type: string
+        required: true
+        enum: [approved, rejected]
+      comment:
+        type: string
+    body:
+      ref: "{{input.ref}}"
+      decision: "{{input.decision}}"
+      comment: "{{input.comment}}"
   - key: oa.notification.mark-read
     name: 标记本人站内信已读
     description: 传入all=true或1至100个真实消息ID（互斥），重复请求安全，指定批次任一不可见则整体拒绝。
@@ -911,6 +934,26 @@ actions:
       definition: "{{input.definition}}"
       versionId: "{{input.versionId}}"
       restoreMode: "{{input.restoreMode}}"
+  - key: oa.capabilities
+    name: 一次获取OA能力总览
+    description: 按业务域一次返回OA全部Action、所需scope、OA角色可用性及推荐调用链（平台scope授权由Workbench网关按单次Action校验）。
+    method: GET
+    url: "{{base}}/api/actions/capabilities"
+    identityMode: user_delegated
+    risk: read
+    requiredScopes:
+      - oa:read
+    input:
+      domain:
+        type: string
+        enum:
+          - approval-operations
+          - template-design
+          - business-analysis
+          - account-administration
+          - system-administration
+    query:
+      domain: "{{input.domain}}"
   - key: oa.template.duplicate
     name: 以稳定code复制模板设计
     description: 以稳定code复制模板设计。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
@@ -938,6 +981,25 @@ actions:
       expectedSourceLockVersion: "{{input.expectedSourceLockVersion}}"
       code: "{{input.code}}"
       name: "{{input.name}}"
+  - key: oa.template.delete-draft
+    name: 安全清理未发布草稿
+    description: 安全清理从未发布且无审批实例引用的错误草稿，需校验读取锁版本。
+    method: POST
+    url: "{{base}}/api/actions/template-design/delete-draft"
+    identityMode: user_delegated
+    risk: write
+    requiredScopes:
+      - oa:template:design
+    input:
+      templateId:
+        type: string
+        required: true
+      expectedLockVersion:
+        type: integer
+        required: true
+    body:
+      templateId: "{{input.templateId}}"
+      expectedLockVersion: "{{input.expectedLockVersion}}"
   - key: oa.template.get
     name: 按权限读取指定模板和配置分区
     description: 按权限读取指定模板和配置分区。身份、业务权限与版本由服务端校验；参数模型按需读取设计能力契约。
